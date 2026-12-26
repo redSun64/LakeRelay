@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CodeEditor } from "@/components/code-editor";
+import { askConfirm } from "@/components/confirm-dialog";
 import { CopyButton, PageHeader } from "@/components/studio-bits";
 import { useStudio } from "@/lib/store";
 import { api } from "@/lib/api";
@@ -299,7 +300,7 @@ export function YamlPage({ embedded = false }: { embedded?: boolean } = {}) {
         className="gap-1.5"
         onClick={async () => {
           const baseline = production ? serverYaml : generatedYaml;
-          if (baseline && text !== baseline && !confirm("编辑器中有未提交的修改，确定用最新草稿覆盖当前内容？")) {
+          if (baseline && text !== baseline && !(await askConfirm({ title: "覆盖当前 YAML 草稿", description: "编辑器中有未提交的修改，确定用最新草稿覆盖当前内容？", confirmLabel: "覆盖", destructive: true }))) {
             return;
           }
           if (production) {

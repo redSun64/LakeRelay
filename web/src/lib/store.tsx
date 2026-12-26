@@ -1522,7 +1522,7 @@ interface StudioContextValue {
   clearIssuedToken: () => void;
   sseStatus: "connected" | "reconnecting" | "offline";
   lastSyncedAt: string;
-  registerLeaveGuard: (fn: (() => boolean) | null) => void;
+  registerLeaveGuard: (fn: (() => boolean | Promise<boolean>) | null) => void;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -1537,10 +1537,10 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [issuedToken, setIssuedToken] = useState<IssuedToken | null>(null);
   const [sseStatus, setSseStatus] = useState<"connected" | "reconnecting" | "offline">("connected");
   const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
-  const leaveGuardRef = useRef<(() => boolean) | null>(null);
+  const leaveGuardRef = useRef<(() => boolean | Promise<boolean>) | null>(null);
   const refreshSeqRef = useRef(0);
   const applyingPopStateRef = useRef(false);
-  const registerLeaveGuard = useCallback((fn: (() => boolean) | null) => {
+  const registerLeaveGuard = useCallback((fn: (() => boolean | Promise<boolean>) | null) => {
     leaveGuardRef.current = fn;
   }, []);
   const stateRef = useRef(state);
@@ -1723,22 +1723,35 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onPop = () => {
-      if (leaveGuardRef.current && !leaveGuardRef.current()) {
-        writeRouteToUrl(activeWsSlug, stateRef.current.activePage, stateRef.current.focus, false);
-        return;
-      }
-      const route = readRouteFromUrl();
-      applyingPopStateRef.current = true;
-      if (route.ws) {
-        const target = stateRef.current.workspaces.find((w) => w.slug === route.ws || w.id === route.ws);
-        if (target && target.id !== stateRef.current.activeWorkspaceId) {
-          baseDispatch({ type: "SET_WORKSPACE", workspaceId: target.id });
-          if (modeRef.current === "production") void refreshWorkspace(target.id).catch(() => undefined);
+      const applyRoute = () => {
+        const route = readRouteFromUrl();
+        applyingPopStateRef.current = true;
+        if (route.ws) {
+          const target = stateRef.current.workspaces.find((w) => w.slug === route.ws || w.id === route.ws);
+          if (target && target.id !== stateRef.current.activeWorkspaceId) {
+            baseDispatch({ type: "SET_WORKSPACE", workspaceId: target.id });
+            if (modeRef.current === "production") void refreshWorkspace(target.id).catch(() => undefined);
+          }
+        }
+        if (route.page) {
+          baseDispatch({ type: "SET_PAGE", page: route.page, focus: route.focus });
+        }
+      };
+      if (leaveGuardRef.current) {
+        const guardRes = leaveGuardRef.current();
+        if (guardRes instanceof Promise) {
+          writeRouteToUrl(activeWsSlug, stateRef.current.activePage, stateRef.current.focus, false);
+          void guardRes.then((ok) => {
+            if (ok) applyRoute();
+          });
+          return;
+        }
+        if (!guardRes) {
+          writeRouteToUrl(activeWsSlug, stateRef.current.activePage, stateRef.current.focus, false);
+          return;
         }
       }
-      if (route.page) {
-        baseDispatch({ type: "SET_PAGE", page: route.page, focus: route.focus });
-      }
+      applyRoute();
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -2012,8 +2025,23 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
           (action.focus ?? "") !== (stateRef.current.focus ?? ""))) ||
       (action.type === "SET_WORKSPACE" && action.workspaceId !== stateRef.current.activeWorkspaceId)
     ) {
-      if (leaveGuardRef.current && !leaveGuardRef.current()) {
-        return;
+      if (leaveGuardRef.current) {
+        const guardRes = leaveGuardRef.current();
+        if (guardRes instanceof Promise) {
+          void guardRes.then((ok) => {
+            if (!ok) return;
+            if (action.type === "SET_PAGE") {
+              const ws = stateRef.current.workspaces.find((w) => w.id === stateRef.current.activeWorkspaceId);
+              writeRouteToUrl(ws?.slug || stateRef.current.activeWorkspaceId, action.page, action.focus, false);
+            } else if (action.type === "SET_WORKSPACE") {
+              const ws = stateRef.current.workspaces.find((w) => w.id === action.workspaceId);
+              writeRouteToUrl(ws?.slug || action.workspaceId, stateRef.current.activePage, undefined, false);
+            }
+            baseDispatch(action);
+          });
+          return;
+        }
+        if (!guardRes) return;
       }
     }
     if (action.type === "SET_PAGE") {

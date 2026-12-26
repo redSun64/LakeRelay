@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, type CDCBatch, type CDCJob } from "@/lib/api";
@@ -90,7 +91,7 @@ export function CdcJobsPanel({
       else if (action === "stop") await api.stopCDCJob(workspaceId, job.id);
       else if (action === "reset") await api.resetCDCJob(workspaceId, job.id);
       else {
-        if (!confirm(`删除实时同步任务「${job.name}」？已发布的 DuckLake 资产会保留。`)) return;
+        if (!(await askConfirm({ title: "删除实时同步任务", description: `删除实时同步任务「${job.name}」？已发布的 DuckLake 资产会保留。`, confirmLabel: "删除", destructive: true }))) return;
         await api.deleteCDCJob(workspaceId, job.id);
         if (selectedId === job.id) setSelectedId("");
       }

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -473,8 +474,8 @@ export function EndpointsPage() {
                     <Button
                       variant="destructive"
                       size="sm"
-                      onClick={() => {
-                        if (!confirm(`确认删除端点「${ep.name}」？`)) return;
+                      onClick={async () => {
+                        if (!(await askConfirm({ title: "删除端点", description: `确认删除端点「${ep.name}」？`, confirmLabel: "删除", destructive: true }))) return;
                         dispatch({ type: "DELETE_ENDPOINT", endpointId: ep.id });
                         if (!production) toast.info(`已删除端点「${ep.name}」`);
                       }}
@@ -941,14 +942,16 @@ export function EndpointsPage() {
               size="sm"
               className="w-full"
               disabled={publishing || !canPublish}
-              onClick={() => {
+              onClick={async () => {
                 if (publishing) return;
                 const summary = releaseNote.trim() || "手动发布更新";
                 if (
                   production &&
-                  !confirm(
-                    `确认发布新快照？\n\n• 影响端点：${workspace.endpoints.length} 个\n• 已授权工具总数：${totalAuthTools} 个\n• 草稿/待发布修改工具：${draftOrModCount} 个\n• 发布说明：${summary}\n\n发布后新会话将立即切换到此不可变快照。`,
-                  )
+                  !(await askConfirm({
+                    title: "发布新快照",
+                    description: `• 影响端点：${workspace.endpoints.length} 个\n• 已授权工具总数：${totalAuthTools} 个\n• 草稿/待发布修改工具：${draftOrModCount} 个\n• 发布说明：${summary}\n\n发布后新会话将立即切换到此不可变快照。`,
+                    confirmLabel: "确认发布",
+                  }))
                 ) {
                   return;
                 }
@@ -986,9 +989,9 @@ export function EndpointsPage() {
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() => {
+                        onClick={async () => {
                           if (!production && !r.snapshot) return toast.info("历史演示版本无数据快照");
-                          if (!confirm("回滚将恢复当时的工具、端点与视图配置，确认继续？")) return;
+                          if (!(await askConfirm({ title: "回滚版本快照", description: "回滚将恢复当时的工具、端点与视图配置，确认继续？", confirmLabel: "确认回滚", destructive: true }))) return;
                           dispatch({ type: "ROLLBACK_RELEASE", releaseId: r.id });
                           if (!production) toast.info(`已回滚至快照 ${r.version}`);
                         }}

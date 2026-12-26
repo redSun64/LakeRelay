@@ -3,6 +3,9 @@ import Papa from "papaparse";
 import { useState } from "react";
 import { UploadCloud } from "lucide-react";
 import { toast } from "sonner";
+import { ChevronDown } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { askConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Head, Grid, Pick, useDesk } from "@/components/workbench";
@@ -183,7 +186,7 @@ export function ImportPage() {
     const sampleRows = mode === "append" ? [...(old?.sampleRows ?? []), ...rows] : rows;
     if (sampleRows.length > 1000 || JSON.stringify(sampleRows).length > 600000)
       return toast.error("请缩小样本至 1000 行、60 万字符以内");
-    if (mode === "replace" && !confirm("覆盖 " + name + " 的全部本地数据？")) return;
+    if (mode === "replace" && !(await askConfirm({ title: "覆盖本地数据", description: `覆盖「${name}」的全部本地数据？`, confirmLabel: "覆盖", destructive: true }))) return;
     const a: DataAsset = {
       id: old?.id ?? id(),
       description: old?.description,
@@ -286,8 +289,12 @@ export function ImportPage() {
                 />
               </label>
             </div>
-            <details open>
-              <summary>调整列名与类型（类型修正）</summary>
+            <Collapsible defaultOpen>
+              <CollapsibleTrigger className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+                <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=closed]>&]:-rotate-90" />
+                调整列名与类型（类型修正）
+              </CollapsibleTrigger>
+              <CollapsibleContent>
               <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {columns.map((col, i) => (
                   <div key={i} className="flex gap-2">
@@ -313,7 +320,8 @@ export function ImportPage() {
                   </div>
                 ))}
               </div>
-            </details>
+              </CollapsibleContent>
+            </Collapsible>
             <Grid columns={columns} rows={rows} />
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-muted-foreground tabular-nums">

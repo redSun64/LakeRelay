@@ -23,6 +23,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askConfirm } from "@/components/confirm-dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -221,7 +223,12 @@ export function FlowPage() {
   useEffect(() => {
     registerLeaveGuard(() => {
       if (!dirty) return true;
-      return confirm("当前工作流有未保存修改，确定离开并放弃改动？");
+      return askConfirm({
+        title: "离开当前页面",
+        description: "当前 DAG 有未保存修改，确定离开并放弃改动？",
+        confirmLabel: "放弃并离开",
+        destructive: true,
+      });
     });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (!dirty) return;
@@ -400,8 +407,8 @@ export function FlowPage() {
     if (!node) return;
     change(f.steps.map((s) => (s.id === node.id ? { ...s, ...v } : s)));
   }
-  function switchFlow(next: Flow) {
-    if (dirty && !confirm("放弃未保存的工作流修改？")) return;
+  async function switchFlow(next: Flow) {
+    if (dirty && !(await askConfirm({ title: "切换流程", description: "放弃未保存的 DAG 修改？", confirmLabel: "放弃并切换", destructive: true }))) return;
     const normalized = normalizeFlowLayout(next);
     set(normalized);
     pick(defaultBizDate(normalized));
@@ -1952,9 +1959,12 @@ export function FlowPage() {
 
                   {/* Manual current-flow parent toggle */}
                   {f.steps.length > 1 && (
-                    <details className="rounded-md border bg-muted/15 p-2 text-[11.5px]">
-                      <summary className="cursor-pointer font-medium text-muted-foreground">手工勾选本画布上游</summary>
-                      <div className="mt-2 space-y-1">
+                    <Collapsible className="rounded-md border bg-muted/15 p-2 text-[11.5px]">
+                      <CollapsibleTrigger className="flex w-full items-center justify-between font-medium text-muted-foreground hover:text-foreground">
+                        <span>手工勾选本画布上游</span>
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=open]>&]:rotate-180" />
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="mt-2 space-y-1">
                         {f.steps
                           .filter((x) => x.id !== node.id)
                           .map((x) => (
@@ -1972,8 +1982,8 @@ export function FlowPage() {
                               <span className="truncate">{x.label}</span>
                             </label>
                           ))}
-                      </div>
-                    </details>
+                      </CollapsibleContent>
+                    </Collapsible>
                   )}
 
                   {/* Legacy externalDeps warning if present */}

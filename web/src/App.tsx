@@ -49,6 +49,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
+import { ConfirmHost, askConfirm } from "@/components/confirm-dialog";
 import { AppearanceMenu } from "@/components/appearance-menu";
 import { CommandPalette } from "@/components/command-palette";
 import { ChangeRequestsDrawer } from "@/components/change-requests-drawer";
@@ -492,8 +493,8 @@ function StudioShell() {
                 size="icon"
                 className="h-7 w-7"
                 title="重置原型演示数据"
-                onClick={() => {
-                  if (!confirm("清除全部本地原型数据，包括导入文件和工作流？")) return;
+                onClick={async () => {
+                  if (!(await askConfirm({ title: "重置原型演示数据", description: "清除全部本地原型数据，包括导入文件和工作流？", confirmLabel: "清除并重置", destructive: true }))) return;
                   localStorage.removeItem("agent-data-studio:prototype:v1");
                   localStorage.removeItem("agent-data-studio:prototype:v2");
                   localStorage.removeItem("agent-data-studio:prototype:v3");
@@ -541,6 +542,7 @@ function StudioShell() {
         </Suspense>
       )}
       <Toaster position="bottom-right" theme={resolvedTheme} />
+      <ConfirmHost />
     </SidebarProvider>
   );
 }

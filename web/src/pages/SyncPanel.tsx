@@ -44,6 +44,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { askConfirm } from "@/components/confirm-dialog";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DatePicker } from "@/components/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -684,7 +686,7 @@ export function SyncPanel() {
   };
 
   const resetJobState = async (job: SyncJobDef) => {
-    if (!confirm(`重置「${job.name}」的同步位点？下次运行将重新拉取数据。`)) return;
+    if (!(await askConfirm({ title: "重置同步位点", description: `重置「${job.name}」的同步位点？下次运行将重新拉取数据。`, confirmLabel: "重置", destructive: true }))) return;
     try {
       await api.resetSyncJobState(workspace.id, job.id);
       await refreshWorkspace(workspace.id);
@@ -2365,7 +2367,14 @@ export function SyncPanel() {
                         显示 {filteredCdcTables.length} / {wizardTables.length} 张表 · 单选
                       </span>
                     </div>
-                    <div className="ads-grid-scroll max-h-[390px] overflow-auto rounded-lg border">
+                    <RadioGroup
+                      value={cdcSourceKey}
+                      onValueChange={(val) => {
+                        const hit = filteredCdcTables.find((t) => tableKey(t) === val);
+                        if (hit) chooseCdcTable(hit);
+                      }}
+                      className="block ads-grid-scroll max-h-[390px] overflow-auto rounded-lg border"
+                    >
                       <table className="w-max min-w-full text-left text-[12px]">
                         <thead className="sticky top-0 z-10 border-b bg-muted/95 text-[11.5px] text-muted-foreground backdrop-blur">
                           <tr>
@@ -2388,20 +2397,7 @@ export function SyncPanel() {
                                 }}
                               >
                                 <td className="p-2.5 text-center" onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={selected}
-                                    aria-label={`选择表 ${t.name}`}
-                                    onClick={() => chooseCdcTable(t)}
-                                    className={`inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors ${
-                                      selected
-                                        ? "border-primary bg-background"
-                                        : "border-input bg-background hover:border-primary/60"
-                                    }`}
-                                  >
-                                    {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
-                                  </button>
+                                  <RadioGroupItem value={k} aria-label={`选择表 ${t.name}`} />
                                 </td>
                                 <td className="p-2.5">
                                   <div className="font-mono text-[12px] font-medium whitespace-nowrap text-foreground">
@@ -2448,7 +2444,7 @@ export function SyncPanel() {
                           })}
                         </tbody>
                       </table>
-                    </div>
+                    </RadioGroup>
                     <div className="rounded-lg border bg-muted/20 px-3 py-2 text-[12px] text-muted-foreground">
                       已选：{cdcSelectedTable ? `${cdcSelectedTable.schema}.${cdcSelectedTable.name} → main.${cdcTargetTable || "raw_" + cdcSelectedTable.name}` : "尚未选择"} · 主键 {cdcPrimaryKey || "—"}
                     </div>

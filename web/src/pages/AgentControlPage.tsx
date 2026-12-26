@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { askConfirm } from "@/components/confirm-dialog";
 import { CopyButton, PageHeader } from "@/components/studio-bits";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
@@ -42,14 +43,16 @@ export function AgentControlPage() {
     2
   );
 
-  const runSimulation = () => {
+  const runSimulation = async () => {
     if (simRunning) return;
     if (production) {
       const name = `agent_demo_${Date.now().toString(36)}`;
       if (
-        !confirm(
-          `将向工作空间「${workspace.slug}」的真实审核队列提交 1 条测试变更申请：\n\n• 目标类型：工作流（workflow）\n• 名称：${name}\n• 内容：只读查询节点 SELECT 1 AS ok（未启用调度）\n• 影响：不会自动创建或发布，需人工审核批准\n\n确定提交？`,
-        )
+        !(await askConfirm({
+          title: "提交测试变更申请",
+          description: `将向工作空间「${workspace.slug}」的真实审核队列提交 1 条测试变更申请：\n\n• 目标类型：工作流（workflow）\n• 名称：${name}\n• 内容：只读查询节点 SELECT 1 AS ok（未启用调度）\n• 影响：不会自动创建或发布，需人工审核批准`,
+          confirmLabel: "确定提交",
+        }))
       ) {
         return;
       }

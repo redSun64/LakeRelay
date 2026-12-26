@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MoreHorizontal, Plus, Pencil } from "lucide-react";
 import { toast } from "sonner";
+import { askConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -299,9 +300,9 @@ export function ConnectionsPage() {
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => inspect(c)}>查看 YAML</DropdownMenuItem>
                           <DropdownMenuItem
-                            onClick={() => {
+                            onClick={async () => {
                               if (used) return toast.error("请先移除关联的任务、工具或保存查询");
-                              if (!confirm("删除连接 " + c.name + "？")) return;
+                              if (!(await askConfirm({ title: "删除连接", description: `删除连接「${c.name}」？`, confirmLabel: "删除", destructive: true }))) return;
                               if (production) {
                                 void (async () => {
                                   try {

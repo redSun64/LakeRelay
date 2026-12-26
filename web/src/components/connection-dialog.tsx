@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { Check, Grid2X2, List, Search } from "lucide-react";
+import { ChevronDown, Check, Grid2X2, List, Search } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -1205,9 +1206,12 @@ function Form({
             保存后沿用原连接 ID · 已关联 {pipes.length} 个同步任务、{tools.length} 个工具
           </p>
         )}
-        <details className="border-t pt-3">
-          <summary className="cursor-pointer text-muted-foreground">高级设置</summary>
-          <div className="pt-3 space-y-3">
+        <Collapsible className="border-t pt-3">
+          <CollapsibleTrigger className="flex w-full items-center justify-between text-left text-muted-foreground hover:text-foreground">
+            <span>高级设置</span>
+            <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=open]>&]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-3 space-y-3">
             {!meta.showSchemaInMain && !http && d.kind !== "kafka" && d.kind !== "mongodb" && (
               <label>
                 {meta.schemaLabel || "默认 Schema"}
@@ -1273,8 +1277,8 @@ function Form({
                 </label>
               </>
             )}
-          </div>
-        </details>
+          </CollapsibleContent>
+        </Collapsible>
       </div>
       <DialogFooter>
         {!c && (

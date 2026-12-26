@@ -23,6 +23,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
+import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -444,11 +445,11 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
     toast.success(`已创建目录「${trimmed}」`);
   }
 
-  function handleDeleteFolder(folder: string) {
+  async function handleDeleteFolder(folder: string) {
     const modelCount = w.models.filter((m) => m.folder === folder).length;
     const assetCount = allAssets.filter((a) => a.folder === folder).length;
     if (modelCount + assetCount > 0) {
-      if (!confirm(`删除目录「${folder}」？其中 ${modelCount} 个模型、${assetCount} 张表将移至「未分组」。`)) return;
+      if (!(await askConfirm({ title: "删除目录", description: `删除目录「${folder}」？其中 ${modelCount} 个模型、${assetCount} 张表将移至「未分组」。`, confirmLabel: "删除", destructive: true }))) return;
     }
     if (production) {
       void (async () => {
@@ -574,7 +575,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
   }
 
   async function deleteSavedQuery(x: { id?: string; name: string }) {
-    if (!confirm(`删除已保存查询「${x.name}」？`)) return;
+    if (!(await askConfirm({ title: "删除已保存查询", description: `删除已保存查询「${x.name}」？`, confirmLabel: "删除", destructive: true }))) return;
     if (production) {
       try {
         if (x.id) await api.deleteSavedQuery(w.id, x.id);
@@ -778,7 +779,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
     }
   }
 
-  function join(a: DataAsset) {
+  async function join(a: DataAsset) {
     const left = all.find(
       (x) =>
         x.connectionId === conn && (sql.includes(table(x)) || sql.includes("." + x.name)) && x.id !== a.id,
@@ -787,7 +788,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
       (f) => !f.name.startsWith("_") && left?.columns.some((k) => k.name === f.name),
     );
     if (!left || !field) return toast.error("没有找到同名字段，请手动编写关联条件");
-    if (sql !== initialSql(left) && !confirm("用新的 JOIN 草稿替换当前查询？")) return;
+    if (sql !== initialSql(left) && !(await askConfirm({ title: "替换当前查询", description: "用新的 JOIN 草稿替换当前查询？", confirmLabel: "替换" }))) return;
     setResult(undefined);
     write(
       "SELECT l.*, " +
