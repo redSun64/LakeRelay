@@ -21,14 +21,16 @@ import { id } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import type { Connection, ConnectorKind, SqlDialect } from "@/types/studio";
 
-type CategoryId = "all" | "relational" | "domestic" | "cdc" | "nosql" | "api";
+type CategoryId = "all" | "relational" | "domestic" | "cdc" | "nosql" | "streaming" | "storage" | "api";
 
 const CATEGORIES: { id: CategoryId; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "relational", label: "关系型" },
   { id: "domestic", label: "国产信创" },
-  { id: "cdc", label: "支持 CDC" },
-  { id: "nosql", label: "缓存 / 键值" },
+  { id: "cdc", label: "OLake CDC" },
+  { id: "nosql", label: "文档 / 键值" },
+  { id: "streaming", label: "消息 / 流式" },
+  { id: "storage", label: "对象存储 / 文件" },
   { id: "api", label: "API 服务" },
 ];
 
@@ -37,8 +39,11 @@ type Driver = {
   label: string;
   port: number;
   dialect: SqlDialect;
-  family?: "postgresql" | "mysql" | "sqlserver";
+  family?: string;
   production?: boolean;
+  supportsDirect?: boolean;
+  supportsDLT?: boolean;
+  supportsOLake?: boolean;
   compatibility?: boolean;
   boundary?: string;
   bridge?: boolean;
@@ -56,9 +61,12 @@ const drivers: Driver[] = [
     dialect: "mysql",
     family: "mysql",
     production: true,
-    categories: ["relational"],
+    supportsDirect: true,
+    supportsDLT: true,
+    supportsOLake: true,
+    categories: ["relational", "cdc"],
     aliases: ["mariadb", "mysql", "maria", "innodb"],
-    capability: "原生驱动 · 直连 / 同步",
+    capability: "直连 / dlt 同步 / OLake CDC",
     boundary: "覆盖 MySQL 与 MariaDB 通用协议；驱动特有函数与专属 DDL 未做专门适配",
   },
   {
@@ -68,9 +76,12 @@ const drivers: Driver[] = [
     dialect: "postgres",
     family: "postgresql",
     production: true,
-    categories: ["relational"],
+    supportsDirect: true,
+    supportsDLT: true,
+    supportsOLake: true,
+    categories: ["relational", "cdc"],
     aliases: ["pg", "pgsql", "postgres", "postgresql"],
-    capability: "原生驱动 · 直连 / 同步",
+    capability: "直连 / dlt 同步 / OLake CDC",
   },
   {
     kind: "kingbase",
@@ -79,10 +90,13 @@ const drivers: Driver[] = [
     dialect: "postgres",
     family: "postgresql",
     production: true,
+    supportsDirect: true,
+    supportsDLT: true,
+    supportsOLake: true,
     compatibility: true,
-    categories: ["relational", "domestic"],
+    categories: ["relational", "domestic", "cdc"],
     aliases: ["kingbase", "kes", "kb", "金仓", "人大金仓", "国产"],
-    capability: "PostgreSQL 兼容模式 · 直连 / 同步",
+    capability: "PG 兼容 · 直连 / dlt / OLake CDC",
     boundary: "仅支持 Kingbase PostgreSQL 兼容模式；Oracle 兼容语法未接入",
   },
   {
@@ -92,10 +106,13 @@ const drivers: Driver[] = [
     dialect: "mysql",
     family: "mysql",
     production: true,
+    supportsDirect: true,
+    supportsDLT: true,
+    supportsOLake: true,
     compatibility: true,
-    categories: ["relational", "domestic"],
+    categories: ["relational", "domestic", "cdc"],
     aliases: ["ob", "oceanbase", "国产", "分布式", "mysql 模式"],
-    capability: "MySQL 兼容模式 · 直连 / 同步",
+    capability: "MySQL 兼容 · 直连 / dlt / OLake CDC",
     boundary: "仅支持 OceanBase MySQL 模式；Oracle 模式与专属系统视图未接入",
   },
   {
@@ -105,30 +122,132 @@ const drivers: Driver[] = [
     dialect: "sqlserver",
     family: "sqlserver",
     production: true,
-    categories: ["relational"],
+    supportsDirect: true,
+    supportsDLT: true,
+    supportsOLake: true,
+    categories: ["relational", "cdc"],
     aliases: ["mssql", "sqlserver", "sql server", "ms"],
-    capability: "原生驱动 · 直连 / 同步",
-    boundary: "直连/工具强制校验只读账号权限；dlt 同步暂不支持 verify-full 证书校验模式",
+    capability: "直连 / dlt 同步 / OLake CDC",
+    boundary: "直连强制校验只读账号；dlt 暂不支持 verify-full；CDC 复用 OLake Go mssql 驱动",
   },
   {
-    kind: "dm",
-    label: "达梦 DM8（原型·未接入）",
-    port: 5236,
-    dialect: "oracle",
-    bridge: true,
-    categories: ["relational", "domestic"],
-    aliases: ["dm", "dm8", "dameng", "达梦", "国产", "jdbc"],
-    capability: "原型目录 · 未接入真实执行",
+    kind: "kafka",
+    label: "Apache Kafka",
+    port: 9092,
+    dialect: "kafka",
+    family: "kafka",
+    production: true,
+    supportsOLake: true,
+    categories: ["streaming", "cdc"],
+    aliases: ["kafka", "mq", "stream", "topic", "消息", "流式"],
+    capability: "仅入仓 · OLake Go kafka 驱动",
+    boundary: "适配层已接入；需镜像编译 OLAKE_DRIVERS 包含 kafka（不支持分析直连）",
+  },
+  {
+    kind: "mongodb",
+    label: "MongoDB",
+    port: 27017,
+    dialect: "mongodb",
+    family: "mongodb",
+    production: true,
+    supportsOLake: true,
+    categories: ["nosql", "cdc"],
+    aliases: ["mongo", "mongodb", "nosql", "文档", "change stream"],
+    capability: "仅入仓 · OLake Go mongodb CDC",
+    boundary: "适配层已接入；需镜像编译 OLAKE_DRIVERS 包含 mongodb（不支持分析直连）",
   },
   {
     kind: "oracle",
-    label: "Oracle（原型·未接入）",
+    label: "Oracle",
     port: 1521,
     dialect: "oracle",
-    bridge: true,
+    family: "oracle",
+    production: true,
+    supportsDLT: true,
+    supportsOLake: true,
+    categories: ["relational", "cdc"],
+    aliases: ["oracle", "ora"],
+    capability: "仅入仓 · dlt / OLake Go oracle",
+    boundary: "适配层已接入（dlt 需 python-oracledb，OLake 需编译 oracle 驱动；未开放直连）",
+  },
+  {
+    kind: "s3",
+    label: "S3 / RustFS / MinIO",
+    port: 443,
+    dialect: "s3",
+    family: "s3",
+    production: true,
+    supportsDLT: true,
+    supportsOLake: true,
+    categories: ["storage", "cdc"],
+    aliases: ["s3", "minio", "rustfs", "oss", "对象存储", "parquet", "csv"],
+    capability: "仅入仓 · dlt filesystem / OLake s3",
+    boundary: "dlt 内置零依赖可扫 CSV / JSONL / Parquet；Database 填 Bucket 名，Schema 填前缀",
+  },
+  {
+    kind: "http",
+    label: "HTTP / REST API",
+    port: 443,
+    dialect: "http",
+    family: "http",
+    production: true,
+    supportsDLT: true,
+    categories: ["api"],
+    aliases: ["http", "https", "rest", "api", "接口", "openapi"],
+    capability: "仅入仓 · dlt rest_api（零依赖）",
+    boundary: "基于 dlt 内置声明式 rest_api 源接入，支持分页与 Bearer / Basic 鉴权",
+  },
+  {
+    kind: "clickhouse",
+    label: "ClickHouse",
+    port: 8123,
+    dialect: "clickhouse",
+    family: "clickhouse",
+    production: true,
+    supportsDLT: true,
     categories: ["relational"],
-    aliases: ["oracle", "ora", "jdbc"],
-    capability: "原型目录 · 未接入真实执行",
+    aliases: ["ck", "clickhouse", "olap"],
+    capability: "仅入仓 · dlt clickhouse+http",
+    boundary: "适配层已接入（需按需安装 clickhouse-sqlalchemy；未开放直连）",
+  },
+  {
+    kind: "sqlite",
+    label: "SQLite",
+    port: 0,
+    dialect: "sqlite",
+    family: "sqlite",
+    production: true,
+    supportsDLT: true,
+    categories: ["relational", "storage"],
+    aliases: ["sqlite", "sqlite3", "db", "文件"],
+    capability: "仅入仓 · dlt 只读 URI",
+    boundary: "适配层已接入；Database 填服务器可访问的 SQLite 文件绝对路径",
+  },
+  {
+    kind: "dm",
+    label: "达梦 DM8",
+    port: 5236,
+    dialect: "dm",
+    family: "dm",
+    production: true,
+    supportsDLT: true,
+    categories: ["relational", "domestic"],
+    aliases: ["dm", "dm8", "dameng", "达梦", "国产"],
+    capability: "仅入仓 · dlt dmPython",
+    boundary: "适配层已接入（需按需安装 dmPython / sqlalchemy_dm；未开放直连）",
+  },
+  {
+    kind: "db2",
+    label: "IBM DB2",
+    port: 50000,
+    dialect: "db2",
+    family: "db2",
+    production: true,
+    supportsOLake: true,
+    categories: ["relational", "cdc"],
+    aliases: ["db2", "ibm"],
+    capability: "仅入仓 · OLake Go db2 驱动",
+    boundary: "适配层已接入；需镜像编译 OLAKE_DRIVERS 包含 db2（不支持分析直连）",
   },
   {
     kind: "redis",
@@ -138,16 +257,6 @@ const drivers: Driver[] = [
     directOnly: true,
     categories: ["nosql"],
     aliases: ["redis", "valkey", "kv", "cache", "缓存", "键值"],
-    capability: "原型目录 · 未接入真实执行",
-  },
-  {
-    kind: "http",
-    label: "HTTP API（原型·未接入）",
-    port: 0,
-    dialect: "none",
-    directOnly: true,
-    categories: ["api"],
-    aliases: ["http", "https", "rest", "api", "接口", "openapi"],
     capability: "原型目录 · 未接入真实执行",
   },
 ];
@@ -175,7 +284,10 @@ export function ConnectionDialog(props: Props) {
 
   const availableDrivers = useMemo(() => {
     if (production) {
-      return drivers.filter((d) => d.production === true);
+      const prod = drivers.filter((d) => d.production === true);
+      if (props.usage === "analytics") return prod.filter((d) => d.supportsDirect === true);
+      if (props.usage === "sync" || props.purpose) return prod.filter((d) => d.supportsDLT || d.supportsOLake);
+      return prod;
     }
     if (props.usage === "analytics") return drivers;
     if (props.usage === "sync") return drivers.filter((d) => !d.directOnly);
@@ -481,12 +593,15 @@ function Form({
 }: Props & { driver: Driver; back: () => void }) {
   const { workspace: w, dispatch, production, refreshWorkspace } = useStudio();
   const http = d.kind === "http";
-  const sql = !d.directOnly;
+  const isSQLite = d.kind === "sqlite";
+  const isKafka = d.kind === "kafka";
+  const isS3 = d.kind === "s3";
+  const sql = Boolean(d.supportsDirect);
   const initialMode: "direct" | "sync" = c
     ? c.allowDirectQuery
       ? "direct"
       : "sync"
-    : purpose || usage === "sync"
+    : purpose || usage === "sync" || !d.supportsDirect
       ? "sync"
       : "direct";
   const [name, setName] = useState(c?.name ?? d.kind + "_prod");
@@ -526,7 +641,8 @@ function Form({
       w.connections.some((x) => x.id !== c?.id && x.name.toLowerCase() === name.trim().toLowerCase())
     )
       return "请填写唯一的连接名称";
-    if (!host.trim() || (!http && (!/^\d+$/.test(port) || +port < 1 || +port > 65535)))
+    if (!host.trim() && !isSQLite && !isS3) return "请填写主机地址";
+    if (!http && !isSQLite && (!/^\d+$/.test(port) || +port < 1 || +port > 65535))
       return "请检查地址与端口";
     if (http) {
       try {
@@ -536,8 +652,10 @@ function Form({
       } catch {
         return "请填写不含凭据和参数的 HTTP 地址";
       }
-    } else if (/[@/?#\s]/.test(host)) return "主机只填写域名或 IP";
-    if (sql && (production || direct) && !db.trim()) return "请填写数据库 / 服务名";
+    } else if (!isSQLite && !isS3 && /[@/?#\s]/.test(host)) return "主机只填写域名或 IP";
+    if (!http && !isKafka && (production || direct) && !db.trim())
+      return isS3 ? "请填写 Bucket 名称" : isSQLite ? "请填写 SQLite 文件路径" : "请填写数据库 / 服务名";
+    if (sql && (production || direct) && !user.trim()) return "请填写连接用户名";
     if (!Number.isInteger(+timeout) || +timeout < 1 || !Number.isInteger(+pool) || +pool < 1)
       return "请检查连接池与超时";
     if (ssh && !jump.trim()) return "请填写跳板机地址";

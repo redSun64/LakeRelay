@@ -14,10 +14,29 @@ export type ConnectorKind =
   | "csv"
   | "duckdb"
   | "s3_parquet"
-  | "clickhouse";
+  | "s3"
+  | "clickhouse"
+  | "sqlite"
+  | "mongodb"
+  | "kafka"
+  | "db2";
 
 export type SqlDialect =
-  "duckdb" | "postgres" | "mysql" | "clickhouse" | "sqlserver" | "oracle" | "redis" | "none";
+  | "duckdb"
+  | "postgres"
+  | "mysql"
+  | "clickhouse"
+  | "sqlserver"
+  | "oracle"
+  | "dm"
+  | "sqlite"
+  | "mongodb"
+  | "kafka"
+  | "s3"
+  | "http"
+  | "db2"
+  | "redis"
+  | "none";
 
 export type SyncMode = "full_overwrite" | "full_append" | "incremental_append" | "incremental_upsert" | "cdc";
 

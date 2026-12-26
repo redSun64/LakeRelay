@@ -1,4 +1,4 @@
-import { FileSpreadsheet, Globe, HardDrive } from "lucide-react";
+import { Cloud, Database, FileSpreadsheet, Globe, HardDrive, Leaf, Radio, Server } from "lucide-react";
 import clickhouseIcon from "@/assets/db-icons/clickhouse.svg";
 import damengIcon from "@/assets/db-icons/dameng.svg";
 import duckdbIcon from "@/assets/db-icons/duckdb.svg";
@@ -53,7 +53,21 @@ export function DbIcon({
   }
 
   const FallbackIcon =
-    kind === "http" ? Globe : kind === "csv" ? FileSpreadsheet : HardDrive;
+    kind === "http"
+      ? Globe
+      : kind === "csv"
+        ? FileSpreadsheet
+        : kind === "kafka"
+          ? Radio
+          : kind === "mongodb"
+            ? Leaf
+            : kind === "s3" || kind === "s3_parquet"
+              ? Cloud
+              : kind === "sqlite"
+                ? Database
+                : kind === "db2"
+                  ? Server
+                  : HardDrive;
 
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center text-muted-foreground", boxClass, className)}>
