@@ -37,7 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DbIcon } from "@/components/db-icon";
 import { StatusDot } from "@/components/studio-bits";
 import { Head, useDesk } from "@/components/workbench";
-const YamlPage = lazy(() => import("@/pages/YamlPage").then((m) => ({ default: m.YamlPage })));
+const ImportExportPage = lazy(() => import("@/pages/ImportExportPage").then((m) => ({ default: m.ImportExportPage })));
 import { api, isProduction, type DuckLakeStatus } from "@/lib/api";
 import { statuses } from "@/lib/flows";
 import type {
@@ -295,11 +295,11 @@ function engineToDestination(eng: ExternalEngineConfig): Connection {
   };
 }
 
-export function SettingsPage({ initialTab = "general" }: { initialTab?: "general" | "yaml" } = {}) {
+export function SettingsPage({ initialTab = "general" }: { initialTab?: "general" | "transfer" | "yaml" } = {}) {
   const { w, patch, go } = useDesk();
-  const [tab, setTab] = useState<"general" | "yaml">(initialTab);
+  const [tab, setTab] = useState<"general" | "transfer">(initialTab === "general" ? "general" : "transfer");
   useEffect(() => {
-    setTab(initialTab);
+    setTab(initialTab === "general" ? "general" : "transfer");
   }, [initialTab]);
   const duckdb = w.connections.find((c) => c.role === "destination" && c.kind === "duckdb");
   const duckdbCfg: DuckdbStorageConfig = w.duckdbStorage ?? {
@@ -552,21 +552,21 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: "general
         title="工作空间设置"
         description={
           isProduction()
-            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复、工作空间参数与声明式 YAML 配置。"
+            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复、工作空间参数与统一导入导出（迁移包 / YAML）。"
             : "默认写入平台内置存储；启用外部存储介质后，可在同步管道、SQL 物化与导入中选取。"
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "general" | "yaml")}>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "general" | "transfer")}>
         <TabsList>
           <TabsTrigger value="general">存储与常规</TabsTrigger>
-          <TabsTrigger value="yaml">YAML 配置</TabsTrigger>
+          <TabsTrigger value="transfer">导入与导出</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {tab === "yaml" ? (
-        <Suspense fallback={<div className="py-10 text-center text-xs text-muted-foreground">正在加载 YAML 配置…</div>}>
-          <YamlPage embedded />
+      {tab === "transfer" ? (
+        <Suspense fallback={<div className="py-10 text-center text-xs text-muted-foreground">正在加载导入与导出…</div>}>
+          <ImportExportPage initialMode={initialTab === "yaml" ? "yaml" : "bundle"} />
         </Suspense>
       ) : (
         <>
@@ -706,13 +706,13 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: "general
             </div>
           </button>
           <button
-            onClick={() => go("yaml")}
+            onClick={() => setTab("transfer")}
             className="flex items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/35"
           >
             <FileCode2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium">声明式 YAML 配置</div>
-              <div className="text-[12px] text-muted-foreground">导出 ads.io/v1 工作空间 Spec</div>
+              <div className="text-[13px] font-medium">导入与导出（迁移包 / YAML）</div>
+              <div className="text-[12px] text-muted-foreground">选择性打包 .adsbundle.zip、表数据与 Toolbox YAML</div>
             </div>
           </button>
           <button

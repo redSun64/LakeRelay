@@ -954,7 +954,111 @@ export const api = {
     request<{ batches: CDCBatch[] }>(
       `/workspaces/${encodeURIComponent(ws)}/cdc-jobs/${encodeURIComponent(jobId)}/batches`,
     ),
+  exportBundle: (
+    ws: string,
+    input: {
+      format: "zip" | "yaml" | "toolbox_yaml";
+      include: {
+        connections: boolean;
+        syncJobs: boolean;
+        cdcJobs: boolean;
+        models: boolean;
+        modelData: boolean;
+        rawAssetData: boolean;
+        workflows: boolean;
+        tools: boolean;
+        endpoints: boolean;
+        savedQueries: boolean;
+      };
+      connectionIds?: string[];
+      modelIds?: string[];
+      workflowIds?: string[];
+      assetIds?: string[];
+      tableOptions?: Record<string, { mode: "all" | "sample" | "schema"; rowLimit?: number }>;
+    },
+  ) =>
+    request<Record<string, unknown>>(`/workspaces/${encodeURIComponent(ws)}/bundle/export`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  listBundleExports: (ws: string) =>
+    request<{
+      exports: Array<{
+        id: string;
+        workspaceId: string;
+        format: string;
+        status: string;
+        stage: string;
+        currentItem?: string;
+        itemsDone: number;
+        itemsTotal: number;
+        bytesWritten: number;
+        estimatedBytes: number;
+        fileName: string;
+        error?: string;
+        createdAt: string;
+        finishedAt?: string;
+        expiresAt?: string;
+      }>;
+    }>(`/workspaces/${encodeURIComponent(ws)}/bundle/exports`),
+  deleteBundleExport: (ws: string, exportId: string) =>
+    request<{ deleted: boolean }>(
+      `/workspaces/${encodeURIComponent(ws)}/bundle/exports/${encodeURIComponent(exportId)}`,
+      { method: "DELETE" },
+    ),
+  previewBundleImport: (ws: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<{
+      manifest: {
+        formatVersion: string;
+        sourceWorkspace: string;
+        sourceWorkspaceName: string;
+        exportedAt: string;
+        counts: Record<string, number>;
+        notes?: string[];
+      };
+      items: Array<{
+        module: string;
+        name: string;
+        action: "create" | "conflict" | "skip";
+        reason?: string;
+        rowCount?: number;
+        sizeBytes?: number;
+      }>;
+    }>(`/workspaces/${encodeURIComponent(ws)}/bundle/preview`, {
+      method: "POST",
+      body: fd,
+    });
+  },
+  importBundle: (
+    ws: string,
+    file: File,
+    opts: { conflictMode: "skip" | "overwrite" | "rename"; importData: boolean; modules?: string[] },
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("conflictMode", opts.conflictMode);
+    fd.append("importData", String(opts.importData));
+    if (opts.modules && opts.modules.length > 0) fd.append("modules", opts.modules.join(","));
+    return request<{
+      conflictMode: string;
+      imported: Record<string, number>;
+      skipped: Record<string, number>;
+      warnings?: string[];
+    }>(`/workspaces/${encodeURIComponent(ws)}/bundle/import`, {
+      method: "POST",
+      body: fd,
+    });
+  },
 };
+
+export function bundleDownloadUrl(ws: string, exportId: string): string {
+  const params = new URLSearchParams();
+  if (accessToken) params.set("token", accessToken);
+  const q = params.toString();
+  return `${API_BASE}/workspaces/${encodeURIComponent(ws)}/bundle/exports/${encodeURIComponent(exportId)}/download${q ? `?${q}` : ""}`;
+}
 
 export function eventsUrl(ws: string, after?: number): string {
   const params = new URLSearchParams();

@@ -44,6 +44,7 @@ type Server struct {
 	syncSem        chan struct{}
 	duckLake       *ducklake.Manager
 	cdc            *cdcpipeline.Manager
+	bundles        *bundleManager
 }
 
 func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.FS) *Server {
@@ -51,7 +52,7 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	if maxConcurrent <= 0 {
 		maxConcurrent = 2
 	}
-	s := &Server{cfg: cfg, store: st, engine: eng, hub: NewHub(), webFS: webFS, syncSem: make(chan struct{}, maxConcurrent)}
+	s := &Server{cfg: cfg, store: st, engine: eng, hub: NewHub(), webFS: webFS, syncSem: make(chan struct{}, maxConcurrent), bundles: newBundleManager(cfg.DataDir)}
 	dl := ducklake.NewManager(st, cfg.DataDir)
 	eng.PinResolver = dl
 	s.duckLake = dl
@@ -267,6 +268,12 @@ func (s *Server) routes() http.Handler {
 			ws.Get("/yaml", s.handleWorkspaceYAML)
 			ws.Post("/yaml/validate", s.handleValidateYAML)
 			ws.Post("/yaml/apply", s.handleApplyYAML)
+			ws.Post("/bundle/export", s.handleBundleExport)
+			ws.Get("/bundle/exports", s.handleListBundleExports)
+			ws.Get("/bundle/exports/{exportId}/download", s.handleDownloadBundleExport)
+			ws.Delete("/bundle/exports/{exportId}", s.handleDeleteBundleExport)
+			ws.Post("/bundle/preview", s.handleBundlePreview)
+			ws.Post("/bundle/import", s.handleBundleImport)
 			ws.Get("/audit", s.handleListAudit)
 			ws.Get("/ducklake/status", s.handleDuckLakeStatus)
 			ws.Post("/ducklake/recover", s.handleDuckLakeRecover)

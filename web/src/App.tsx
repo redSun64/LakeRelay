@@ -177,7 +177,7 @@ function StudioShell() {
     if (state.activePage === "overview") return { group: "", title: "工作台" };
     if (state.activePage === "catalog" || state.activePage === "assets") return { group: "", title: "数据目录" };
     if (state.activePage === "agent") return { group: "", title: "AI 协同与审核" };
-    if (state.activePage === "yaml") return { group: "工作空间设置", title: "YAML 配置" };
+    if (state.activePage === "yaml") return { group: "工作空间设置", title: "导入与导出" };
     if (state.activePage === "settings") return { group: "", title: "工作空间设置" };
     for (const g of NAV_GROUPS) {
       const hit = g.items.find((i) => i.id === state.activePage);
@@ -393,7 +393,7 @@ function StudioShell() {
             <SidebarMenuItem>
               <SidebarMenuButton
                 isActive={state.activePage === "settings" || state.activePage === "yaml"}
-                tooltip="工作空间设置 · 存储引擎、运行参数与 YAML 配置"
+                tooltip="工作空间设置 · 存储引擎、运行参数与导入导出"
                 className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
                 onClick={() => dispatch({ type: "SET_PAGE", page: "settings" })}
               >
