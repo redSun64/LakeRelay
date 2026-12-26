@@ -217,6 +217,19 @@ func (s *Server) handleDagsterRunLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"runId": runID, "events": events})
 }
 
+func writeDagsterRetryError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, dagster.ErrRunAlreadySucceeded):
+		writeError(w, http.StatusConflict, "run_already_succeeded", err.Error())
+	case errors.Is(err, dagster.ErrRetryInProgress):
+		writeError(w, http.StatusConflict, "retry_in_progress", err.Error())
+	case errors.Is(err, dagster.ErrRetryWaitTimeout):
+		writeError(w, http.StatusGatewayTimeout, "retry_wait_timeout", err.Error())
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "retry_error", err.Error())
+	}
+}
+
 func (s *Server) handleDagsterRetryRun(w http.ResponseWriter, r *http.Request) {
 	if !s.requireManage(w, r) {
 		return
@@ -228,7 +241,7 @@ func (s *Server) handleDagsterRetryRun(w http.ResponseWriter, r *http.Request) {
 	}
 	newRunID, err := s.dg.Client.RetryRun(r.Context(), runID)
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "retry_error", err.Error())
+		writeDagsterRetryError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"parentRunId": runID, "dagsterRunId": newRunID})

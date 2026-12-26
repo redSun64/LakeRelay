@@ -1,5 +1,51 @@
 # Agent Data Studio 当前状态与模型交接
 
+## 换机接手入口 · 2026-12-26 合并与 R05 收尾更新
+
+**合并状态**：已将 `origin/main`（截至 `510175d`）与 OLake Go v1.3.2 周期 CDC 接入（`fe57cfa`、`ec0c58a`）无冲突合并到 `main`（`Dockerfile` 保留两侧 BuildKit 缓存挂载与 `olakebuild` 阶段）。
+
+**R05 立即重试 422 竞态（已修复并实测通过）**：
+- 修复：`internal/dagster/client.go` 的 `Client.RetryRun` 增加单 `parentRunID` 并发互斥（`ErrRetryInProgress`）与有界终态轮询（等候 `FAILURE` / `CANCELED` 后才发送**唯一一次** `launchPipelineReexecution`；`SUCCESS` 返回 `ErrRunAlreadySucceeded`；超时/取消零 mutation）。`internal/api/{dagster,tasks,workflows}.go` 统一用 `writeDagsterRetryError` 映射 `409`/`504`/`422`。
+- 单测：新增 `internal/dagster/retry_test.go`（终态等待、取消态重试、已成功拒绝、超时、取消、并发互斥 6 个用例）。
+- 实测（未修改验收脚本、未加固定等待）：`ADS_DAGSTER_INTERNAL_TOKEN=... python3 scripts/dagster_review/review_p1_live.py --retry-hours` 在独立 Compose 项目 `adsreviewe63eefbd14`（`ads-studio:merge-r05` + `ads-dagster:merge-r05`）退出 0：`08:00` 与 `00:00` 均重试成功，同 `execKey`、`attempt=2`、`00:00` 标记 `isHistorical: True`、`default=[{'total': 300}]`、`pinned=[{'total': 700}]`，打印 `PASS R05 retries`。
+- 其余验证：合并后 `go vet ./...`、全量 Go 测试（含 `internal/dagster`、`internal/api`、`internal/store`、`internal/cdcpipeline`）、前端 `pnpm build`（7.77s）与 `tool-sql.test.mjs`（4/4）均通过。
+
+**仍未签收 / 待后续复测**：按下方矩阵与 [原始验收标准](DAGSTER_ACCEPTANCE.md) 补齐其余未重跑项（R06、R09、R10、N07、场景 04/06 真实阻塞与恢复、01/02/R07 浏览器、05 发布并发、07/08 历史输入和影响分析、N05 截图说明）。禁止用局部结果宣称八项全部签收。继续暂缓 SLA、资源组、字段级血缘与独立治理页。
+
+### 上一轮交接记录（截至 `510175d`）
+
+**P0/P1 未签收。** 本节覆盖下方旧结论。GitHub origin/main，应用改动截至 8d4d320，本次追加 R05 复现测试。不要直接推默认跟踪的 GitLab。
+
+1. **先修 R05 立即重试 422。** 在已构建镜像的 Linux Docker 主机仓库根运行 `python3 scripts/dagster_review/review_p1_live.py --retry-hours`，使用独立 Compose 项目和 PostgreSQL。脚本重命名源表制造失败，见 Studio 失败后立即恢复源表并重试。首次 08:00 失败，最新一次 08:00 成功但 00:00 失败，Run 7717eaee-8e61-4a8b-8db0-6de1238613f8。Dagster 返回 Cannot reexecute from failure a run that is not failed or canceled。当前 Client.RetryRun 仍直接发起重执行。检查 internal/dagster/client.go 和 internal/api 下 dagster.go、tasks.go、workflows.go。建议有界等候原 Run 终态，禁止盲重发 mutation。补并发、取消、超时及原 Run 已成功测试。不要给验收脚本加固定等待掩盖竞态。
+2. **重试验收** 要求 08 和 00 两次均成功，execKey 保持，attempt 加一，新 Run 和唯一输出。08 默认及指定版本金额 300，后到 00 是历史版本，指定版本 700，默认仍 300。最新一轮尚未验证到历史金额。
+3. **复测顺序** 按下表尚缺证据和 [原始验收标准](DAGSTER_ACCEPTANCE.md) 执行。先补 R06、R09、R10、N07 和场景 04/06 的真实阻塞与恢复，再补 01/02/R07 浏览器、05 发布并发、07/08 历史输入和影响分析。N05 首次待同步截图缺失仍需解释。修复后同一构建重跑 D1–D8、R01–R11、N01–N07 与八场景，归档镜像 ID、原始事件、账本、查询和截图。03 必须迟到逆序，06 必须全八故障。禁止用局部结果签收。
+4. **最后复测边界** 应用镜像 5b111e773bcc，调度镜像 c9c11fc235a2。Go 全量测试通过，03 严格脚本退出 0，06 本次复跑未在交接时确认终态。下表另列前次镜像结果。原始日志、测试库、凭证及镜像未入 Git。继续暂缓 SLA、资源组、字段级血缘与独立治理页。
+
+
+## 2026-12-26 · 实机复审更新
+
+以本节优先。不能签收全部八项。最终应用镜像 `b95d8e81f44d`、Dagster `c9c11fc235a2`，通过复用本机运行时层、编译新 Go 与嵌入前端、替换调度工厂生成。原始干净构建在依赖下载阶段中止。证据索引见 [复测说明](DAGSTER_ACCEPTANCE.md#补充矩阵的实机命令)。
+
+| 验收范围 | 已验证 | 尚缺证据 |
+| --- | --- | --- |
+| 01、02、R07 | 两轮串行、一组双并发项目中的首发与自动运行，D1–D8 四轮 | 01 从浏览器空卷建链到四服务重启，02 双工作流复用、删边、移出和刷新，R07 四入口网络请求与实际结果对照 |
+| 03、R08、N04 | 原始六个 Tick、迟到 C1、两份快照、SQL 和默认 MCP。另在真实 Dagster 写入 60 个同分区手动物化事件和相邻干扰，自动 B1 正确绑定。Go 预览另测 60 条执行账本 | 两类历史夹具独立构造，未发起 60 次完整人工同步 |
+| 04、R06 | 正式 A 失败，B 跳过，暂停 C、修复 A 并重试，B 自动成功，C 跨定时和 Sensor 后按显式请求一次运行，草稿保留 | 浏览器追溯根因。R06 正式缺失、失败、暂停各自叠加手动成功的完整三组实测 |
+| 05、N05 | 共享预览/发布校验。真环、原子反转、消费者冲突、并发草稿有自动测试。单发和批发三类同步故障与浏览器状态复测 6/6，首轮批发启停故障截图未捕获待同步 | 单发与批发各六组完整图及 revision、双窗口实测；N05 首次失败时序原因未确认 |
+| 06、R10 | 八项故障、浏览器、Dagster GraphQL、尝试链、版本和水位 | R10 取消、已失败、普通重试中的分别重启和显式恢复 |
+| 07、R05、N03、N06 | 同选 A/B 去重，R01–04 两轮；合法小时 08 和 00 预览提交及真实输入输出；三类非法周期和混选重复请求均拒绝 | 两个小时分别重试、缺历史与显式输入完整链路 |
+| 08、N02 | 浏览器字段、血缘、日志、模型和实例跳转；固定 MCP 4/1200 与当前 SQL 5/1800、同游标重读不重复、真实空批版本及水位不动；500 条干扰后全量与过滤查询一致 | 历史版本与迟到实例同页联查、轻量影响分析完整浏览器走查 |
+| R09、N07 | 24 小时边界与暂停区间测试，补偿只接管已越过的漏点 | 四档真实停机、重复重启、跨窗两段暂停、UI missed 与补跑 |
+| R11、N01 | 上海跨日 T-1 和当天两条链，4 个真实 Tick、Run、版本与数据。4 个全新项目首发成功 | N01 未单独归档每卷迁移明细 |
+
+## 2026-12-26 · 调度竞态与复测入口
+
+以本节为准。GitHub 基线 `4cb2574` 仅追加报告。原先的场景 06 校验器能接受被清空的发布证据，旧通过记录不足以签收。新实现只允许 Sensor 接管 Schedule 明确因上游未就绪而跳过的时点。手动启动持久化失败向上传递，保留幂等恢复路径。
+
+- 场景 03 使用隔离 Compose 和受控调度时钟，真实 PG、DuckLake、dbt、MCP。两槽位，六个自动 Run 与 Tick 对齐，C1 晚于 C2 提交，快照分别 2/300、4/1200，默认读取 4/1200。另测上游迟到后 Sensor 自动补跑成功。
+- 场景 06 八项实测。两次发布故障保留浏览器文本与截图，待同步时区分目标与已加载版本。第二轮在相同业务源码的缓存构建上补采发布窗口及独立 GraphQL 记录，11 个 Dagster Run 与账本相符。该轮从运行中 Webserver 旁路抓取，最新脚本已把相同查询放到拆环境前等待引擎终态。验收统计业务版本，未直接读取底层物理事务日志。
+- Linux Go 测试、vet、手动请求锁及部分启动恢复 race、14 项 Python 测试通过。D1–D8、R01–R04 在先行调度补丁镜像通过，后续 Go 和页面变动后未全量重跑。详见 [并发复测](DAGSTER_ACCEPTANCE.md#并发复测)。仍不能据此签收全部八个业务场景。
+
 ## 2026-12-25 收尾轮 · P0/P1 修复与最终构建回归
 
 **本轮不能宣布八项全部通过。** 代码修复、P0-01、P0-02、试跑、D1–D8、R01–R04、daily 和端到端基础链路已在同一最终构建上实测；严格场景 03 按用户要求不再等待两小时自然时钟窗口，本轮未重新签收，N01 cold_start 与 R05–R11/N02–N07 的全量实机矩阵也未全部重跑。历史证据不能替代本轮结果。

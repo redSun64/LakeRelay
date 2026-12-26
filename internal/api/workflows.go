@@ -555,7 +555,7 @@ func (s *Server) handleRetryRun(w http.ResponseWriter, r *http.Request) {
 	}
 	newID, err := s.dg.Client.RetryRun(r.Context(), runID)
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "retry_error", err.Error())
+		writeDagsterRetryError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"parentRunId": runID, "dagsterRunId": newID})

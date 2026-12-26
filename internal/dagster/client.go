@@ -4,18 +4,39 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+)
+
+const (
+	defaultRetryWaitTimeout  = 15 * time.Second
+	defaultRetryPollInterval = 200 * time.Millisecond
+)
+
+var (
+	// ErrRunAlreadySucceeded indicates the parent run finished with SUCCESS and must not be re-executed from failure.
+	ErrRunAlreadySucceeded = errors.New("原运行已成功，无需重试")
+	// ErrRetryInProgress indicates another retry request for the same parent run is currently in flight.
+	ErrRetryInProgress = errors.New("该运行的重试请求正在处理中，请勿重复提交")
+	// ErrRetryWaitTimeout indicates the parent run did not reach FAILURE/CANCELED within RetryWaitTimeout.
+	ErrRetryWaitTimeout = errors.New("等待原运行进入终态超时")
 )
 
 // Client talks strictly to Dagster OSS's public GraphQL API (never touches Dagster tables).
 type Client struct {
-	GraphQLURL   string
-	LocationName string
-	HTTP         *http.Client
+	GraphQLURL        string
+	LocationName      string
+	HTTP              *http.Client
+	RetryWaitTimeout  time.Duration
+	RetryPollInterval time.Duration
+
+	retryMu       sync.Mutex
+	retryInFlight map[string]struct{}
 }
 
 func NewClient(graphqlURL, locationName string) *Client {
@@ -625,7 +646,84 @@ func (c *Client) TerminateRun(ctx context.Context, runID string) error {
 	return nil
 }
 
+func (c *Client) acquireRetrySlot(parentRunID string) (func(), error) {
+	c.retryMu.Lock()
+	defer c.retryMu.Unlock()
+	if c.retryInFlight == nil {
+		c.retryInFlight = make(map[string]struct{})
+	}
+	if _, busy := c.retryInFlight[parentRunID]; busy {
+		return nil, fmt.Errorf("%w: %s", ErrRetryInProgress, parentRunID)
+	}
+	c.retryInFlight[parentRunID] = struct{}{}
+	return func() {
+		c.retryMu.Lock()
+		delete(c.retryInFlight, parentRunID)
+		c.retryMu.Unlock()
+	}, nil
+}
+
+func (c *Client) waitForRetryableRun(ctx context.Context, parentRunID string) error {
+	timeout := c.RetryWaitTimeout
+	if timeout <= 0 {
+		timeout = defaultRetryWaitTimeout
+	}
+	interval := c.RetryPollInterval
+	if interval <= 0 {
+		interval = defaultRetryPollInterval
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	for {
+		run, err := c.GetRun(waitCtx, parentRunID)
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+			if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+				return fmt.Errorf("%w (%s): %v", ErrRetryWaitTimeout, parentRunID, err)
+			}
+			return err
+		}
+		switch strings.ToUpper(strings.TrimSpace(run.Status)) {
+		case "FAILURE", "CANCELED":
+			return nil
+		case "SUCCESS":
+			return fmt.Errorf("%w: %s", ErrRunAlreadySucceeded, parentRunID)
+		case "QUEUED", "NOT_STARTED", "MANAGED", "STARTING", "STARTED", "CANCELING":
+			timer := time.NewTimer(interval)
+			select {
+			case <-waitCtx.Done():
+				timer.Stop()
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
+				return fmt.Errorf("%w: %s (最后状态 %s): %w", ErrRetryWaitTimeout, parentRunID, run.Status, context.DeadlineExceeded)
+			case <-timer.C:
+			}
+		default:
+			return fmt.Errorf("原运行 %s 当前状态为 %s，无法从失败重试", parentRunID, run.Status)
+		}
+	}
+}
+
 func (c *Client) RetryRun(ctx context.Context, parentRunID string) (string, error) {
+	parentRunID = strings.TrimSpace(parentRunID)
+	if parentRunID == "" {
+		return "", fmt.Errorf("parentRunId 不能为空")
+	}
+	release, err := c.acquireRetrySlot(parentRunID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+
+	// Wait for Dagster to persist FAILURE/CANCELED before sending the single reexecution mutation.
+	if err := c.waitForRetryableRun(ctx, parentRunID); err != nil {
+		return "", err
+	}
+
 	var res struct {
 		Launch struct {
 			Typename string `json:"__typename"`
@@ -635,7 +733,7 @@ func (c *Client) RetryRun(ctx context.Context, parentRunID string) (string, erro
 			} `json:"run"`
 		} `json:"launchPipelineReexecution"`
 	}
-	err := c.Do(ctx, `
+	err = c.Do(ctx, `
 		mutation Retry($params: ReexecutionParams!) {
 			launchPipelineReexecution(reexecutionParams: $params) {
 				__typename
