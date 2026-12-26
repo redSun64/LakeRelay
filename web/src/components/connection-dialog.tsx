@@ -586,6 +586,266 @@ export function ConnectionDialog(props: Props) {
     </Dialog>
   );
 }
+type ConnectorFormMeta = {
+  hostLabel?: string;
+  hostPlaceholder?: string;
+  hostRequired?: boolean;
+  showHost?: boolean;
+  showPort?: boolean;
+  portLabel?: string;
+  dbLabel?: string;
+  dbPlaceholder?: string;
+  dbRequired?: boolean;
+  showDb?: boolean;
+  showSchemaInMain?: boolean;
+  schemaLabel?: string;
+  schemaPlaceholder?: string;
+  showAuth?: boolean;
+  userLabel?: string;
+  userPlaceholder?: string;
+  userRequired?: boolean;
+  passLabel?: string;
+  passPlaceholder?: string;
+  helperNote?: string;
+  showPool?: boolean;
+  showSSL?: boolean;
+  showSSH?: boolean;
+};
+
+function getConnectorFormMeta(kind: ConnectorKind, production: boolean, isDirect: boolean): ConnectorFormMeta {
+  switch (kind) {
+    case "kafka":
+      return {
+        showHost: true,
+        hostLabel: "Bootstrap Server",
+        hostPlaceholder: "如 kafka-1.internal（单 Broker 主机名或 IP）",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "Consumer Group ID（选填）",
+        dbPlaceholder: "如 ads-cdc-orders",
+        dbRequired: false,
+        showAuth: true,
+        userLabel: "SASL 用户名（选填）",
+        userPlaceholder: "留空则不启用 SASL 认证",
+        userRequired: false,
+        passLabel: "SASL 密码（选填）",
+        passPlaceholder: "留空则不启用 SASL 认证（填写后服务端加密保存）",
+        helperNote: "Topic 名称、起始位点与字段映射在新建 CDC / 同步任务时配置；当前适配 OLake Go kafka 驱动（SASL_SSL / PLAIN）。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "mongodb":
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 mongo.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "数据库名",
+        dbPlaceholder: "如 app_mongo",
+        dbRequired: true,
+        showAuth: true,
+        userLabel: "用户名（选填）",
+        userPlaceholder: "无认证环境可留空",
+        userRequired: false,
+        passLabel: "密码（选填）",
+        passPlaceholder: "服务端加密保存",
+        helperNote: "集合（Collection）在新建同步 / CDC 任务时填写；需目标 MongoDB 启用副本集以支持 Change Streams。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "s3":
+      return {
+        showHost: true,
+        hostLabel: "Endpoint 主机（选填）",
+        hostPlaceholder: "如 rustfs.internal 或 minio.internal（AWS S3 留空）",
+        hostRequired: false,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "Bucket 名称",
+        dbPlaceholder: "如 ads-raw-data",
+        dbRequired: true,
+        showSchemaInMain: true,
+        schemaLabel: "路径前缀（选填）",
+        schemaPlaceholder: "如 orders/2026/",
+        showAuth: true,
+        userLabel: "Access Key ID（选填）",
+        userPlaceholder: "公开桶可留空",
+        userRequired: false,
+        passLabel: "Secret Access Key（选填）",
+        passPlaceholder: "服务端加密保存",
+        helperNote: "文件匹配规则（如 *.parquet / *.csv / *.jsonl）在新建同步任务时填写；HTTP 明文 MinIO/RustFS 请在高级设置将 TLS 设为 disable。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "http":
+      return {
+        showHost: true,
+        hostLabel: "Base URL",
+        hostPlaceholder: "https://api.example.com/v1",
+        hostRequired: true,
+        showPort: false,
+        showDb: false,
+        showAuth: false,
+        helperNote: "具体接口路径、主键字段在同步任务中配置；认证凭证由服务端加密保存，供 dlt rest_api 运行时注入。",
+        showPool: false,
+        showSSL: false,
+        showSSH: false,
+      };
+    case "sqlite":
+      return {
+        showHost: false,
+        showPort: false,
+        showDb: true,
+        dbLabel: "SQLite 文件绝对路径",
+        dbPlaceholder: "如 /data/external/app.db",
+        dbRequired: true,
+        showAuth: false,
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: "main",
+        helperNote: "以只读 URI（mode=ro）打开服务端容器可访问的 SQLite 数据库文件，无需账号密码。",
+        showPool: false,
+        showSSL: false,
+        showSSH: false,
+      };
+    case "oracle":
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 oracle.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "Service Name",
+        dbPlaceholder: "如 ORCL 或 FREEPDB1",
+        dbRequired: true,
+        showAuth: true,
+        userLabel: "用户名",
+        userPlaceholder: "只读账号",
+        userRequired: true,
+        passLabel: "密码",
+        passPlaceholder: "Oracle 密码（服务端加密保存）",
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: "如 APP_OWNER",
+        helperNote: "dlt 离线同步使用 python-oracledb thin 模式（免 Instant Client）；CDC 使用 OLake Go oracle 驱动。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "dm":
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 dm8.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "数据库 / 实例名",
+        dbPlaceholder: "如 DAMENG",
+        dbRequired: true,
+        showAuth: true,
+        userLabel: "用户名",
+        userPlaceholder: "只读账号",
+        userRequired: true,
+        passLabel: "密码",
+        passPlaceholder: "达梦密码（服务端加密保存）",
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: "留空则使用登录用户默认模式",
+        helperNote: "dlt 同步需运行环境按需安装 dmPython 与 sqlalchemy_dm 驱动。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "clickhouse":
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 clickhouse.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "HTTP 端口",
+        showDb: true,
+        dbLabel: "数据库名",
+        dbPlaceholder: "default",
+        dbRequired: true,
+        showAuth: true,
+        userLabel: "用户名",
+        userPlaceholder: "default",
+        userRequired: false,
+        passLabel: "密码（选填）",
+        passPlaceholder: "ClickHouse 密码（服务端加密保存）",
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: "default",
+        helperNote: "通过 dlt SQLAlchemy clickhouse+http 接入（需运行环境按需安装 clickhouse-sqlalchemy）。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    case "db2":
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 db2.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: "数据库名",
+        dbPlaceholder: "如 SAMPLE",
+        dbRequired: true,
+        showAuth: true,
+        userLabel: "用户名",
+        userPlaceholder: "db2inst1",
+        userRequired: true,
+        passLabel: "密码",
+        passPlaceholder: "DB2 密码（服务端加密保存）",
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: "可选",
+        helperNote: "仅支持 OLake Go db2 驱动入仓；需镜像构建参数 OLAKE_DRIVERS 包含 db2。",
+        showPool: false,
+        showSSL: true,
+        showSSH: false,
+      };
+    default:
+      return {
+        showHost: true,
+        hostLabel: "主机",
+        hostPlaceholder: "如 db.internal",
+        hostRequired: true,
+        showPort: true,
+        portLabel: "端口",
+        showDb: true,
+        dbLabel: kind === "redis" ? "数据库编号（默认 0）" : production || isDirect ? "数据库 / 服务名" : "默认数据库（选填）",
+        dbPlaceholder: kind === "redis" ? "0" : "如 erp_core",
+        dbRequired: production || isDirect,
+        showAuth: true,
+        userLabel: "用户名",
+        userPlaceholder: "只读账号",
+        userRequired: production || isDirect,
+        passLabel: "密码",
+        passPlaceholder: "数据库密码（服务端加密保存）",
+        schemaLabel: "默认 Schema",
+        schemaPlaceholder: kind === "sqlserver" ? "dbo" : kind === "postgres" || kind === "kingbase" ? "public" : "留空使用数据库名",
+        helperNote: isDirect
+          ? "分析直连仅用于只读 SQL 与 MCP 工具，必须指定数据库，SQL 在连接绑定的库中执行。"
+          : "同步任务从指定数据库选表，建议使用该连接的只读账号。",
+        showPool: true,
+        showSSL: true,
+        showSSH: true,
+      };
+  }
+}
+
 function Form({
   driver: d,
   existing: c,
@@ -598,7 +858,6 @@ function Form({
   const { workspace: w, dispatch, production, refreshWorkspace } = useStudio();
   const http = d.kind === "http";
   const isSQLite = d.kind === "sqlite";
-  const isKafka = d.kind === "kafka";
   const isS3 = d.kind === "s3";
   const sql = Boolean(d.supportsDirect);
   const initialMode: "direct" | "sync" = c
@@ -608,21 +867,35 @@ function Form({
     : purpose || usage === "sync" || !d.supportsDirect
       ? "sync"
       : "direct";
+  const direct = initialMode === "direct";
+  const sync = initialMode === "sync";
+  const meta = getConnectorFormMeta(d.kind, production, direct);
+
   const [name, setName] = useState(c?.name ?? d.kind + "_prod");
-  const [host, setHost] = useState(
-    c?.endpointLabel.replace(http ? /$/ : /:\d+$/, "") ??
-      (http ? "https://api.example.com/v1" : "192.0.2.18"),
-  );
-  const [port, setPort] = useState(c?.endpointLabel.match(/:(\d+)$/)?.[1] ?? String(d.port));
+  const [host, setHost] = useState(() => {
+    if (c) {
+      if (http) return c.endpointLabel;
+      if (isSQLite) return "";
+      if (isS3) return c.endpointLabel.replace(/^s3:\/\/[^/]+\/?.*$/, "").replace(/:\d+$/, "");
+      return c.endpointLabel.replace(/:\d+$/, "");
+    }
+    return "";
+  });
+  const [port, setPort] = useState(() => {
+    if (c) {
+      const m = c.endpointLabel.match(/:(\d+)$/);
+      if (m) return m[1];
+    }
+    return d.port > 0 ? String(d.port) : "";
+  });
   const [db, setDb] = useState(
-    c?.database ?? (d.kind === "redis" ? "0" : initialMode === "direct" && sql ? "erp_core" : ""),
+    c?.database ?? (d.kind === "redis" ? "0" : ""),
   );
   const [schema, setSchema] = useState(
     c?.schema ??
-      (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : ""),
+      (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : d.kind === "clickhouse" ? "default" : isSQLite ? "main" : ""),
   );
-  const [user, setUser] = useState(c?.username ?? (c ? "" : "ads_readonly"));
-  const mode = initialMode;
+  const [user, setUser] = useState(c?.username ?? "");
   const [ssl, setSsl] = useState(c?.sslMode ?? defaultTlsForKind(d.kind)),
     [pool, setPool] = useState(String(c?.poolSize ?? 8)),
     [timeout, setTimeout] = useState(String(c?.queryTimeoutSec ?? 15));
@@ -635,41 +908,59 @@ function Form({
   const [password, setPassword] = useState("");
   const [testedTables, setTestedTables] = useState<Connection["tables"]>(c?.tables ?? []);
   const [testing, setTesting] = useState(false);
-  const direct = mode === "direct";
-  const sync = mode === "sync";
   const tools = w.tools.filter((t) => t.connectionId === c?.id),
     pipes = w.pipelines.filter((p) => p.sourceId === c?.id);
+
+  function computeEndpointLabel(): string {
+    if (http) return host.trim();
+    if (isSQLite) return db.trim();
+    if (isS3) {
+      const prefix = schema.trim().replace(/^\/+/, "");
+      return `s3://${db.trim()}${prefix ? "/" + prefix : ""}`;
+    }
+    return host.trim() && port.trim() ? `${host.trim()}:${port.trim()}` : host.trim();
+  }
+
   function validate() {
     if (
       !name.trim() ||
       w.connections.some((x) => x.id !== c?.id && x.name.toLowerCase() === name.trim().toLowerCase())
     )
       return "请填写唯一的连接名称";
-    if (!host.trim() && !isSQLite && !isS3) return "请填写主机地址";
-    if (!http && !isSQLite && (!/^\d+$/.test(port) || +port < 1 || +port > 65535))
-      return "请检查地址与端口";
+    if (meta.showHost && meta.hostRequired && !host.trim())
+      return `请填写${meta.hostLabel || "主机地址"}`;
+    if (meta.showPort && port.trim() && (!/^\d+$/.test(port) || +port < 1 || +port > 65535))
+      return "端口需在 1-65535 之间";
+    if (meta.showPort && meta.hostRequired && !port.trim())
+      return "请填写有效端口";
     if (http) {
       try {
         const u = new URL(host);
         if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || u.search || u.hash)
           throw Error();
       } catch {
-        return "请填写不含凭据和参数的 HTTP 地址";
+        return "请填写不含凭据和参数的 HTTP / HTTPS Base URL";
       }
-    } else if (!isSQLite && !isS3 && /[@/?#\s]/.test(host)) return "主机只填写域名或 IP";
-    if (!http && !isKafka && (production || direct) && !db.trim())
-      return isS3 ? "请填写 Bucket 名称" : isSQLite ? "请填写 SQLite 文件路径" : "请填写数据库 / 服务名";
-    if (sql && (production || direct) && !user.trim()) return "请填写连接用户名";
-    if (!Number.isInteger(+timeout) || +timeout < 1 || !Number.isInteger(+pool) || +pool < 1)
+    } else if (meta.showHost && host.trim() && !isS3 && /[@/?#\s]/.test(host)) {
+      return `${meta.hostLabel || "主机"}仅填写域名或 IP`;
+    }
+    if (meta.showDb && meta.dbRequired && !db.trim())
+      return `请填写${meta.dbLabel || "数据库名"}`;
+    if (meta.showAuth && meta.userRequired && !user.trim())
+      return `请填写${meta.userLabel || "用户名"}`;
+    if (http && auth === "basic" && !user.trim())
+      return "Basic Auth 请填写用户名";
+    if (!Number.isInteger(+timeout) || +timeout < 1 || (meta.showPool && (!Number.isInteger(+pool) || +pool < 1)))
       return "请检查连接池与超时";
-    if (ssh && !jump.trim()) return "请填写跳板机地址";
+    if (meta.showSSH && ssh && !jump.trim()) return "请填写跳板机地址";
   }
+
   function submit() {
     const error = validate();
     if (error) return toast.error(error);
     const tableSchema =
       schema.trim() ||
-      (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : db.trim() || "demo_db");
+      (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : isSQLite ? "main" : d.kind === "clickhouse" ? "default" : "");
     const next: Connection = {
       ...c,
       id: c?.id ?? id(),
@@ -677,57 +968,37 @@ function Form({
       kind: d.kind,
       role: "source",
       dialect: d.dialect,
-      endpointLabel: http ? host.trim() : host.trim() + ":" + port,
+      endpointLabel: computeEndpointLabel(),
       database: http ? undefined : db.trim() || (d.kind === "redis" ? "0" : undefined),
-      schema: schema.trim() || undefined,
-      username: user.trim(),
+      schema: tableSchema || undefined,
+      username: http && auth !== "basic" ? "" : user.trim(),
       allowDirectQuery: direct,
       allowSync: sync,
       readOnly: true,
       status: tested ? "connected" : (c?.status ?? "standby"),
       lastCheckedAt: tested ? "刚刚" : (c?.lastCheckedAt ?? "未测试"),
-      cdcSupported: false,
+      cdcSupported: Boolean(d.supportsOLake),
       viaBridge: d.bridge,
       bridgeUrl: d.bridge ? bridge : undefined,
       jdbcDriver: d.bridge ? jar : undefined,
-      sshTunnel: ssh,
-      sshHost: ssh ? jump : undefined,
+      sshTunnel: meta.showSSH ? ssh : false,
+      sshHost: meta.showSSH && ssh ? jump : undefined,
       httpAuth: http ? auth : undefined,
       sslMode: ssl,
       poolSize: +pool,
       queryTimeoutSec: +timeout,
       secretRef: password ? "" : c?.secretRef,
       purpose: direct ? "direct" : "sync",
-      tables:
-        production
-          ? testedTables
-          : c?.tables ??
-            (sql
-              ? [
-                  {
-                    name: "demo_records",
-                    schema: tableSchema,
-                    rowCountEstimate: 24680,
-                    sizeMb: 18,
-                    columns: [
-                      { name: "id", type: "bigint", nullable: false, primaryKey: true },
-                      { name: "code", type: "varchar", nullable: false },
-                      { name: "amount", type: "decimal", nullable: false },
-                      { name: "updated_at", type: "timestamp", nullable: false },
-                    ],
-                    sampleRows: [{ id: 1001, code: "REC-01", amount: 1280.5, updated_at: "2026-12-22 10:55:00" }],
-                  },
-                ]
-              : []),
+      tables: production ? testedTables : (c?.tables ?? []),
     };
     if (production) {
       void (async () => {
         try {
           const payload = {
             ...next,
-            host: host.trim(),
-            port: +port,
-            password,
+            host: isSQLite ? "" : host.trim(),
+            port: meta.showPort ? (+port || d.port) : d.port,
+            password: http && auth === "none" ? "" : password,
             secretRef: password ? "" : undefined,
           };
           const saved = c
@@ -769,6 +1040,7 @@ function Form({
     onClose();
     toast.success(c ? "连接已更新" : "已添加 " + next.name);
   }
+
   return (
     <>
       <div className="space-y-3 text-xs [&_label]:grid [&_label]:gap-1" onChange={() => test(false)}>
@@ -786,75 +1058,50 @@ function Form({
             该数据源仅存在于原型目录，未接入真实驱动与执行链路；生产模式会隐藏此类型。
           </p>
         )}
+
         {http ? (
           <>
             <label>
-              服务地址
-              <Input value={host} onChange={(e) => setHost(e.target.value)} />
+              {meta.hostLabel}
+              <Input placeholder={meta.hostPlaceholder} value={host} onChange={(e) => setHost(e.target.value)} />
             </label>
             <Pick
-              label="认证"
+              label="认证方式"
               value={auth}
               options={[
-                ["bearer", "Bearer Token"],
-                ["header", "API Key"],
                 ["none", "无需认证"],
+                ["bearer", "Bearer Token"],
+                ["basic", "Basic Auth（用户名 + 密码）"],
               ]}
               onChange={(v) => {
                 setAuth(v);
                 test(false);
               }}
             />
-          </>
-        ) : (
-          <>
-            <div className="grid grid-cols-[1fr_105px] gap-3">
-              <label>
-                主机
-                <Input value={host} onChange={(e) => setHost(e.target.value)} />
-              </label>
-              <label>
-                端口
-                <Input value={port} onChange={(e) => setPort(e.target.value)} />
-              </label>
-            </div>
-            <label>
-              {d.kind === "redis"
-                ? "数据库编号（默认 0）"
-                : production || mode === "direct"
-                  ? "数据库 / 服务名"
-                  : "默认数据库（选填）"}
-              <Input
-                value={db}
-                placeholder={
-                  d.kind === "redis"
-                    ? "0"
-                    : production || mode === "direct"
-                      ? "如 erp_core"
-                      : "留空则按账号权限浏览全部库"
-                }
-                onChange={(e) => setDb(e.target.value)}
-              />
-            </label>
-            {sql && (
-              <p className="text-[12px] leading-[18px] text-muted-foreground">
-                {mode === "direct"
-                  ? "分析直连仅用于只读 SQL 与 MCP 工具，必须指定数据库，SQL 在连接绑定的库中执行。"
-                  : "同步任务从指定数据库选表，使用该连接的只读账号。"}
-              </p>
+            {auth === "basic" && (
+              <div className="grid grid-cols-2 gap-3">
+                <label>
+                  用户名
+                  <Input autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} placeholder="API 用户名" />
+                </label>
+                <label>
+                  密码
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      test(false);
+                    }}
+                    placeholder={c?.hasPassword ? "留空保持原密码" : "服务端加密保存"}
+                  />
+                </label>
+              </div>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            {auth === "bearer" && (
               <label>
-                用户名
-                <Input
-                  autoComplete="off"
-                  placeholder="只读账号"
-                  value={user}
-                  onChange={(e) => setUser(e.target.value)}
-                />
-              </label>
-              <label>
-                密码
+                Bearer Token
                 <Input
                   type="password"
                   autoComplete="new-password"
@@ -863,26 +1110,96 @@ function Form({
                     setPassword(e.target.value);
                     test(false);
                   }}
-                  placeholder={c?.hasPassword ? "留空保持原密码" : "数据库密码（服务端加密保存）"}
+                  placeholder={c?.hasPassword ? "留空保持原 Token" : "Token（服务端加密保存）"}
                 />
               </label>
-            </div>
+            )}
+          </>
+        ) : (
+          <>
+            {meta.showHost && (
+              <div className={meta.showPort ? "grid grid-cols-[1fr_105px] gap-3" : ""}>
+                <label>
+                  {meta.hostLabel || "主机"}
+                  <Input
+                    placeholder={meta.hostPlaceholder}
+                    value={host}
+                    onChange={(e) => setHost(e.target.value)}
+                  />
+                </label>
+                {meta.showPort && (
+                  <label>
+                    {meta.portLabel || "端口"}
+                    <Input value={port} onChange={(e) => setPort(e.target.value)} />
+                  </label>
+                )}
+              </div>
+            )}
+            {meta.showDb && (
+              <label>
+                {meta.dbLabel || "数据库名"}
+                <Input
+                  value={db}
+                  placeholder={meta.dbPlaceholder}
+                  onChange={(e) => setDb(e.target.value)}
+                />
+              </label>
+            )}
+            {meta.showSchemaInMain && (
+              <label>
+                {meta.schemaLabel || "前缀 / Schema"}
+                <Input
+                  value={schema}
+                  placeholder={meta.schemaPlaceholder}
+                  onChange={(e) => setSchema(e.target.value)}
+                />
+              </label>
+            )}
+            {meta.showAuth && (
+              <div className="grid grid-cols-2 gap-3">
+                <label>
+                  {meta.userLabel || "用户名"}
+                  <Input
+                    autoComplete="off"
+                    placeholder={meta.userPlaceholder}
+                    value={user}
+                    onChange={(e) => setUser(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {meta.passLabel || "密码"}
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      test(false);
+                    }}
+                    placeholder={c?.hasPassword ? "留空保持原密码" : meta.passPlaceholder}
+                  />
+                </label>
+              </div>
+            )}
           </>
         )}
-        {http && auth !== "none" && (
-          <label>
-            认证信息
-            <Input type="password" placeholder="仅测试，不保存" />
-          </label>
+
+        {meta.helperNote && (
+          <p className="text-[12px] leading-[18px] text-muted-foreground">{meta.helperNote}</p>
         )}
-        {sql && (
-          <div className="space-y-1">
-            连接用途
-            <div className="flex h-9 items-center rounded-lg border bg-muted/30 px-3 text-[13px] text-muted-foreground">
-              {mode === "direct" ? "分析直连 · 只读 SQL 与 MCP" : "同步入仓 · 数据集成（不暴露为工具）"}
-            </div>
+
+        <div className="space-y-1">
+          连接用途
+          <div className="flex h-9 items-center rounded-lg border bg-muted/30 px-3 text-[13px] text-muted-foreground">
+            {direct
+              ? "分析直连 · 只读 SQL 与 MCP"
+              : d.supportsOLake && !d.supportsDLT
+                ? "入仓同步 · OLake Go CDC（不暴露为直连工具）"
+                : d.supportsDLT && !d.supportsOLake
+                  ? "入仓同步 · dlt（不暴露为直连工具）"
+                  : "同步入仓 · dlt / OLake CDC（不暴露为直连工具）"}
           </div>
-        )}
+        </div>
         {c && (
           <p className="sub">
             保存后沿用原连接 ID · 已关联 {pipes.length} 个同步任务、{tools.length} 个工具
@@ -891,35 +1208,41 @@ function Form({
         <details className="border-t pt-3">
           <summary className="cursor-pointer text-muted-foreground">高级设置</summary>
           <div className="pt-3 space-y-3">
-            {sql && (
+            {!meta.showSchemaInMain && !http && d.kind !== "kafka" && d.kind !== "mongodb" && (
               <label>
-                默认 Schema
-                <Input value={schema} onChange={(e) => setSchema(e.target.value)} />
+                {meta.schemaLabel || "默认 Schema"}
+                <Input
+                  placeholder={meta.schemaPlaceholder}
+                  value={schema}
+                  onChange={(e) => setSchema(e.target.value)}
+                />
               </label>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            <div className={meta.showPool ? "grid grid-cols-2 gap-3" : ""}>
               <label>
-                查询超时（秒）
+                超时时间（秒）
                 <Input type="number" value={timeout} onChange={(e) => setTimeout(e.target.value)} />
               </label>
-              {!http && (
+              {meta.showPool && (
                 <label>
                   连接池上限
                   <Input type="number" value={pool} onChange={(e) => setPool(e.target.value)} />
                 </label>
               )}
             </div>
-            {!http && (
+            {meta.showSSL && (
+              <Pick
+                label="SSL / TLS"
+                options={tlsModesForKind(d.kind).map((x) => [x, "SSL · " + x])}
+                value={ssl}
+                onChange={(v) => {
+                  setSsl(v);
+                  test(false);
+                }}
+              />
+            )}
+            {meta.showSSH && (
               <>
-                <Pick
-                  label="SSL / TLS"
-                  options={tlsModesForKind(d.kind).map((x) => [x, "SSL · " + x])}
-                  value={ssl}
-                  onChange={(v) => {
-                    setSsl(v);
-                    test(false);
-                  }}
-                />
                 <div className="flex gap-3">
                   SSH 隧道
                   <Switch
@@ -959,63 +1282,73 @@ function Form({
             上一步
           </Button>
         )}
-        <Button
-          variant="outline"
-          disabled={testing}
-          onClick={() => {
-            const msg = validate();
-            if (msg) return toast.error(msg);
-            if (production) {
-              setTesting(true);
-              void (async () => {
-                try {
-                  const tableSchema =
-                    schema.trim() ||
-                    (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : db.trim() || "");
-                  const res = await api.testConnection(w.id, {
-                    id: c?.id,
-                    name: name.trim(),
-                    kind: d.kind,
-                    dialect: d.dialect,
-                    host: host.trim(),
-                    port: +port,
-                    endpointLabel: http ? host.trim() : host.trim() + ":" + port,
-                    database: db.trim(),
-                    schema: tableSchema,
-                    username: user.trim(),
-                    password,
-                    secretRef: password ? "" : undefined,
-                    purpose: direct ? "direct" : "sync",
-                    allowDirectQuery: direct,
-                    allowSync: sync,
-                    sslMode: ssl,
-                    queryTimeoutSec: +timeout,
-                    poolSize: +pool,
-                  });
-                  setTestedTables((res.tables || []) as unknown as Connection["tables"]);
-                  test(true);
-                  toast.success(res.message || "连接测试通过");
-                } catch (e) {
-                  test(false);
-                  toast.error(e instanceof Error ? e.message : String(e));
-                } finally {
-                  setTesting(false);
-                }
-              })();
-              return;
-            }
-            test(true);
-          }}
-        >
-          {tested ? (
-            <>
-              <Check />
-              测试通过
-            </>
-          ) : (
-            "测试连接"
-          )}
-        </Button>
+        {production && !sql ? (
+          <Button
+            variant="outline"
+            disabled
+            title="当前仅 PostgreSQL/MySQL/SQL Server 支持直连 SQL 预检；dlt / OLake 适配源将在执行同步/CDC 任务时校验连通性"
+          >
+            任务运行时校验
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            disabled={testing}
+            onClick={() => {
+              const msg = validate();
+              if (msg) return toast.error(msg);
+              if (production) {
+                setTesting(true);
+                void (async () => {
+                  try {
+                    const tableSchema =
+                      schema.trim() ||
+                      (d.dialect === "postgres" ? "public" : d.dialect === "sqlserver" ? "dbo" : db.trim() || "");
+                    const res = await api.testConnection(w.id, {
+                      id: c?.id,
+                      name: name.trim(),
+                      kind: d.kind,
+                      dialect: d.dialect,
+                      host: host.trim(),
+                      port: +port,
+                      endpointLabel: computeEndpointLabel(),
+                      database: db.trim(),
+                      schema: tableSchema,
+                      username: user.trim(),
+                      password,
+                      secretRef: password ? "" : undefined,
+                      purpose: direct ? "direct" : "sync",
+                      allowDirectQuery: direct,
+                      allowSync: sync,
+                      sslMode: ssl,
+                      queryTimeoutSec: +timeout,
+                      poolSize: +pool,
+                    });
+                    setTestedTables((res.tables || []) as unknown as Connection["tables"]);
+                    test(true);
+                    toast.success(res.message || "连接测试通过");
+                  } catch (e) {
+                    test(false);
+                    toast.error(e instanceof Error ? e.message : String(e));
+                  } finally {
+                    setTesting(false);
+                  }
+                })();
+                return;
+              }
+              test(true);
+            }}
+          >
+            {tested ? (
+              <>
+                <Check />
+                测试通过
+              </>
+            ) : (
+              "测试连接"
+            )}
+          </Button>
+        )}
         <Button onClick={submit}>{purpose ? "保存并选用" : c ? "保存修改" : "保存连接"}</Button>
       </DialogFooter>
     </>
