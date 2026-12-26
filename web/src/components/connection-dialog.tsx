@@ -27,11 +27,11 @@ const CATEGORIES: { id: CategoryId; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "relational", label: "关系型" },
   { id: "domestic", label: "国产信创" },
-  { id: "cdc", label: "OLake CDC" },
-  { id: "nosql", label: "文档 / 键值" },
-  { id: "streaming", label: "消息 / 流式" },
-  { id: "storage", label: "对象存储 / 文件" },
+  { id: "streaming", label: "消息流" },
+  { id: "nosql", label: "文档 / NoSQL" },
+  { id: "storage", label: "对象存储" },
   { id: "api", label: "API 服务" },
+  { id: "cdc", label: "支持 CDC" },
 ];
 
 type Driver = {
@@ -296,15 +296,17 @@ export function ConnectionDialog(props: Props) {
 
   const visibleCategories = useMemo(
     () =>
-      CATEGORIES.map((cat) => ({
-        ...cat,
-        count:
-          cat.id === "all"
-            ? availableDrivers.length
-            : availableDrivers.filter((d) => d.categories.includes(cat.id as Exclude<CategoryId, "all">))
-                .length,
-      })).filter((cat) => cat.id === "all" || cat.count > 0),
-    [availableDrivers],
+      CATEGORIES.filter((cat) => !(props.usage === "analytics" && cat.id === "cdc"))
+        .map((cat) => ({
+          ...cat,
+          count:
+            cat.id === "all"
+              ? availableDrivers.length
+              : availableDrivers.filter((d) => d.categories.includes(cat.id as Exclude<CategoryId, "all">))
+                  .length,
+        }))
+        .filter((cat) => cat.id === "all" || cat.count > 0),
+    [availableDrivers, props.usage],
   );
 
   const normalizedQuery = searchText.trim().toLowerCase();
@@ -372,20 +374,22 @@ export function ConnectionDialog(props: Props) {
               ? production
                 ? props.usage === "analytics"
                   ? "分析直连数据源：支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase、SQL Server，只读 SQL 与 MCP 工具，必须指定数据库。"
-                  : "同步数据源：支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase、SQL Server，仅用于数据集成选表与入仓，不暴露为 MCP 工具。"
+                  : "同步数据源：基于 dlt 1.34.0 / OLake Go v1.3.2 统一适配层入仓至 DuckLake，不直接暴露为 MCP 直连工具。"
                 : props.usage === "analytics"
                   ? "分析直连数据源：用于只读 SQL 查询与 MCP 工具，必须指定数据库。"
                   : props.usage === "sync" || props.purpose
                     ? "同步数据源：仅用于数据集成选表与入仓，不暴露为 MCP 工具。"
                     : "仅模拟连接，请勿输入真实凭据。"
               : production
-                ? "生产模式仅开放已真实接入的数据源（PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase、SQL Server）；Oracle / 达梦 / Redis / HTTP 仍为原型目录未接入。CSV / Excel 请从「导入文件」上传。"
+                ? props.usage === "analytics"
+                  ? "分析直连支持 5 类具备 Go 只读驱动的关系型数据库；其他数据源请切换至「同步数据源」通过 dlt / OLake 入仓。"
+                  : "同步数据源已接入 14 类统一适配源（关系型、国产信创、Kafka、MongoDB、Oracle、S3、HTTP、ClickHouse、SQLite、达梦、DB2）。CSV / Excel 请从「文件导入」上传。"
                 : props.usage === "analytics"
-                  ? "原型目录：选择分析直连数据库或服务（只读 SQL / MCP 工具）；生产模式仅 PostgreSQL/MySQL/SQL Server 家族已接入。"
+                  ? "原型目录：选择分析直连数据库或服务（只读 SQL / MCP 工具）。"
                   : props.usage === "sync"
-                    ? "原型目录：选择用于数据同步入仓的数据库；生产模式仅 PostgreSQL/MySQL/SQL Server 家族已接入。"
+                    ? "原型目录：选择用于数据同步入仓的数据库或服务。"
                     : props.purpose
-                      ? "按分类筛选展示原型数据源，生产模式仅开放已接入家族。"
+                      ? "按分类筛选展示数据源。"
                       : "原型目录：按分类选择外部数据库或服务；带「原型·未接入」标记的项仅用于原型演示。"}
           </DialogDescription>
         </DialogHeader>
@@ -438,7 +442,7 @@ export function ConnectionDialog(props: Props) {
             </div>
 
             {/* Category Filter Pills */}
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="数据源分类">
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="数据源分类">
               {visibleCategories.map((cat) => {
                 const active = !normalizedQuery && category === cat.id;
                 return (
@@ -452,7 +456,7 @@ export function ConnectionDialog(props: Props) {
                       setSearchText("");
                     }}
                     className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] transition-colors",
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] transition-colors",
                       active
                         ? "bg-teal-600/12 font-medium text-teal-800 dark:text-teal-300"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground",

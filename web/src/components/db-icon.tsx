@@ -1,14 +1,20 @@
-import { Cloud, Database, FileSpreadsheet, Globe, HardDrive, Leaf, Radio, Server } from "lucide-react";
+import { FileSpreadsheet, HardDrive } from "lucide-react";
 import clickhouseIcon from "@/assets/db-icons/clickhouse.svg";
 import damengIcon from "@/assets/db-icons/dameng.svg";
+import db2Icon from "@/assets/db-icons/db2.svg";
 import duckdbIcon from "@/assets/db-icons/duckdb.svg";
+import httpIcon from "@/assets/db-icons/http.svg";
+import kafkaIcon from "@/assets/db-icons/kafka.svg";
 import kingbaseIcon from "@/assets/db-icons/kingbase.svg";
+import mongodbIcon from "@/assets/db-icons/mongodb.svg";
 import mssqlIcon from "@/assets/db-icons/mssql.svg";
 import mysqlIcon from "@/assets/db-icons/mysql.svg";
 import oceanbaseIcon from "@/assets/db-icons/oceanbase.svg";
 import oracleIcon from "@/assets/db-icons/oracle.svg";
 import postgresIcon from "@/assets/db-icons/postgres.svg";
 import redisIcon from "@/assets/db-icons/redis.svg";
+import s3Icon from "@/assets/db-icons/s3.svg";
+import sqliteIcon from "@/assets/db-icons/sqlite.svg";
 import { cn } from "@/lib/utils";
 import type { ConnectorKind } from "@/types/studio";
 
@@ -23,6 +29,13 @@ const ICON_MAP: Partial<Record<ConnectorKind, string>> = {
   redis: redisIcon,
   duckdb: duckdbIcon,
   clickhouse: clickhouseIcon,
+  sqlite: sqliteIcon,
+  kafka: kafkaIcon,
+  mongodb: mongodbIcon,
+  s3: s3Icon,
+  s3_parquet: s3Icon,
+  db2: db2Icon,
+  http: httpIcon,
 };
 
 export function DbIcon({
@@ -52,22 +65,7 @@ export function DbIcon({
     );
   }
 
-  const FallbackIcon =
-    kind === "http"
-      ? Globe
-      : kind === "csv"
-        ? FileSpreadsheet
-        : kind === "kafka"
-          ? Radio
-          : kind === "mongodb"
-            ? Leaf
-            : kind === "s3" || kind === "s3_parquet"
-              ? Cloud
-              : kind === "sqlite"
-                ? Database
-                : kind === "db2"
-                  ? Server
-                  : HardDrive;
+  const FallbackIcon = kind === "csv" ? FileSpreadsheet : HardDrive;
 
   return (
     <span className={cn("inline-flex shrink-0 items-center justify-center text-muted-foreground", boxClass, className)}>
