@@ -36,8 +36,10 @@ type OLakeConfig struct {
 	// Engine selects CDC backend: "auto" (default), "olake", or "native".
 	Engine       string
 	SyncInterval time.Duration
+	BinDir       string
 	PostgresBin  string
 	MySQLBin     string
+	Bins         map[string]string
 	RunTimeout   time.Duration
 }
 
@@ -66,19 +68,24 @@ func (c OLakeConfig) normalized() OLakeConfig {
 	return out
 }
 
-// ResolveBinary returns the OLake Go CLI binary path for a database family.
+// ResolveBinary returns the OLake Go CLI binary path for a connector family.
 func (c OLakeConfig) ResolveBinary(family string) (string, error) {
+	driver := model.OLakeDriverName(family)
+	if driver == "" {
+		return "", fmt.Errorf("OLake 暂不支持数据源家族 %s", family)
+	}
+	defaultName := "olake-" + driver
 	var configured string
-	var defaultName string
-	switch family {
-	case model.FamilyPostgreSQL:
-		configured = strings.TrimSpace(c.PostgresBin)
-		defaultName = "olake-postgres"
-	case model.FamilyMySQL:
-		configured = strings.TrimSpace(c.MySQLBin)
-		defaultName = "olake-mysql"
-	default:
-		return "", fmt.Errorf("OLake CDC 暂不支持数据源家族 %s", family)
+	if c.Bins != nil {
+		configured = strings.TrimSpace(c.Bins[family])
+	}
+	if configured == "" {
+		switch family {
+		case model.FamilyPostgreSQL:
+			configured = strings.TrimSpace(c.PostgresBin)
+		case model.FamilyMySQL:
+			configured = strings.TrimSpace(c.MySQLBin)
+		}
 	}
 	if configured != "" {
 		if st, err := os.Stat(configured); err == nil && !st.IsDir() {
@@ -86,9 +93,11 @@ func (c OLakeConfig) ResolveBinary(family string) (string, error) {
 		}
 		return "", fmt.Errorf("配置的 OLake 二进制不存在: %s", configured)
 	}
-	candidates := []string{
-		filepath.Join("/usr/local/bin", defaultName),
+	candidates := []string{}
+	if strings.TrimSpace(c.BinDir) != "" {
+		candidates = append(candidates, filepath.Join(strings.TrimSpace(c.BinDir), defaultName))
 	}
+	candidates = append(candidates, filepath.Join("/usr/local/bin", defaultName))
 	for _, p := range candidates {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p, nil
@@ -97,7 +106,7 @@ func (c OLakeConfig) ResolveBinary(family string) (string, error) {
 	if p, err := exec.LookPath(defaultName); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("未找到 OLake 驱动 %s（可通过 ADS_OLAKE_POSTGRES_BIN / ADS_OLAKE_MYSQL_BIN 指定）", defaultName)
+	return "", fmt.Errorf("未找到 OLake 驱动 %s（可通过 ADS_OLAKE_BIN_DIR 或 ADS_OLAKE_%s_BIN 指定）", defaultName, strings.ToUpper(driver))
 }
 
 func (c OLakeConfig) shouldUseOLake(family string) (string, bool, error) {
@@ -165,6 +174,24 @@ func summarizeOLakePosition(family string, stateBytes []byte) string {
 	if lsn, ok := st["lsn"].(string); ok && lsn != "" {
 		return "LSN " + lsn
 	}
+	if scn := firstAny(st, "scn", "SCN"); scn != 0 {
+		return fmt.Sprintf("SCN %v", scn)
+	}
+	if tok := firstString(st, "resume_token", "resumeToken"); tok != "" {
+		if len(tok) > 32 {
+			return "TOKEN " + tok[:32] + "..."
+		}
+		return "TOKEN " + tok
+	}
+	if ver := firstAny(st, "change_version", "changeVersion"); ver != 0 {
+		return fmt.Sprintf("VER %v", ver)
+	}
+	if cur := firstString(st, "last_modified", "cursor", "offset"); cur != "" {
+		if len(cur) > 40 {
+			return cur[:40] + "..."
+		}
+		return cur
+	}
 	if inner, ok := st["state"].(map[string]any); ok {
 		if gtid, ok := inner["gtid_set"].(string); ok && gtid != "" {
 			if len(gtid) > 40 {
@@ -180,6 +207,18 @@ func summarizeOLakePosition(family string, stateBytes []byte) string {
 		}
 		if name := firstString(inner, "name", "Name"); name != "" {
 			return fmt.Sprintf("%s:%v", name, firstAny(inner, "pos", "Pos"))
+		}
+		if tok := firstString(inner, "resume_token", "resumeToken"); tok != "" {
+			if len(tok) > 32 {
+				return "TOKEN " + tok[:32] + "..."
+			}
+			return "TOKEN " + tok
+		}
+		if lsn := firstString(inner, "lsn", "LSN"); lsn != "" {
+			return "LSN " + lsn
+		}
+		if scn := firstAny(inner, "scn", "SCN"); scn != 0 {
+			return fmt.Sprintf("SCN %v", scn)
 		}
 	}
 	return family + ":synced"
@@ -246,6 +285,119 @@ func buildOLakeSourceConfig(family string, conn model.Connection, password, sche
 	case model.FamilyMySQL:
 		return map[string]any{
 			"hosts":       conn.Host,
+			"port":        conn.Port,
+			"database":    conn.Database,
+			"username":    conn.Username,
+			"password":    password,
+			"ssl":         ssl,
+			"max_threads": 2,
+			"update_method": map[string]any{
+				"type":              "CDC",
+				"initial_wait_time": OLakeMinInitialWaitSeconds,
+			},
+		}, nil
+	case model.FamilySQLServer:
+		if strings.TrimSpace(schema) == "" {
+			schema = "dbo"
+		}
+		return map[string]any{
+			"host":        conn.Host,
+			"port":        conn.Port,
+			"database":    conn.Database,
+			"username":    conn.Username,
+			"password":    password,
+			"ssl":         ssl,
+			"schemas":     []string{schema},
+			"max_threads": 2,
+			"update_method": map[string]any{
+				"type":              "CDC",
+				"initial_wait_time": OLakeMinInitialWaitSeconds,
+			},
+		}, nil
+	case model.FamilyMongoDB:
+		hosts := []string{fmt.Sprintf("%s:%d", conn.Host, conn.Port)}
+		cfg := map[string]any{
+			"hosts":       hosts,
+			"database":    conn.Database,
+			"username":    conn.Username,
+			"password":    password,
+			"ssl":         ssl,
+			"max_threads": 2,
+			"update_method": map[string]any{
+				"type":              "CDC",
+				"initial_wait_time": OLakeMinInitialWaitSeconds,
+			},
+		}
+		return cfg, nil
+	case model.FamilyOracle:
+		return map[string]any{
+			"host":        conn.Host,
+			"port":        conn.Port,
+			"database":    conn.Database,
+			"username":    conn.Username,
+			"password":    password,
+			"ssl":         ssl,
+			"max_threads": 2,
+			"update_method": map[string]any{
+				"type":              "CDC",
+				"initial_wait_time": OLakeMinInitialWaitSeconds,
+			},
+		}, nil
+	case model.FamilyKafka:
+		bootstrap := conn.Host
+		if conn.Port > 0 && !strings.Contains(bootstrap, ":") {
+			bootstrap = fmt.Sprintf("%s:%d", bootstrap, conn.Port)
+		}
+		cfg := map[string]any{
+			"bootstrap_servers": bootstrap,
+			"max_threads":       2,
+		}
+		if strings.TrimSpace(conn.Database) != "" {
+			cfg["consumer_group_id"] = conn.Database
+		}
+		if strings.TrimSpace(conn.Username) != "" && password != "" {
+			cfg["protocol"] = map[string]any{
+				"security_protocol": "SASL_SSL",
+				"sasl_mechanism":    "PLAIN",
+				"sasl_jaas_config": map[string]any{
+					"username": conn.Username,
+					"password": password,
+				},
+			}
+		}
+		return cfg, nil
+	case model.FamilyS3:
+		cfg := map[string]any{
+			"bucket_name": conn.Database,
+			"max_threads": 2,
+		}
+		if strings.TrimSpace(conn.Host) != "" {
+			ep := strings.TrimSpace(conn.Host)
+			if !strings.HasPrefix(ep, "http://") && !strings.HasPrefix(ep, "https://") {
+				scheme := "https"
+				if olakeSSLMode(conn.SSLMode) == "disable" {
+					scheme = "http"
+				}
+				ep = fmt.Sprintf("%s://%s", scheme, ep)
+				if conn.Port > 0 && conn.Port != 80 && conn.Port != 443 {
+					ep = fmt.Sprintf("%s:%d", ep, conn.Port)
+				}
+			}
+			cfg["endpoint"] = ep
+		}
+		if strings.TrimSpace(conn.Username) != "" {
+			cfg["access_key_id"] = conn.Username
+		}
+		if password != "" {
+			cfg["secret_access_key"] = password
+		}
+		if strings.TrimSpace(schema) != "" {
+			cfg["path_prefix"] = schema
+		}
+		return cfg, nil
+	case model.FamilyDB2:
+		return map[string]any{
+			"host":        conn.Host,
 			"port":        conn.Port,
 			"database":    conn.Database,
 			"username":    conn.Username,
@@ -417,25 +569,49 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 	family := model.FamilyOfConnection(conn)
 
 	// Load authoritative source schema & primary keys via existing lightweight SQL query.
-	connector, err := NewConnector(m.DataDir, conn, job)
-	if err != nil {
-		return err
-	}
-	cols, sourcePKs, schemaErr := connector.LoadSchema(ctx)
-	_ = connector.Close()
-	if schemaErr != nil {
-		return schemaErr
-	}
-	pks := job.PrimaryKeys
-	if len(pks) == 0 {
-		pks = sourcePKs
-	}
-	if len(pks) == 0 {
-		return fmt.Errorf("源表 %s.%s 没有主键，暂不支持无主键表的 CDC", job.SourceSchema, job.SourceTable)
-	}
-	plan, err := BuildMappingPlan(cols, pks, job.ColumnMappings)
-	if err != nil {
-		return err
+	// Use native SQL connector for schema/slot prereqs only on PostgreSQL & MySQL;
+	// all other OLake Go v1.3.2 drivers use OLake's own discover / Parquet schema directly.
+	var cols []model.Column
+	var pks []string
+	var plan MappingPlan
+	hasPlan := false
+	if family == model.FamilyPostgreSQL || family == model.FamilyMySQL {
+		connector, err := NewConnector(m.DataDir, conn, job)
+		if err != nil {
+			return err
+		}
+		sourceCols, sourcePKs, schemaErr := connector.LoadSchema(ctx)
+		_ = connector.Close()
+		if schemaErr != nil {
+			return schemaErr
+		}
+		cols = sourceCols
+		pks = job.PrimaryKeys
+		if len(pks) == 0 {
+			pks = sourcePKs
+		}
+		if len(pks) == 0 {
+			return fmt.Errorf("源表 %s.%s 没有主键，暂不支持无主键表的 CDC", job.SourceSchema, job.SourceTable)
+		}
+		plan, err = BuildMappingPlan(cols, pks, job.ColumnMappings)
+		if err != nil {
+			return err
+		}
+		hasPlan = true
+	} else {
+		pks = job.PrimaryKeys
+		if len(pks) == 0 {
+			pks = []string{"_olake_id"}
+		}
+		cols = job.Columns
+		if len(cols) > 0 {
+			var perr error
+			plan, perr = BuildMappingPlan(cols, pks, job.ColumnMappings)
+			if perr != nil {
+				return perr
+			}
+			hasPlan = true
+		}
 	}
 
 	sourceSchema := job.SourceSchema
@@ -446,7 +622,9 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 			} else {
 				sourceSchema = "public"
 			}
-		} else {
+		} else if family == model.FamilySQLServer {
+			sourceSchema = "dbo"
+		} else if family == model.FamilyMySQL {
 			sourceSchema = conn.Database
 		}
 	}
@@ -587,6 +765,50 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 		// No row changes in this interval: keep DuckLake snapshot clean.
 		_ = m.Store.UpdateCDCJobStatus(ctx, wsID, jobID, "running", "")
 		return nil
+	}
+
+	if !hasPlan {
+		// Derive schema directly from the Parquet emitted by OLake for non-PG/MySQL drivers.
+		if len(parquetFiles) == 0 {
+			_ = m.Store.UpdateCDCJobStatus(ctx, wsID, jobID, "running", "")
+			return nil
+		}
+		presentCols, derr := m.Engine.DescribeParquetColumns(ctx, parquetFiles)
+		if derr != nil {
+			return fmt.Errorf("读取 OLake Parquet 结构失败: %w", derr)
+		}
+		names := make([]string, 0, len(presentCols))
+		for k := range presentCols {
+			if !strings.HasPrefix(k, "_olake_") && !strings.HasPrefix(k, "_cdc_") && k != "_op_type" {
+				names = append(names, k)
+			}
+		}
+		sort.Strings(names)
+		derivedCols := make([]model.Column, 0, len(names))
+		for _, name := range names {
+			colType := strings.TrimSpace(presentCols[name])
+			if colType == "" {
+				colType = "VARCHAR"
+			}
+			derivedCols = append(derivedCols, model.Column{Name: name, Type: colType})
+		}
+		_, hasOlakeID := presentCols["_olake_id"]
+		derivedPKs := pks
+		if len(derivedPKs) == 0 || (len(derivedPKs) == 1 && derivedPKs[0] == "_olake_id" && !hasOlakeID) {
+			if hasOlakeID {
+				derivedPKs = []string{"_olake_id"}
+			} else if len(names) > 0 {
+				derivedPKs = []string{names[0]}
+			}
+		}
+		var perr error
+		plan, perr = BuildMappingPlan(derivedCols, derivedPKs, job.ColumnMappings)
+		if perr != nil {
+			return perr
+		}
+		_ = m.Store.UpdateCDCJobMeta(ctx, wsID, jobID, slotName, pubName, derivedCols)
+		job.Columns = derivedCols
+		job.PrimaryKeys = derivedPKs
 	}
 
 	// Step 4: fold OLake append-only Parquet + apply columnMappings into a staged batch.parquet.

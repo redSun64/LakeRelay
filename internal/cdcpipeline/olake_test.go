@@ -38,6 +38,19 @@ func TestOLakeCheckpointRoundTripAndSummary(t *testing.T) {
 	if _, ok := decodeOLakeCheckpoint(`{"type":"postgres","lsn":"0/1"}`); ok {
 		t.Fatal("legacy native position must not decode as olake checkpoint")
 	}
+
+	mongoState := []byte(`{"type":"STREAM","version":10,"global":{"state":{"resume_token":"8267ABCD"}},"streams":[]}`)
+	if pos := summarizeOLakePosition(model.FamilyMongoDB, mongoState); pos != "TOKEN 8267ABCD" {
+		t.Fatalf("unexpected mongo position: %s", pos)
+	}
+	oracleState := []byte(`{"type":"STREAM","version":10,"global":{"state":{"scn":123456}},"streams":[]}`)
+	if pos := summarizeOLakePosition(model.FamilyOracle, oracleState); pos != "SCN 123456" {
+		t.Fatalf("unexpected oracle position: %s", pos)
+	}
+	mssqlState := []byte(`{"type":"STREAM","version":10,"global":{"state":{"change_version":42}},"streams":[]}`)
+	if pos := summarizeOLakePosition(model.FamilySQLServer, mssqlState); pos != "VER 42" {
+		t.Fatalf("unexpected mssql position: %s", pos)
+	}
 }
 
 func TestBuildOLakeSourceAndDestConfigs(t *testing.T) {
@@ -74,6 +87,21 @@ func TestBuildOLakeSourceAndDestConfigs(t *testing.T) {
 	dst := buildOLakeDestConfig("/tmp/olake-out")
 	if dst["type"] != "PARQUET" || dst["writer"].(map[string]any)["local_path"] != "/tmp/olake-out" {
 		t.Fatalf("unexpected destination config: %#v", dst)
+	}
+
+	// Verify all remaining OLake Go v1.3.2 connector adapters emit valid config maps.
+	for _, fam := range []string{
+		model.FamilySQLServer, model.FamilyMongoDB, model.FamilyOracle,
+		model.FamilyKafka, model.FamilyS3, model.FamilyDB2,
+	} {
+		c := model.Connection{Host: "h.local", Port: 1234, Database: "db", Username: "u", SSLMode: "require"}
+		cfg, cerr := buildOLakeSourceConfig(fam, c, "secret", "pref", "", "")
+		if cerr != nil || len(cfg) == 0 {
+			t.Fatalf("family %s failed: cfg=%#v err=%v", fam, cfg, cerr)
+		}
+		if model.OLakeDriverName(fam) == "" {
+			t.Fatalf("missing OLake driver name for %s", fam)
+		}
 	}
 }
 

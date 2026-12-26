@@ -166,19 +166,21 @@ func validateConnection(c *model.Connection) error {
 		return err
 	}
 	if c.Host == "" || c.Host == "0.0.0.0" || strings.ContainsAny(c.Host, " /?#@") {
-		return fmt.Errorf("请填写有效的主机地址")
+		if c.Family != model.FamilySQLite && c.Family != model.FamilyHTTP && c.Family != model.FamilyS3 {
+			return fmt.Errorf("请填写有效的主机地址")
+		}
 	}
-	if c.Port < 1 || c.Port > 65535 {
+	if c.Family != model.FamilySQLite && (c.Port < 1 || c.Port > 65535) {
 		return fmt.Errorf("端口需在 1-65535 之间")
 	}
-	if c.Username == "" {
+	if c.Username == "" && model.FamilySupportsDirect(c.Family) {
 		return fmt.Errorf("请填写连接用户名")
 	}
 	if c.Purpose != "direct" && c.Purpose != "sync" {
 		return fmt.Errorf("连接用途必须是 direct 或 sync，二者互斥")
 	}
-	if strings.TrimSpace(c.Database) == "" {
-		return fmt.Errorf("请填写数据库名")
+	if strings.TrimSpace(c.Database) == "" && c.Family != model.FamilyHTTP && c.Family != model.FamilyKafka {
+		return fmt.Errorf("请填写数据库名 / 桶名 / 文件路径")
 	}
 	if c.SecretRef != "" {
 		if !strings.HasPrefix(c.SecretRef, "env:") && !strings.HasPrefix(c.SecretRef, "secret://") {

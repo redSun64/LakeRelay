@@ -30,8 +30,8 @@ func validateCDCJob(j model.CDCJob, conn model.Connection, ws model.Workspace) e
 		return errors.New("请填写 CDC 任务名称（不超过 96 个字符）")
 	}
 	family := model.FamilyOfConnection(conn)
-	if family != model.FamilyMySQL && family != model.FamilyPostgreSQL {
-		return errors.New("CDC 当前仅支持 MySQL/MariaDB 与 PostgreSQL/Kingbase 兼容模式")
+	if !model.FamilySupportsOLake(family) {
+		return errors.New("CDC 仅支持 OLake Go 已接入的数据源家族（PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase、SQL Server、MongoDB、Oracle、Kafka、S3、DB2）")
 	}
 	if !ws.DuckLakeEnabled {
 		return errors.New("CDC 需要工作空间启用 DuckLake")

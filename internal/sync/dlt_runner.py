@@ -2,10 +2,16 @@
 """dlt runner for Agent Data Studio (full + watermark incremental, Parquet).
 
 Configuration is passed as a JSON file; secrets are only read from environment.
-Source families reuse SQLAlchemy drivers:
+Source families reuse open-source dlt adapters (Apache-2.0):
   - postgresql -> postgresql+psycopg2
   - mysql      -> mysql+pymysql      (MySQL / MariaDB / OceanBase MySQL mode)
   - sqlserver  -> mssql+pymssql      (SQL Server; read_only=True session)
+  - oracle     -> oracle+oracledb    (thin mode; optional python-oracledb package)
+  - clickhouse -> clickhouse+http    (optional clickhouse-sqlalchemy package)
+  - sqlite     -> sqlite:///         (built-in Python sqlite3)
+  - dm         -> dm+dmPython        (optional Dameng dmPython/sqlalchemy_dm)
+  - http       -> dlt.sources.rest_api   (built-in declarative REST API source)
+  - s3         -> dlt.sources.filesystem (built-in S3/MinIO/RustFS/GCS scanner)
 """
 import hashlib
 import json
@@ -104,6 +110,55 @@ def build_engine(cfg: dict, family: str, password: str):
                 "appname": "agent-data-studio",
             },
         )
+    if family == "oracle":
+        try:
+            import oracledb  # noqa: F401
+        except ImportError as exc:
+            raise ValueError("Oracle dlt 同步需要安装 python-oracledb（纯 Python thin 模式，免装 Instant Client）") from exc
+        if not cfg.get("database"):
+            raise ValueError("Oracle 同步需要填写 Service Name / 数据库名")
+        url = sqlalchemy.engine.URL.create(
+            "oracle+oracledb",
+            username=cfg["username"],
+            password=password,
+            host=cfg["host"],
+            port=int(cfg.get("port") or 1521),
+            query={"service_name": cfg["database"]},
+        )
+        return create_engine(url, pool_pre_ping=True)
+    if family == "clickhouse":
+        try:
+            import clickhouse_sqlalchemy  # noqa: F401
+        except ImportError as exc:
+            raise ValueError("ClickHouse dlt 同步需要安装 clickhouse-sqlalchemy") from exc
+        url = sqlalchemy.engine.URL.create(
+            "clickhouse+http",
+            username=cfg.get("username") or "default",
+            password=password,
+            host=cfg["host"],
+            port=int(cfg.get("port") or 8123),
+            database=cfg.get("database") or "default",
+        )
+        return create_engine(url, pool_pre_ping=True)
+    if family == "sqlite":
+        db_path = str(cfg.get("database") or "").strip()
+        if not db_path:
+            raise ValueError("SQLite 同步需要填写数据库文件路径")
+        url = f"sqlite:///file:{db_path}?mode=ro&uri=true"
+        return create_engine(url, pool_pre_ping=True)
+    if family == "dm":
+        try:
+            import dmPython  # noqa: F401
+        except ImportError as exc:
+            raise ValueError("达梦 dlt 同步需要安装 dmPython 与 sqlalchemy_dm 驱动") from exc
+        url = sqlalchemy.engine.URL.create(
+            "dm+dmPython",
+            username=cfg["username"],
+            password=password,
+            host=cfg["host"],
+            port=int(cfg.get("port") or 5236),
+        )
+        return create_engine(url, pool_pre_ping=True)
     raise ValueError(f"不支持的源家族: {family}")
 
 
@@ -210,35 +265,22 @@ def coerce_filter_param(conn, family: str, schema: str, table: str, value, col_t
     return value
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: dlt_runner.py <config.json>", file=sys.stderr)
-        return 2
-    with open(sys.argv[1], "r", encoding="utf-8") as fh:
-        cfg = json.load(fh)
+def apply_row_mappings(raw: dict, active_mappings: list) -> dict:
+    if not active_mappings:
+        return raw
+    mapped = {}
+    for m in active_mappings:
+        v = raw.get(m["src"])
+        v = apply_transform(v, m["transform"])
+        v = cast_target_type(v, m["target_type"])
+        mapped[m["dst"]] = v
+    return mapped
 
-    password = os.environ.get("ADS_SOURCE_PASSWORD") or os.environ.get("ADS_PG_PASSWORD", "")
-    family = (cfg.get("family") or "postgresql").strip().lower()
-    engine = open_engine(cfg, family, password)
 
-    default_schema = {
-        "postgresql": "public",
-        "mysql": cfg.get("database") or "",
-        "sqlserver": "dbo",
-    }.get(family, "public")
-    schema = safe_ident(cfg.get("source_schema") or default_schema, "source_schema", allow_hyphen=True)
-    table = safe_ident(cfg.get("source_table"), "source_table", allow_hyphen=True)
-    pk = safe_ident(cfg.get("primary_key"), "primary_key")
-    cursor = str(cfg.get("cursor_field") or "").strip()
-    if cursor:
-        cursor = safe_ident(cursor, "cursor_field")
-    mode = cfg.get("mode") or "incremental"
-    watermark = cfg.get("watermark") or ""
-
-    raw_mappings = cfg.get("column_mappings") or []
+def build_active_mappings(raw_mappings: list, pk: str):
     active_mappings = []
     effective_pk = pk
-    for m in raw_mappings:
+    for m in (raw_mappings or []):
         if not isinstance(m, dict):
             continue
         if not m.get("enabled", True) or m.get("transform") == "drop":
@@ -253,6 +295,170 @@ def main() -> int:
             "transform": str(m.get("transform") or "passthrough"),
             "target_type": str(m.get("targetType") or ""),
         })
+    return active_mappings, effective_pk
+
+
+def run_http_dlt_source(cfg: dict, password: str, active_mappings: list, effective_pk: str, state: dict):
+    """Unified adapter for dlt built-in declarative rest_api source (zero new deps)."""
+    from dlt.sources.rest_api import rest_api_resources
+
+    host = str(cfg.get("host") or "").strip()
+    if host.startswith("http://") or host.startswith("https://"):
+        base_url = host
+    else:
+        scheme = "http" if str(cfg.get("ssl_mode") or "").lower() == "disable" else "https"
+        port = int(cfg.get("port") or 0)
+        port_part = f":{port}" if port and port not in (80, 443) else ""
+        base_url = f"{scheme}://{host}{port_part}"
+    path = str(cfg.get("source_table") or cfg.get("source_schema") or "").strip()
+    if not path:
+        raise ValueError("HTTP / REST API 同步需要在 source_table 填写接口路径")
+    client_cfg = {"base_url": base_url}
+    if password:
+        user = str(cfg.get("username") or "").strip()
+        if user:
+            client_cfg["auth"] = {"type": "http_basic", "username": user, "password": password}
+        else:
+            client_cfg["auth"] = {"type": "bearer", "token": password}
+    rest_cfg = {
+        "client": client_cfg,
+        "resources": [
+            {
+                "name": cfg.get("resource_name") or "api_data",
+                "endpoint": {"path": path},
+                "primary_key": effective_pk or None,
+                "write_disposition": "merge" if effective_pk else "replace",
+            }
+        ],
+    }
+    raw_resources = rest_api_resources(rest_cfg)
+
+    @dlt.resource(
+        name=cfg.get("resource_name") or "api_data",
+        primary_key=effective_pk or None,
+        write_disposition="merge" if effective_pk else "replace",
+    )
+    def mapped_rows():
+        for res in raw_resources:
+            for item in res:
+                raw = dict(item) if isinstance(item, dict) else {"value": item}
+                state["rows_yielded"] += 1
+                yield apply_row_mappings(raw, active_mappings)
+
+    return mapped_rows()
+
+
+def run_s3_dlt_source(cfg: dict, password: str, active_mappings: list, effective_pk: str, state: dict):
+    """Unified adapter for dlt built-in filesystem source (S3/RustFS/MinIO/GCS)."""
+    from dlt.sources.filesystem import filesystem, read_csv, read_jsonl, read_parquet
+
+    bucket = str(cfg.get("database") or "").strip()
+    if not bucket:
+        raise ValueError("S3 同步需要填写 Bucket 名称（database 字段）")
+    prefix = str(cfg.get("source_schema") or "").strip().strip("/")
+    file_glob = str(cfg.get("source_table") or "*").strip()
+    bucket_url = f"s3://{bucket}" + (f"/{prefix}" if prefix else "")
+    kwargs = {"bucket_url": bucket_url, "file_glob": file_glob}
+    if cfg.get("username") and password:
+        creds = {
+            "aws_access_key_id": cfg["username"],
+            "aws_secret_access_key": password,
+        }
+        host = str(cfg.get("host") or "").strip()
+        if host:
+            if not host.startswith("http://") and not host.startswith("https://"):
+                scheme = "http" if str(cfg.get("ssl_mode") or "").lower() == "disable" else "https"
+                port = int(cfg.get("port") or 0)
+                host = f"{scheme}://{host}" + (f":{port}" if port and port not in (80, 443) else "")
+            creds["endpoint_url"] = host
+        kwargs["credentials"] = creds
+    files = filesystem(**kwargs)
+    low = file_glob.lower()
+    if low.endswith(".csv"):
+        reader = files | read_csv()
+    elif low.endswith(".jsonl") or low.endswith(".ndjson") or low.endswith(".json"):
+        reader = files | read_jsonl()
+    else:
+        reader = files | read_parquet()
+
+    @dlt.resource(
+        name=cfg.get("resource_name") or "s3_data",
+        primary_key=effective_pk or None,
+        write_disposition="merge" if effective_pk else "replace",
+    )
+    def mapped_rows():
+        for item in reader:
+            raw = dict(item) if isinstance(item, dict) else {"value": item}
+            state["rows_yielded"] += 1
+            yield apply_row_mappings(raw, active_mappings)
+
+    return mapped_rows()
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: dlt_runner.py <config.json>", file=sys.stderr)
+        return 2
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        cfg = json.load(fh)
+
+    password = os.environ.get("ADS_SOURCE_PASSWORD") or os.environ.get("ADS_PG_PASSWORD", "")
+    family = (cfg.get("family") or "postgresql").strip().lower()
+    bucket_url = cfg["bucket_url"]
+    dataset_name = cfg.get("dataset_name") or "data"
+    state = {"rows_yielded": 0}
+
+    # Non-SQL dlt adapters share the exact same Parquet output contract.
+    if family in ("http", "s3"):
+        pk = str(cfg.get("primary_key") or "").strip()
+        active_mappings, effective_pk = build_active_mappings(cfg.get("column_mappings") or [], pk)
+        src = (
+            run_http_dlt_source(cfg, password, active_mappings, effective_pk, state)
+            if family == "http"
+            else run_s3_dlt_source(cfg, password, active_mappings, effective_pk, state)
+        )
+        pipeline = dlt.pipeline(
+            pipeline_name=cfg["pipeline_name"],
+            destination=dlt.destinations.filesystem(bucket_url=bucket_url),
+            dataset_name=dataset_name,
+            pipelines_dir=cfg["pipelines_dir"],
+            dev_mode=False,
+            full_refresh=False,
+        )
+        info = pipeline.run(src, loader_file_format="parquet")
+        packages = [
+            {"load_id": getattr(pkg, "load_id", ""), "state": str(getattr(pkg, "state", ""))}
+            for pkg in (info.load_packages or [])
+        ]
+        result = {
+            "load_packages": packages,
+            "rows_yielded": state["rows_yielded"],
+            "dataset_name": dataset_name,
+            "pipeline_name": cfg["pipeline_name"],
+            "state_path": os.path.join(cfg["pipelines_dir"], cfg["pipeline_name"], "state.json"),
+        }
+        print("ADS_DLT_RESULT " + json.dumps(result, ensure_ascii=False))
+        return 0
+
+    engine = open_engine(cfg, family, password)
+
+    default_schema = {
+        "postgresql": "public",
+        "mysql": cfg.get("database") or "",
+        "sqlserver": "dbo",
+        "clickhouse": "default",
+        "sqlite": "main",
+    }.get(family, "public")
+    schema = safe_ident(cfg.get("source_schema") or default_schema, "source_schema", allow_hyphen=True)
+    table = safe_ident(cfg.get("source_table"), "source_table", allow_hyphen=True)
+    pk = safe_ident(cfg.get("primary_key"), "primary_key")
+    cursor = str(cfg.get("cursor_field") or "").strip()
+    if cursor:
+        cursor = safe_ident(cursor, "cursor_field")
+    mode = cfg.get("mode") or "incremental"
+    watermark = cfg.get("watermark") or ""
+
+    active_mappings, effective_pk = build_active_mappings(cfg.get("column_mappings") or [], pk)
 
     preparer = engine.dialect.identifier_preparer
     q_schema = preparer.quote(schema)
@@ -325,14 +531,7 @@ def main() -> int:
                         break
                     for row in chunk:
                         raw = dict(row._mapping)
-                        if active_mappings:
-                            mapped = {}
-                            for m in active_mappings:
-                                v = raw.get(m["src"])
-                                v = apply_transform(v, m["transform"])
-                                v = cast_target_type(v, m["target_type"])
-                                mapped[m["dst"]] = v
-                            raw = mapped
+                        raw = apply_row_mappings(raw, active_mappings)
                         state["rows_yielded"] += 1
                         yield raw
                     print(

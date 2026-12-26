@@ -11,9 +11,18 @@
 | `mysql` | `mysql`（MySQL / MariaDB） | 3306 | 数据库名 | 支持 | 支持 | 支持 | 支持 | 生产 |
 | `oceanbase` | `mysql`（OceanBase MySQL 模式） | 2881 | 数据库名 | 支持 | 支持 | 支持 | 支持 | 生产（兼容边界：仅 MySQL 模式） |
 | `sqlserver` | `sqlserver` | 1433 | `dbo` | 支持 | 支持 | 支持 | 支持（TLS 边界见下） | 生产 |
-| `oracle` / `dm` | `oracle` | — | — | 仅原型目录 | 未接入 | 未接入 | 未接入 | 原型，生产隐藏 |
-| `redis` / `valkey` | `redis` | — | — | 仅原型目录 | 未接入 | 未接入 | 未接入 | 原型，生产隐藏 |
-| `http` | `http` | — | — | 仅原型目录 | 未接入 | 未接入 | 未接入 | 原型，生产隐藏 |
+| `http` / `rest_api` | `http` | 443 | — | 仅入仓 | — | 不开放直连 | `dlt` 内置 `rest_api` 声明式源（零新增依赖） | 适配层已接入（未做实库联调） |
+| `s3` / `minio` / `rustfs` / `oss` | `s3` | 443 | — | 仅入仓 | — | 不开放直连 | `dlt` 内置 `filesystem` / `OLake Go s3` | 适配层已接入（未做实库联调） |
+| `oracle` | `oracle` | 1521 | — | 仅入仓 | — | 不开放直连 | `dlt` (`oracle+oracledb` thin，按需安装) / `OLake Go oracle` | 适配层已接入（未做实库联调） |
+| `dm` / `dm8` | `dm` | 5236 | — | 仅入仓 | — | 不开放直连 | `dlt` (`dm+dmPython`，按需安装) | 适配层已接入（未做实库联调） |
+| `clickhouse` | `clickhouse` | 8123 | `default` | 仅入仓 | — | 不开放直连 | `dlt` (`clickhouse+http`，按需安装) | 适配层已接入（未做实库联调） |
+| `sqlite` | `sqlite` | — | `main` | 仅入仓 | — | 不开放直连 | `dlt` SQLAlchemy 只读 URI | 适配层已接入（未做实库联调） |
+| `mongodb` | `mongodb` | 27017 | — | 仅入仓 | — | 不开放直连 | `OLake Go mongodb`（Change Streams / 快照） | 适配层已接入（未做实库联调） |
+| `kafka` | `kafka` | 9092 | — | 仅入仓 | — | 不开放直连 | `OLake Go kafka` | 适配层已接入（未做实库联调） |
+| `db2` | `db2` | 50000 | — | 仅入仓 | — | 不开放直连 | `OLake Go db2` | 适配层已接入（未做实库联调） |
+| `redis` / `valkey` | `redis` | — | — | 仅原型目录 | 未接入 | 未接入 | 未接入 | 原型，生产拒绝 |
+
+> 说明：统一数据源注册表位于 `internal/model/connkind.go` 与 `web/src/lib/connections.ts`；非 SQL 或无 Go 只读驱动源仅开放入仓同步/CDC（统一输出规范化 Parquet → DuckLake，保留 `columnMappings`、`publish_ledger`、`asset_versions` 契约），禁止分析直连。`Dockerfile` 默认仅构建 `OLAKE_DRIVERS="postgres,mysql"`，可通过 `--build-arg OLAKE_DRIVERS="postgres,mysql,mssql,mongodb,oracle,kafka,s3,db2"` 按需编入其他驱动，并支持 `ADS_OLAKE_BIN_DIR` / `ADS_OLAKE_<DRIVER>_BIN` 覆盖二进制路径。
 
 - API 响应中的 `connection.family` 明确返回 `postgresql` / `mysql` / `sqlserver`；`kind` 保留原始连接器身份（`kingbase` / `oceanbase` 等），便于 UI、审计与后续差异化。
 - 前端生产模式的驱动目录只展示已接入家族；Oracle/达梦/Redis/HTTP 保留在非生产原型目录并标注“原型·未接入”，不产生假数据。

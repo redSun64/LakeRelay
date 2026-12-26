@@ -86,8 +86,10 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	s.cdc.OLake = cdcpipeline.OLakeConfig{
 		Engine:       cfg.CDCEngine,
 		SyncInterval: cfg.CDCSyncInterval,
+		BinDir:       cfg.OLakeBinDir,
 		PostgresBin:  cfg.OLakePostgresBin,
 		MySQLBin:     cfg.OLakeMySQLBin,
+		Bins:         cfg.OLakeBins,
 	}
 	s.mux = s.routes()
 	s.cdc.StartAll(context.Background())

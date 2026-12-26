@@ -149,6 +149,16 @@ func TestNormalizeConnectionFamilies(t *testing.T) {
 	}
 	proto := model.Connection{Kind: "oracle", Host: "h", Username: "u", Database: "orcl", Purpose: "direct"}
 	if err := model.NormalizeConnection(&proto); err == nil {
-		t.Fatal("expected prototype connector rejection in production")
+		t.Fatal("expected direct-mode rejection for sync-only oracle connector")
+	}
+	for _, kind := range []string{"oracle", "dm", "clickhouse", "sqlite", "mongodb", "kafka", "s3", "http", "db2"} {
+		c := model.Connection{Kind: kind, Host: "h", Username: "u", Database: "db", Purpose: "sync"}
+		if err := model.NormalizeConnection(&c); err != nil {
+			t.Fatalf("expected sync-mode normalization for %s: %v", kind, err)
+		}
+	}
+	unsupported := model.Connection{Kind: "redis", Host: "h", Purpose: "sync"}
+	if err := model.NormalizeConnection(&unsupported); err == nil {
+		t.Fatal("expected rejection for redis connector")
 	}
 }

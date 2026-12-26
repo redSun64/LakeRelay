@@ -275,8 +275,8 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "同步任务只能使用同步入仓用途的连接（分析直连连接禁止同步）")
 		return
 	}
-	if !model.IsSupportedKind(conn.Kind) {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "当前同步仅支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase 与 SQL Server 源")
+	if !model.FamilySupportsDLT(model.FamilyOfConnection(conn)) {
+		writeError(w, http.StatusUnprocessableEntity, "unsupported", "该数据源不支持 dlt 批量同步（MongoDB/Kafka/DB2 请使用 OLake CDC 入仓）")
 		return
 	}
 	if model.FamilyOfConnection(conn) == model.FamilySQLServer && strings.EqualFold(conn.SSLMode, "verify-full") {
@@ -384,8 +384,8 @@ func (s *Server) handleUpdateSyncJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "同步任务只能使用同步入仓用途的连接")
 		return
 	}
-	if !model.IsSupportedKind(conn.Kind) {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "当前同步仅支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase 与 SQL Server 源")
+	if !model.FamilySupportsDLT(model.FamilyOfConnection(conn)) {
+		writeError(w, http.StatusUnprocessableEntity, "unsupported", "该数据源不支持 dlt 批量同步（MongoDB/Kafka/DB2 请使用 OLake CDC 入仓）")
 		return
 	}
 	if model.FamilyOfConnection(conn) == model.FamilySQLServer && strings.EqualFold(conn.SSLMode, "verify-full") {

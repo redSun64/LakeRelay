@@ -31,16 +31,24 @@ RUN --mount=type=cache,id=ads-go-build,target=/root/.cache/go-build \
     -o /out/ads ./cmd/ads
 
 # ---- OLake Go CDC drivers (Apache-2.0, pure Go Parquet writer, NO JVM) ----
+# Pass e.g. --build-arg OLAKE_DRIVERS="postgres,mysql,mssql,mongodb,oracle,kafka,s3,db2" to include extra drivers.
 FROM golang:1.26-bookworm AS olakebuild
 ARG OLAKE_REF=v1.3.2
 ARG INCLUDE_OLAKE=1
+ARG OLAKE_DRIVERS="postgres,mysql"
 ARG GOPROXY=""
-RUN mkdir -p /out \
+RUN --mount=type=cache,id=ads-olake-go-build,target=/root/.cache/go-build \
+    --mount=type=cache,id=ads-olake-go-mod,target=/go/pkg/mod \
+    mkdir -p /out \
  && if [ "$INCLUDE_OLAKE" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* \
       && git clone --depth 1 --branch "${OLAKE_REF}" https://github.com/datazip-inc/olake-go.git /src/olake-go \
-      && cd /src/olake-go/drivers/postgres && GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-postgres . \
-      && cd /src/olake-go/drivers/mysql && GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-mysql . ; \
+      && IFS=',' ; for drv in $OLAKE_DRIVERS; do \
+           drv="$(echo "$drv" | tr -d '[:space:]')" ; \
+           [ -z "$drv" ] && continue ; \
+           echo "Building olake-${drv}..." ; \
+           (cd "/src/olake-go/drivers/${drv}" && GODEBUG=http2client=0 GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "/out/olake-${drv}" .) ; \
+         done ; \
     fi
 
 # ---- Runtime (lightweight Debian slim + CA certs + libstdc++ for DuckDB static bindings) ----

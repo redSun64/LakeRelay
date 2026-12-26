@@ -227,8 +227,9 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	if conn.Purpose != "sync" || !conn.AllowSync || conn.AllowDirectQuery {
 		return RunOutcome{}, fmt.Errorf("连接 %s 不是同步入仓用途，禁止用于同步任务", conn.Name)
 	}
-	if !model.IsSupportedKind(conn.Kind) {
-		return RunOutcome{}, fmt.Errorf("当前同步仅支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase 与 SQL Server 源，收到 %s", conn.Kind)
+	family := model.FamilyOfConnection(conn)
+	if !model.FamilySupportsDLT(family) {
+		return RunOutcome{}, fmt.Errorf("数据源 %s 暂不支持 dlt 批量同步（请使用 OLake CDC 入仓）", conn.Kind)
 	}
 	runKey, batch, reuse, err := chooseRunKey(r.Store, ctx, job, requestedRunKey)
 	if err != nil {
@@ -294,19 +295,24 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 
 	password, err := direct.ResolveConnectionPassword(conn, r.secrets(), "")
 	if err != nil {
-		r.failBatch(ctx, job, batch, "failed", err.Error(), "")
-		return RunOutcome{}, err
+		// Non-SQL sources (HTTP without auth, public S3, SQLite) may omit password.
+		if model.FamilySupportsDirect(family) {
+			r.failBatch(ctx, job, batch, "failed", err.Error(), "")
+			return RunOutcome{}, err
+		}
+		password = ""
 	}
-	family := model.FamilyOfConnection(conn)
 	if family == model.FamilySQLServer && strings.EqualFold(conn.SSLMode, "verify-full") {
 		err := fmt.Errorf("SQL Server dlt 同步当前仅支持 disable/prefer/require TLS，暂不支持 verify-full 证书校验；请改用 TLS require 或使用直连验证")
 		r.failBatch(ctx, job, batch, "failed", err.Error(), "")
 		return RunOutcome{}, err
 	}
-	if _, preErr := direct.TestConnection(ctx, conn, "", r.secrets(), false); preErr != nil {
-		r.emitProgress(wsID, job.ID, runKey, "failed", "failed", 0, started, "源连接预检失败: "+preErr.Error())
-		r.failBatch(ctx, job, batch, "failed", "源连接预检失败: "+preErr.Error(), "")
-		return RunOutcome{}, preErr
+	if model.FamilySupportsDirect(family) {
+		if _, preErr := direct.TestConnection(ctx, conn, "", r.secrets(), false); preErr != nil {
+			r.emitProgress(wsID, job.ID, runKey, "failed", "failed", 0, started, "源连接预检失败: "+preErr.Error())
+			r.failBatch(ctx, job, batch, "failed", "源连接预检失败: "+preErr.Error(), "")
+			return RunOutcome{}, preErr
+		}
 	}
 	batch.Stage = "extracting"
 	_ = r.Store.UpdateSyncBatchProgress(ctx, batch.ID, "extracting", 0, time.Since(started).Milliseconds())

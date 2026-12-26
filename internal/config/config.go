@@ -24,8 +24,10 @@ type Config struct {
 	EnableTestFaults     bool
 	CDCEngine            string
 	CDCSyncInterval      time.Duration
+	OLakeBinDir          string
 	OLakePostgresBin     string
 	OLakeMySQLBin        string
+	OLakeBins            map[string]string
 	Version              string
 	BuildCommit          string
 }
@@ -60,6 +62,21 @@ func Load() Config {
 	default:
 		cdcEngine = "auto"
 	}
+	olakeBins := map[string]string{}
+	for fam, key := range map[string]string{
+		"postgresql": "ADS_OLAKE_POSTGRES_BIN",
+		"mysql":      "ADS_OLAKE_MYSQL_BIN",
+		"sqlserver":  "ADS_OLAKE_MSSQL_BIN",
+		"mongodb":    "ADS_OLAKE_MONGODB_BIN",
+		"oracle":     "ADS_OLAKE_ORACLE_BIN",
+		"kafka":      "ADS_OLAKE_KAFKA_BIN",
+		"s3":         "ADS_OLAKE_S3_BIN",
+		"db2":        "ADS_OLAKE_DB2_BIN",
+	} {
+		if v := env(key, ""); v != "" {
+			olakeBins[fam] = v
+		}
+	}
 	return Config{
 		Addr:                 env("ADS_ADDR", ":8080"),
 		DataDir:              dataDir,
@@ -76,8 +93,10 @@ func Load() Config {
 		EnableTestFaults:     os.Getenv("ADS_ENABLE_TEST_FAULTS") == "1",
 		CDCEngine:            cdcEngine,
 		CDCSyncInterval:      cdcInterval,
+		OLakeBinDir:          env("ADS_OLAKE_BIN_DIR", ""),
 		OLakePostgresBin:     env("ADS_OLAKE_POSTGRES_BIN", ""),
 		OLakeMySQLBin:        env("ADS_OLAKE_MYSQL_BIN", ""),
+		OLakeBins:            olakeBins,
 		Version:              env("ADS_VERSION", "0.1.0"),
 		BuildCommit:          env("ADS_BUILD_COMMIT", "dev"),
 	}
