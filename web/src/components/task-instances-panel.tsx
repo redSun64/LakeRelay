@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusDot } from "@/components/studio-bits";
+import { DatePicker } from "@/components/date-picker";
 import { DagsterPlanCard } from "@/components/dagster-plan-card";
 import { PeriodPicker, defaultPeriodForTask, inferPeriodFrequency, buildLogicalPeriod } from "@/components/period-picker";
 import { TaskScheduleDialog } from "@/components/task-schedule-dialog";
@@ -281,11 +282,10 @@ export function TaskInstancesPanel({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="date"
+          <DatePicker
             className="h-8 w-36 text-[12px]"
             value={bizDate}
-            onChange={(e) => setBizDate(e.target.value)}
+            onChange={setBizDate}
             aria-label="按业务日筛选"
           />
           <Select value={statusFilter} onValueChange={setStatusFilter}>

@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/date-picker";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -156,12 +156,11 @@ export function PeriodPicker({
         </Badge>
       </div>
       <div className={frequency === "hourly" ? "grid grid-cols-[1fr_104px] gap-2" : ""}>
-        <Input
-          type="date"
-          className="h-8 font-mono text-[12px]"
+        <DatePicker
+          className="h-8 text-[12px]"
           value={bizDate}
-          onChange={(e) => {
-            const nextDate = e.target.value;
+          aria-label={frequency === "hourly" ? "数据分区日期" : "业务日"}
+          onChange={(nextDate) => {
             onChange({
               bizDate: nextDate,
               hour,

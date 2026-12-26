@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/date-picker";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -97,11 +97,11 @@ export function BackfillDialog({ open, pipeline, onOpenChange, onSubmit }: Props
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-2xs">开始日期</Label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-8 font-mono text-xs" />
+              <DatePicker value={startDate} onChange={setStartDate} className="h-8 text-xs" aria-label="开始日期" />
             </div>
             <div className="space-y-1.5">
               <Label className="text-2xs">结束日期</Label>
-              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-8 font-mono text-xs" />
+              <DatePicker value={endDate} onChange={setEndDate} className="h-8 text-xs" aria-label="结束日期" />
             </div>
           </div>
 

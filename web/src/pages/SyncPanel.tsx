@@ -44,6 +44,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DatePicker } from "@/components/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -2387,14 +2388,20 @@ export function SyncPanel() {
                                 }}
                               >
                                 <td className="p-2.5 text-center" onClick={(e) => e.stopPropagation()}>
-                                  <input
-                                    type="radio"
-                                    checked={selected}
-                                    onChange={() => {
-                                      chooseCdcTable(t);
-                                    }}
-                                    className="h-3.5 w-3.5 accent-teal-600"
-                                  />
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selected}
+                                    aria-label={`选择表 ${t.name}`}
+                                    onClick={() => chooseCdcTable(t)}
+                                    className={`inline-flex h-4 w-4 items-center justify-center rounded-full border transition-colors ${
+                                      selected
+                                        ? "border-primary bg-background"
+                                        : "border-input bg-background hover:border-primary/60"
+                                    }`}
+                                  >
+                                    {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                                  </button>
                                 </td>
                                 <td className="p-2.5">
                                   <div className="font-mono text-[12px] font-medium whitespace-nowrap text-foreground">
@@ -2798,7 +2805,7 @@ export function SyncPanel() {
           <div className="space-y-3 text-[12.5px]">
             <div className="space-y-1">
               <Label className="text-[12px]">业务日期</Label>
-              <Input type="date" value={manualRunBizDate} onChange={(e) => setManualRunBizDate(e.target.value)} />
+              <DatePicker value={manualRunBizDate} onChange={setManualRunBizDate} aria-label="业务日期" />
             </div>
             <div className="space-y-1">
               <Label className="text-[12px]">时区</Label>

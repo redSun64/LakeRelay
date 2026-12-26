@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimePicker } from "@/components/time-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 
@@ -624,11 +625,11 @@ export function TaskScheduleDialog({
                   {(preset === "daily" || preset === "weekly" || preset === "monthly") && (
                     <div className="space-y-1">
                       <Label className="text-[12px]">执行时间</Label>
-                      <Input
-                        type="time"
-                        className="h-8 font-mono text-[12px]"
+                      <TimePicker
+                        className="h-8 text-[12px]"
                         value={time}
-                        onChange={(e) => setTime(e.target.value)}
+                        onChange={setTime}
+                        aria-label="执行时间"
                       />
                     </div>
                   )}

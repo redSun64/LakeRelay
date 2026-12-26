@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Head, useDesk, Pick } from "@/components/workbench";
 import { Graph, statuses } from "@/components/flow-graph";
 import { TaskInstancesPanel } from "@/components/task-instances-panel";
+import { DatePicker } from "@/components/date-picker";
 import { TimePicker } from "@/components/time-picker";
 import { execute, shiftIsoDate, suggest } from "@/lib/flows";
 import { today, demoDate } from "@/lib/query";
@@ -566,7 +567,7 @@ export function OpsPage() {
                     <Graph slug={w.slug} steps={r.flow.steps} results={r.results} />
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <Input className="w-44" type="date" value={date} onChange={(e) => pick(e.target.value)} />
+                    <DatePicker className="w-44" value={date} onChange={pick} aria-label="补数据业务日" />
                     <Button
                       size="sm"
                       variant="outline"

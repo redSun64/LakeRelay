@@ -3,6 +3,7 @@ import { AlertTriangle, Eye, Filter, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -414,7 +415,7 @@ export function SyncFilterEditor({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11.5px] text-muted-foreground">预览业务日</span>
-            <Input type="date" className="h-7 w-36 text-[11.5px]" value={bizDate} onChange={(e) => setBizDate(e.target.value)} />
+            <DatePicker className="h-7 w-36 text-[11.5px]" value={bizDate} onChange={setBizDate} aria-label="预览业务日" />
             {mode === "incremental" && watermark && cursorField && (
               <Select value={previewMode} onValueChange={(v) => setPreviewMode(v as "filter_only" | "effective")}>
                 <SelectTrigger className="h-7 w-40 text-[11.5px]">

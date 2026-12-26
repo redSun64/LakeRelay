@@ -54,6 +54,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Graph, NODE_META } from "@/components/flow-graph";
+import { DatePicker } from "@/components/date-picker";
 import { TimePicker } from "@/components/time-picker";
 import { StatusDot } from "@/components/studio-bits";
 import { TaskScheduleDialog } from "@/components/task-schedule-dialog";
@@ -2148,7 +2149,7 @@ export function FlowPage() {
                       T（当天）
                     </button>
                   </div>
-                  <Input type="date" value={date} onChange={(e) => pick(e.target.value)} />
+                  <DatePicker value={date} onChange={pick} aria-label="试跑日期" />
                   <div className="space-y-0.5 rounded-md border bg-muted/20 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
                     <div>bizdate: {date} / {bizDateCompact}</div>
                     <div>窗口: [{date} 00:00:00, 次日 00:00:00) · {f.timezone || "Asia/Shanghai"}</div>
