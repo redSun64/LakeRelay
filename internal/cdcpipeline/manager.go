@@ -29,6 +29,7 @@ type Manager struct {
 	Engine   *engine.Engine
 	DuckLake *ducklake.Manager
 	DataDir  string
+	OLake    OLakeConfig
 
 	mu      sync.Mutex
 	workers map[string]*workerHandle
@@ -97,6 +98,10 @@ func (m *Manager) StartJob(ctx context.Context, wsID, jobID string) error {
 	if conn.Purpose != "sync" || !conn.AllowSync || conn.AllowDirectQuery {
 		return fmt.Errorf("连接 %s 不是同步入仓用途，不能用于 CDC 采集", conn.Name)
 	}
+	olakeBin, useOLake, oerr := m.OLake.shouldUseOLake(model.FamilyOfConnection(conn))
+	if oerr != nil {
+		return oerr
+	}
 	if err := m.Store.UpdateCDCJobStatus(ctx, wsID, jobID, "running", ""); err != nil {
 		return err
 	}
@@ -112,6 +117,11 @@ func (m *Manager) StartJob(ctx context.Context, wsID, jobID string) error {
 			}
 			m.mu.Unlock()
 		}()
+		if useOLake {
+			slog.Info("starting CDC job via OLake Go", "job", jobID, "bin", olakeBin, "interval", m.OLake.normalized().SyncInterval)
+			m.runOLakeWorker(runCtx, wsID, jobID, olakeBin)
+			return
+		}
 		m.runWorker(runCtx, wsID, jobID)
 	}()
 	return nil
@@ -382,6 +392,10 @@ func (m *Manager) prepareIncrementalBatch(job *model.CDCJob, plan MappingPlan, s
 }
 
 func (m *Manager) applyWALBatch(ctx context.Context, ws model.Workspace, job *model.CDCJob, wal *WAL, seq int64, batch *WALBatch, plan MappingPlan) error {
+	return m.applyPreparedBatch(ctx, ws, job, wal, seq, batch, plan)
+}
+
+func (m *Manager) applyPreparedBatch(ctx context.Context, ws model.Workspace, job *model.CDCJob, wal *WAL, seq int64, batch *WALBatch, plan MappingPlan) error {
 	freshJob, err := m.Store.GetCDCJob(ctx, ws.ID, job.ID)
 	if err != nil {
 		return err
@@ -401,7 +415,7 @@ func (m *Manager) applyWALBatch(ctx context.Context, ws model.Workspace, job *mo
 	files := batch.Files
 	liveCount := batch.RowCount
 	deleteCount := batch.DeleteCount
-	if batch.Mode == "incremental" {
+	if batch.Mode == "incremental" && len(batch.Files) == 0 {
 		rows, live, deletes, ferr := FoldEvents(batch.Events, plan.Columns, plan.TargetPKs)
 		if ferr != nil {
 			return ferr
@@ -537,7 +551,9 @@ func (m *Manager) publishBatchLocked(ctx context.Context, ws model.Workspace, jo
 		}
 		pub = created
 	} else if pub.Status == "confirmed" {
-		_ = wal.PruneUpTo(seq)
+		if wal != nil {
+			_ = wal.PruneUpTo(seq)
+		}
 		return nil
 	}
 	batchRow.PublicationID = pub.ID

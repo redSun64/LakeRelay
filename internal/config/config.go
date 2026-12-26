@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -21,6 +22,10 @@ type Config struct {
 	DagsterLocationName  string
 	DagsterInternalToken string
 	EnableTestFaults     bool
+	CDCEngine            string
+	CDCSyncInterval      time.Duration
+	OLakePostgresBin     string
+	OLakeMySQLBin        string
 	Version              string
 	BuildCommit          string
 }
@@ -43,20 +48,36 @@ func Load() Config {
 	if retention <= 0 {
 		retention = 500
 	}
+	cdcInterval := 5 * time.Minute
+	if raw := env("ADS_CDC_SYNC_INTERVAL", ""); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d >= 5*time.Second {
+			cdcInterval = d
+		}
+	}
+	cdcEngine := strings.ToLower(env("ADS_CDC_ENGINE", "auto"))
+	switch cdcEngine {
+	case "auto", "olake", "native":
+	default:
+		cdcEngine = "auto"
+	}
 	return Config{
-		Addr:              env("ADS_ADDR", ":8080"),
-		DataDir:           dataDir,
-		DBPath:            env("ADS_DB_PATH", filepath.Join(dataDir, "ads.db")),
-		DuckDBPath:        env("ADS_DUCKDB_PATH", filepath.Join(dataDir, "warehouse.duckdb")),
-		WebDir:            env("ADS_WEB_DIR", ""),
-		AdminToken:        os.Getenv("ADS_ADMIN_TOKEN"),
-		MaxUploadMB:       maxMB,
+		Addr:                 env("ADS_ADDR", ":8080"),
+		DataDir:              dataDir,
+		DBPath:               env("ADS_DB_PATH", filepath.Join(dataDir, "ads.db")),
+		DuckDBPath:           env("ADS_DUCKDB_PATH", filepath.Join(dataDir, "warehouse.duckdb")),
+		WebDir:               env("ADS_WEB_DIR", ""),
+		AdminToken:           os.Getenv("ADS_ADMIN_TOKEN"),
+		MaxUploadMB:          maxMB,
 		MaxConcurrentRuns:    maxRuns,
 		RunLogRetention:      retention,
 		DagsterGraphQLURL:    env("ADS_DAGSTER_GRAPHQL_URL", ""),
 		DagsterLocationName:  env("ADS_DAGSTER_LOCATION_NAME", "ads_orchestrator"),
 		DagsterInternalToken: os.Getenv("ADS_DAGSTER_INTERNAL_TOKEN"),
 		EnableTestFaults:     os.Getenv("ADS_ENABLE_TEST_FAULTS") == "1",
+		CDCEngine:            cdcEngine,
+		CDCSyncInterval:      cdcInterval,
+		OLakePostgresBin:     env("ADS_OLAKE_POSTGRES_BIN", ""),
+		OLakeMySQLBin:        env("ADS_OLAKE_MYSQL_BIN", ""),
 		Version:              env("ADS_VERSION", "0.1.0"),
 		BuildCommit:          env("ADS_BUILD_COMMIT", "dev"),
 	}

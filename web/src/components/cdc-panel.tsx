@@ -14,7 +14,8 @@ function statusTone(status: string) {
 function shortPosition(pos: string) {
   if (!pos) return "尚未开始";
   try {
-    const p = JSON.parse(pos) as { file?: string; pos?: number; lsn?: string };
+    const p = JSON.parse(pos) as { engine?: string; position?: string; file?: string; pos?: number; lsn?: string };
+    if (p.engine === "olake" && p.position) return `OLake · ${p.position}`;
     if (p.lsn) return `LSN ${p.lsn}`;
     if (p.file) return `${p.file}:${p.pos ?? 0}`;
   } catch {
@@ -108,7 +109,7 @@ export function CdcJobsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3">
         <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
           <Activity className="h-4 w-4 text-teal-600" />
-          基于 MySQL Binlog / PostgreSQL 逻辑复制持续采集，按源表创建实时同步任务：选择数据源 → 选择表与主键 → 确认启动。
+          基于 OLake Go（Apache-2.0）按周期增量采集（默认 5 分钟准实时，可调），支持 MySQL Binlog / PostgreSQL 逻辑复制原子入仓 DuckLake：选择数据源 → 选择表与主键 → 确认启动。
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadJobs()} disabled={loading}>
           刷新

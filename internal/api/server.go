@@ -82,6 +82,12 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 		slog.Info("Dagster OSS URL not configured; scheduling endpoints disabled until ADS_DAGSTER_GRAPHQL_URL is set")
 	}
 	s.cdc = cdcpipeline.NewManager(st, eng, dl, cfg.DataDir)
+	s.cdc.OLake = cdcpipeline.OLakeConfig{
+		Engine:       cfg.CDCEngine,
+		SyncInterval: cfg.CDCSyncInterval,
+		PostgresBin:  cfg.OLakePostgresBin,
+		MySQLBin:     cfg.OLakeMySQLBin,
+	}
 	s.mux = s.routes()
 	s.cdc.StartAll(context.Background())
 	return s

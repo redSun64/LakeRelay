@@ -99,6 +99,100 @@ func (e *Engine) MergeSnapshot(ctx context.Context, prevFiles, newFiles []string
 	return st.Size(), nil
 }
 
+// DescribeParquetColumns returns the column names present across the given
+// Parquet files (read with union_by_name=true when multiple files are passed).
+func (e *Engine) DescribeParquetColumns(ctx context.Context, files []string) (map[string]string, error) {
+	if len(files) == 0 {
+		return nil, fmt.Errorf("没有可读取的 Parquet 文件")
+	}
+	db, err := sql.Open("duckdb", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	rows, err := db.QueryContext(ctx, "DESCRIBE SELECT * FROM "+parquetReadExpr(files))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols := map[string]string{}
+	for rows.Next() {
+		var name, typ string
+		var rest [4]sql.NullString
+		if err := rows.Scan(&name, &typ, &rest[0], &rest[1], &rest[2], &rest[3]); err != nil {
+			return nil, err
+		}
+		cols[strings.ToLower(name)] = name
+	}
+	return cols, rows.Err()
+}
+
+// WriteEmptyParquet writes a schema-valid empty Parquet snapshot with ZSTD compression.
+func (e *Engine) WriteEmptyParquet(ctx context.Context, columns []model.Column, targetPath string) error {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+		return err
+	}
+	defs := make([]string, 0, len(columns))
+	for _, c := range columns {
+		defs = append(defs, quoteIdent(c.Name)+" "+c.Type)
+	}
+	tmp := targetPath + ".tmp"
+	_ = os.Remove(tmp)
+	db, err := sql.Open("duckdb", ":memory:")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	q := `CREATE TABLE empty_snap (` + strings.Join(defs, ", ") + `); ` +
+		`COPY (SELECT * FROM empty_snap) TO ` + quoteString(tmp) + ` (FORMAT PARQUET, COMPRESSION ZSTD)`
+	if _, err := db.ExecContext(ctx, q); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, targetPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// CopyQueryToParquet executes a DuckDB SELECT query, writes its result atomically
+// to targetPath (ZSTD Parquet), and returns (liveRows, deletedRows) counted by
+// the given boolean tombstone column.
+func (e *Engine) CopyQueryToParquet(ctx context.Context, selectSQL, deletedCol, targetPath string) (int64, int64, error) {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+		return 0, 0, err
+	}
+	tmp := targetPath + ".tmp"
+	_ = os.Remove(tmp)
+	db, err := sql.Open("duckdb", ":memory:")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	copySQL := `COPY (` + selectSQL + `) TO ` + quoteString(tmp) + ` (FORMAT PARQUET, COMPRESSION ZSTD)`
+	if _, err := db.ExecContext(ctx, copySQL); err != nil {
+		_ = os.Remove(tmp)
+		return 0, 0, err
+	}
+	if err := os.Rename(tmp, targetPath); err != nil {
+		_ = os.Remove(tmp)
+		return 0, 0, err
+	}
+	var live, deletes int64
+	delIdent := quoteIdent(deletedCol)
+	countSQL := `SELECT COALESCE(SUM(CASE WHEN NOT ` + delIdent + ` THEN 1 ELSE 0 END), 0), ` +
+		`COALESCE(SUM(CASE WHEN ` + delIdent + ` THEN 1 ELSE 0 END), 0) ` +
+		`FROM read_parquet(` + quoteString(targetPath) + `)`
+	if err := db.QueryRowContext(ctx, countSQL).Scan(&live, &deletes); err != nil {
+		return 0, 0, err
+	}
+	return live, deletes, nil
+}
+
 // InspectParquetFiles reads schema, sample rows and total row count from
 // immutable Parquet files.
 func (e *Engine) InspectParquetFiles(ctx context.Context, files []string, limit int) ([]model.Column, []model.Row, int64, error) {

@@ -1,5 +1,14 @@
 # CDC 实时管道（生产接入）
 
+> **OLake Go 集成（默认 `ADS_CDC_ENGINE=auto`，周期 `ADS_CDC_SYNC_INTERVAL=5m`）**：
+> 优先通过开源 **OLake Go `v1.3.2`**（`datazip-inc/olake-go`，Apache-2.0，纯 Go Parquet writer，无 JVM / 无 Kafka）按周期增量采集（默认 5 分钟准实时，可调），将 OLake 输出的追加型 Parquet 经 DuckDB 去重折叠（按 `_cdc_timestamp` + `_cdc_lsn` + `_olake_timestamp` 排序并应用 `_op_type='d'` 墓碑）与 `columnMappings` 映射后，复用现有 DuckLake `PublishCDCPublication` 原子发布。
+>
+> OLake `state.json` 封装在 `cdc_jobs.published_position` 中（`{"engine":"olake","family":"...","position":"...","state":{...}}`），与 `ducklake_publications`、`asset_versions`、`cdc_batches` 在**同一个 SQLite 事务**内原子提交，崩溃不会丢数。
+>
+> - 环境变量：`ADS_CDC_ENGINE=auto|olake|native`、`ADS_CDC_SYNC_INTERVAL=5m`、`ADS_OLAKE_POSTGRES_BIN`、`ADS_OLAKE_MYSQL_BIN`。
+> - 已实测（`company-vm`）：PostgreSQL 18.6 + `olake-postgres v1.3.2` + 真实 DuckLake 完成全量快照、UPDATE/DELETE/INSERT/同主键二次更新增量、空增量不生成冗余版本与 `phone` 脱敏/重命名查询（`TestOLakePostgresEndToEnd`）。`olake-mysql v1.3.2` 已编译通过（73MB，无 CGO/JVM），MySQL/MariaDB 实库 E2E 待补。
+> - 当未找到 OLake 二进制或显式设 `ADS_CDC_ENGINE=native` 时，回退到下方既有 Go 原生采集管道。
+
 本次把一期 CDC 压测内核中可复用的可靠性机制接入生产：真实源端采集 + 持久化 WAL + DuckLake 发布 + 控制面确认 + SQL/MCP/dbt 读取。生产存储统一走 DuckLake，不再使用 `internal/cdc` 的 `state.duckdb` / `meta.db` / manifest 发布格式；`cmd/cdcbench` 仅保留为压测夹具。
 
 ## 数据链路

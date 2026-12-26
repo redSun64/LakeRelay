@@ -30,6 +30,7 @@
 | Recharts | 3.x | MIT | 图表 |
 | dbt-core / dbt-duckdb | 1.12.0（requirements-runtime.txt） | Apache-2.0 | 模型构建与测试 |
 | dlt | 1.34.0（requirements-runtime.txt） | Apache-2.0 | 全量/增量同步 |
+| OLake Go (`datazip-inc/olake-go`) | v1.3.2（`Dockerfile` `olakebuild` 阶段，无 JVM Parquet writer） | Apache-2.0 | 周期准实时 CDC 采集（PG / MySQL 驱动） |
 | PyMySQL | 1.1.2（requirements-runtime.txt） | MIT | MySQL/MariaDB dlt 驱动 |
 | pymssql | 2.4.8（requirements-runtime.txt） | LGPL-2.1 | SQL Server dlt 驱动 |
 | DuckLake / sqlite 扩展 | 预装于 /opt/ads-duckdb-ext | MIT | DuckLake catalog 与快照 |
