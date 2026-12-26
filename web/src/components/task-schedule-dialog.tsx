@@ -475,7 +475,7 @@ export function TaskScheduleDialog({
             )}
           </DialogTitle>
           <DialogDescription>
-            保存草稿不会改变线上调度或启停状态；点击「发布并启用」后才会切换新周期版本。
+            一表一任务，与 DAG 编排共用同一份配置。触发规则：到点且同周期上游正式完成后执行（上游晚到 24h 内自动补触发；手动跑不解锁正式下游）。保存草稿不会影响线上，点击「发布并启用」后生效。
           </DialogDescription>
         </DialogHeader>
 

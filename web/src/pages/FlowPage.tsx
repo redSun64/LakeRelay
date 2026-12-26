@@ -9,6 +9,7 @@ import {
   Database,
   LayoutGrid,
   List,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
@@ -33,6 +34,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PeriodPicker, defaultPeriodForTask, inferPeriodFrequency, buildLogicalPeriod } from "@/components/period-picker";
@@ -1187,47 +1195,74 @@ export function FlowPage() {
   const selectedModel = node?.kind === "model" ? w.models.find((m) => m.id === node.ref) : undefined;
   const selectedSync = node?.kind === "sync" ? (w.syncJobs ?? []).find((j) => j.id === node.ref) : undefined;
 
+  const persistedFlow = flows.some((x) => x.id === f.id);
+  const needsMigration =
+    production &&
+    persistedFlow &&
+    (cutoverMode === "shadow" || (cutoverMode === "legacy" && (f.publishedRevision ?? 0) > 0));
+  const canPauseFlow =
+    persistedFlow &&
+    ((isUnified && f.steps.some((s) => stepTaskById[s.id]?.enabled)) || (!isUnified && f.enabled));
+
   return (
     <>
       <Head
         title="DAG 编排"
-        description="统一任务编排视图：流程保存分组与布局，调度、依赖与发布版本由共享任务定义维护；试跑在隔离目录执行。"
+        description="编排任务依赖，试跑无误后发布上线。一表一任务，多图引用共用同一份调度、仅执行一次。"
       >
-        <Badge variant={isUnified ? "default" : "outline"} className="text-[11px]">
-          {isUnified ? "节点模式（统一任务）" : "兼容模式（旧整流）"}
-        </Badge>
-        <Button size="sm" variant="outline" onClick={() => switchFlow(suggest(w))}>
-          <Plus />
-          新建
-        </Button>
+        {needsMigration && (
+          <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300">
+            待迁移
+          </Badge>
+        )}
         <Button size="sm" variant="outline" disabled={busy || !date || !f.steps.length} onClick={() => openTrialDialog()}>
           <Play />
-          试跑（隔离）
+          试跑
         </Button>
-        {production && isUnified && (
-          <Button size="sm" variant="outline" disabled={busy || !date || !f.steps.length} onClick={() => void openFormalRunDialog()}>
-            <Rocket />
-            正式运行
-          </Button>
-        )}
         <Button size="sm" variant="outline" disabled={busy || !f.steps.length} onClick={() => void saveDraft()}>
           保存草稿
         </Button>
-        {((isUnified && f.steps.some((s) => stepTaskById[s.id]?.enabled)) || (!isUnified && f.enabled)) && flows.some((x) => x.id === f.id) && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void openBatchPauseDialog()}>
-            <Pause />
-            {isUnified ? "批量暂停" : "暂停调度"}
-          </Button>
-        )}
-        {production && flows.some((x) => x.id === f.id) && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setCutoverOpen(true)}>
-            切流 / 影子对比
-          </Button>
-        )}
         <Button size="sm" disabled={busy || publishLoading || !f.steps.length} onClick={() => void openPublishDialog()}>
           <Rocket />
-          {isUnified ? "发布预览 / 批量发布" : "发布调度"}
+          发布
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" variant="outline" aria-label="更多操作" disabled={busy}>
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onClick={() => switchFlow(suggest(w))}>
+              <Plus className="mr-2 h-3.5 w-3.5" />
+              新建流程
+            </DropdownMenuItem>
+            {production && isUnified && (
+              <DropdownMenuItem
+                disabled={busy || !date || !f.steps.length}
+                onClick={() => void openFormalRunDialog()}
+              >
+                <Rocket className="mr-2 h-3.5 w-3.5" />
+                立即运行
+              </DropdownMenuItem>
+            )}
+            {canPauseFlow && (
+              <DropdownMenuItem disabled={busy} onClick={() => void openBatchPauseDialog()}>
+                <Pause className="mr-2 h-3.5 w-3.5" />
+                暂停调度
+              </DropdownMenuItem>
+            )}
+            {needsMigration && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setCutoverOpen(true)}>
+                  <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                  旧版迁移
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </Head>
 
       {/* 3-Column DataWorks DAG Workbench */}
@@ -1255,14 +1290,27 @@ export function FlowPage() {
                 已有任务
               </button>
             </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="pl-8"
-                placeholder={leftTab === "flows" ? "搜索流程" : "搜索同步 / 模型 / 资产"}
-                value={paletteSearch}
-                onChange={(e) => setPaletteSearch(e.target.value)}
-              />
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  className="pl-8"
+                  placeholder={leftTab === "flows" ? "搜索流程" : "搜索同步 / 模型 / 资产"}
+                  value={paletteSearch}
+                  onChange={(e) => setPaletteSearch(e.target.value)}
+                />
+              </div>
+              {leftTab === "flows" && (
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  title="新建流程"
+                  aria-label="新建流程"
+                  onClick={() => switchFlow(suggest(w))}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1284,15 +1332,20 @@ export function FlowPage() {
                     </div>
                     {(() => {
                       const cm = cutovers[x.id] || "legacy";
-                      const unified = !flows.some((y) => y.id === x.id) || cm === "node" || cm === "shadow" || (x.publishedRevision ?? 0) === 0;
+                      const isLegacyShadow = cm === "shadow" || (cm === "legacy" && (x.publishedRevision ?? 0) > 0);
+                      const hasLive = x.steps.some((s) => stepTaskById[s.id]?.enabled) || Boolean(x.publishedRevision);
                       return (
                         <div className="mt-1 flex items-center justify-between text-[11.5px] text-muted-foreground tabular-nums">
+                          <span>{`${x.steps.length} 节点`}</span>
                           <span>
-                            {unified
-                              ? `节点模式 · ${x.steps.length} 节点`
-                              : `${x.steps.length} 节点 · ${x.publishedRevision ? `r${x.publishedRevision}` : "未发布"}${x.hasUnpublishedDraft ? " · 有草稿" : ""}`}
+                            {isLegacyShadow
+                              ? "待迁移"
+                              : hasLive
+                                ? x.hasUnpublishedDraft
+                                  ? "已启用 · 有草稿"
+                                  : "已启用"
+                                : "草稿"}
                           </span>
-                          <span>{unified ? (cm === "shadow" ? "影子对比" : "统一任务") : x.enabled ? x.time : "已暂停"}</span>
                         </div>
                       );
                     })()}
@@ -1997,9 +2050,10 @@ export function FlowPage() {
             ) : rightTab === "schedule" ? (
               <div className="space-y-4">
                 <div className="rounded-lg border bg-muted/20 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
-                  {isUnified
-                    ? "节点模式（统一任务）：各节点使用共享任务的独立调度时间、依赖与发布版本；本流程仅保存分组、布局与批量发布批次。保存草稿不会影响正在运行的线上版本。"
-                    : "兼容模式（旧整流）：当前为整流程调度范围，由工作流统一承载执行。保存草稿不会影响正在运行的线上版本；可点击顶部「切流 / 影子对比」迁移到节点模式。"}
+                  <div className="font-medium text-foreground">触发规则</div>
+                  <p className="mt-1">
+                    一表一任务，多图引用共用同一份调度、仅执行一次。到点且同周期上游正式完成后自动执行（上游晚到 24h 内自动补触发；手动跑不解锁正式下游）。
+                  </p>
                 </div>
 
                 {modelCronConflicts.length > 0 && (
@@ -2161,7 +2215,7 @@ export function FlowPage() {
       <Dialog open={publishOpen} onOpenChange={setPublishOpen}>
         <DialogContent className="max-h-[88dvh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{publishMode === "unified" ? "批量发布预览与确认" : "发布调度确认"} · {f.name}</DialogTitle>
+            <DialogTitle>发布确认 · {f.name}</DialogTitle>
             <DialogDescription>
               {publishMode === "unified"
                 ? "仅发布下方勾选的修订；未勾选任务（含组外草稿）保留不变；任一冲突整批不生效。"
@@ -2468,7 +2522,7 @@ export function FlowPage() {
       <Dialog open={trialOpen} onOpenChange={setTrialOpen}>
         <DialogContent className="max-h-[88dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>隔离 DAG 试跑 · {f.name}</DialogTitle>
+            <DialogTitle>试跑 · {f.name}</DialogTitle>
             <DialogDescription>
               完整 DAG 在同一隔离沙箱目录内按拓扑顺序执行并传递本次产出，失败自动阻断下游；绝不写入正式资产或水位。
             </DialogDescription>
@@ -2569,7 +2623,7 @@ export function FlowPage() {
       <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
         <DialogContent className="max-h-[86dvh] max-w-xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>批量暂停共享任务预览 · {f.name}</DialogTitle>
+            <DialogTitle>暂停调度 · {f.name}</DialogTitle>
             <DialogDescription>
               节点模式下暂停作用于共享任务本身，可能影响引用同一任务的其他工作流或下游消费者。已发布版本与草稿均会保留。
             </DialogDescription>
