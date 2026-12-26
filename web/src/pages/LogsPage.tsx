@@ -78,8 +78,8 @@ export function LogsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="运行日志"
-        description="统一追踪持久工作流运行日志、同步运行、MCP 业务调用以及 Agent/人工管理变更；凭据与密钥在落盘前脱敏。"
+        title="审计与日志"
+        description="统一追踪工作流运行日志、同步与模型变更、MCP 业务调用及人工/Agent 管理审计；凭据与密钥在落盘前脱敏。"
       />
 
       {production && (

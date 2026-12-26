@@ -76,14 +76,14 @@ export function CommandPalette({
       { id: "nav-models", group: "页面", label: "数据建模", icon: Layers, onSelect: () => jump("models") },
       { id: "nav-import", group: "页面", label: "文件导入", meta: "CSV / XLSX", icon: Layers, onSelect: () => jump("import") },
       { id: "nav-pipelines", group: "页面", label: "数据集成", icon: GitBranch, onSelect: () => jump("pipelines") },
-      { id: "nav-flows", group: "页面", label: "工作流", icon: Workflow, onSelect: () => jump("flows") },
+      { id: "nav-flows", group: "页面", label: "任务编排", icon: Workflow, onSelect: () => jump("flows") },
       { id: "nav-schedule", group: "页面", label: "调度管理", icon: Clock, onSelect: () => jump("schedule") },
       { id: "nav-runs", group: "页面", label: "运行实例", icon: Activity, onSelect: () => jump("runs") },
       { id: "nav-tools", group: "页面", label: "工具开发", icon: Wrench, onSelect: () => jump("tools") },
       { id: "nav-endpoints", group: "页面", label: "端点与发布", icon: Radio, onSelect: () => jump("endpoints") },
-      { id: "nav-agent", group: "页面", label: "AI 协同与 Control MCP", icon: Bot, onSelect: () => jump("agent") },
-      { id: "nav-yaml", group: "页面", label: "YAML 配置", icon: FileCode2, onSelect: () => jump("yaml") },
-      { id: "nav-logs", group: "页面", label: "运行日志", icon: Activity, onSelect: () => jump("logs") },
+      { id: "nav-agent", group: "页面", label: "AI 协同与审核", meta: "Control MCP", icon: Bot, onSelect: () => jump("agent") },
+      { id: "nav-yaml", group: "页面", label: "YAML 配置", meta: "工作空间设置", icon: FileCode2, onSelect: () => jump("yaml") },
+      { id: "nav-logs", group: "页面", label: "审计与日志", icon: Activity, onSelect: () => jump("logs") },
       { id: "nav-settings", group: "页面", label: "工作空间设置", icon: Settings, onSelect: () => jump("settings") },
     ];
 

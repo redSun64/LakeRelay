@@ -1190,7 +1190,7 @@ export function FlowPage() {
   return (
     <>
       <Head
-        title="工作流"
+        title="任务编排"
         description="统一任务编排视图：流程保存分组与布局，调度、依赖与发布版本由共享任务定义维护；试跑在隔离目录执行。"
       >
         <Badge variant={isUnified ? "default" : "outline"} className="text-[11px]">

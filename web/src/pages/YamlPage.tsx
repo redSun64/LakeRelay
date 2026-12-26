@@ -13,7 +13,7 @@ import { api } from "@/lib/api";
 
 type SectionKey = "all" | "sources" | "pipelines" | "models" | "tools" | "endpoints";
 
-export function YamlPage() {
+export function YamlPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { workspace, production, refreshWorkspace } = useStudio();
   const [section, setSection] = useState<SectionKey>("all");
   const [previewOk, setPreviewOk] = useState(false);
@@ -273,69 +273,82 @@ export function YamlPage() {
 
   const srcCount = workspace.connections.filter((c) => c.role === "source").length;
 
+  const actions = (
+    <>
+      <CopyButton text={text} label="复制 YAML" size="sm" />
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1.5"
+        onClick={() => {
+          const blob = new Blob([text], { type: "application/x-yaml;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${workspace.slug}.${production || section === "all" ? "bundle" : section}.yaml`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast.success("已下载 YAML 配置文件");
+        }}
+      >
+        <FileArchive className="h-3.5 w-3.5" /> 导出 YAML
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1.5"
+        onClick={async () => {
+          const baseline = production ? serverYaml : generatedYaml;
+          if (baseline && text !== baseline && !confirm("编辑器中有未提交的修改，确定用最新草稿覆盖当前内容？")) {
+            return;
+          }
+          if (production) {
+            try {
+              const res = await api.getWorkspaceYAML(workspace.id);
+              setText(res.yaml);
+              setServerYaml(res.yaml);
+              setPreviewOk(false);
+              setValidatedText(null);
+              setReport(null);
+              toast.info("已同步服务端最新 ads.io/v1 草稿");
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : String(e));
+            }
+            return;
+          }
+          setText(generatedYaml);
+          setPreviewOk(false);
+          setValidatedText(null);
+          toast.info("已同步最新工作空间草稿");
+        }}
+      >
+        <Download className="h-3.5 w-3.5" /> 同步最新草稿
+      </Button>
+    </>
+  );
+
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="YAML 配置"
-        description={
-          production
-            ? "正式版 ads.io/v1 资源校验与应用；生产 API 当前仅支持工作流与 SQL 模型资源的声明式变更，其余资源段仅随工作空间只读展示。"
-            : "整个 Agent Data Studio 工作空间的统一声明式 Spec（存储介质配置 + Agent 策略 + 数据源 + 同步管道 + SQL 加工 + 工具 + 视图 + 端点），Git 版本化与 Control MCP 共享同一份定义。"
-        }
-        actions={
-          <>
-            <CopyButton text={text} label="复制 YAML" size="sm" />
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              onClick={() => {
-                const blob = new Blob([text], { type: "application/x-yaml;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${workspace.slug}.${production || section === "all" ? "bundle" : section}.yaml`;
-                a.click();
-                URL.revokeObjectURL(url);
-                toast.success("已下载 YAML 配置文件");
-              }}
-            >
-              <FileArchive className="h-3.5 w-3.5" /> 导出 YAML
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5"
-              onClick={async () => {
-                const baseline = production ? serverYaml : generatedYaml;
-                if (baseline && text !== baseline && !confirm("编辑器中有未提交的修改，确定用最新草稿覆盖当前内容？")) {
-                  return;
-                }
-                if (production) {
-                  try {
-                    const res = await api.getWorkspaceYAML(workspace.id);
-                    setText(res.yaml);
-                    setServerYaml(res.yaml);
-                    setPreviewOk(false);
-                    setValidatedText(null);
-                    setReport(null);
-                    toast.info("已同步服务端最新 ads.io/v1 草稿");
-                  } catch (e) {
-                    toast.error(e instanceof Error ? e.message : String(e));
-                  }
-                  return;
-                }
-                setText(generatedYaml);
-                setPreviewOk(false);
-                setValidatedText(null);
-                toast.info("已同步最新工作空间草稿");
-              }}
-            >
-              <Download className="h-3.5 w-3.5" /> 同步最新草稿
-            </Button>
-          </>
-        }
-      />
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-2xl text-[12.5px] leading-[18px] text-muted-foreground">
+            {production
+              ? "正式版 ads.io/v1 资源校验与应用；生产 API 当前仅支持工作流与 SQL 模型资源的声明式变更，其余资源段仅随工作空间只读展示。"
+              : "整个 Agent Data Studio 工作空间的统一声明式 Spec（存储介质配置 + Agent 策略 + 数据源 + 同步管道 + SQL 加工 + 工具 + 视图 + 端点）。"}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        </div>
+      ) : (
+        <PageHeader
+          title="YAML 配置"
+          description={
+            production
+              ? "正式版 ads.io/v1 资源校验与应用；生产 API 当前仅支持工作流与 SQL 模型资源的声明式变更，其余资源段仅随工作空间只读展示。"
+              : "整个 Agent Data Studio 工作空间的统一声明式 Spec（存储介质配置 + Agent 策略 + 数据源 + 同步管道 + SQL 加工 + 工具 + 视图 + 端点），Git 版本化与 Control MCP 共享同一份定义。"
+          }
+          actions={actions}
+        />
+      )}
 
       {production && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-[12px] leading-[18px] text-amber-800 dark:text-amber-300">

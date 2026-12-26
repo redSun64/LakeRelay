@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -32,10 +32,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { DbIcon } from "@/components/db-icon";
 import { StatusDot } from "@/components/studio-bits";
 import { Head, useDesk } from "@/components/workbench";
+const YamlPage = lazy(() => import("@/pages/YamlPage").then((m) => ({ default: m.YamlPage })));
 import { api, isProduction, type DuckLakeStatus } from "@/lib/api";
 import { statuses } from "@/lib/flows";
 import type {
@@ -293,8 +295,12 @@ function engineToDestination(eng: ExternalEngineConfig): Connection {
   };
 }
 
-export function SettingsPage() {
+export function SettingsPage({ initialTab = "general" }: { initialTab?: "general" | "yaml" } = {}) {
   const { w, patch, go } = useDesk();
+  const [tab, setTab] = useState<"general" | "yaml">(initialTab);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const duckdb = w.connections.find((c) => c.role === "destination" && c.kind === "duckdb");
   const duckdbCfg: DuckdbStorageConfig = w.duckdbStorage ?? {
     mode: "local",
@@ -546,11 +552,24 @@ export function SettingsPage() {
         title="工作空间设置"
         description={
           isProduction()
-            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复与工作空间运行参数。"
+            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复、工作空间参数与声明式 YAML 配置。"
             : "默认写入平台内置存储；启用外部存储介质后，可在同步管道、SQL 物化与导入中选取。"
         }
       />
 
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "general" | "yaml")}>
+        <TabsList>
+          <TabsTrigger value="general">存储与常规</TabsTrigger>
+          <TabsTrigger value="yaml">YAML 配置</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {tab === "yaml" ? (
+        <Suspense fallback={<div className="py-10 text-center text-xs text-muted-foreground">正在加载 YAML 配置…</div>}>
+          <YamlPage embedded />
+        </Suspense>
+      ) : (
+        <>
       {/* Unified Built-in Storage Engine (DuckDB + DuckLake) */}
       <section className="rounded-xl border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
@@ -965,6 +984,8 @@ export function SettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+        </>
+      )}
     </div>
   );
 }

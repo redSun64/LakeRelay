@@ -68,7 +68,6 @@ const LogsPage = lazy(() => import("@/pages/LogsPage").then((m) => ({ default: m
 import { OverviewPage } from "@/pages/OverviewPage";
 const PipelinesPage = lazy(() => import("@/pages/PipelinesPage").then((m) => ({ default: m.PipelinesPage })));
 const ToolsPage = lazy(() => import("@/pages/ToolsPage").then((m) => ({ default: m.ToolsPage })));
-const YamlPage = lazy(() => import("@/pages/YamlPage").then((m) => ({ default: m.YamlPage })));
 import type { NavPageId, PipelineScenario } from "@/types/studio";
 
 interface NavItem {
@@ -79,7 +78,10 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TOP_ITEM: NavItem = { id: "overview", title: "工作台", icon: LayoutDashboard };
+const TOP_ITEMS: NavItem[] = [
+  { id: "overview", title: "工作台", icon: LayoutDashboard },
+  { id: "catalog", title: "数据目录", hint: "浏览表结构、样本与血缘", icon: Table2 },
+];
 
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
@@ -93,18 +95,17 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "数据开发",
     items: [
-      { id: "catalog", title: "数据目录", hint: "浏览表结构、样本与血缘", icon: Table2 },
       { id: "sql", title: "SQL 编辑器", hint: "编写与执行只读 SQL", icon: SquareTerminal },
       { id: "models", title: "数据建模", hint: "SQL 模型物化、测试与发布", icon: Layers },
-      { id: "flows", title: "工作流", icon: Workflow },
+      { id: "flows", title: "任务编排", hint: "任务依赖编排、草稿与发布", icon: Workflow },
     ],
   },
   {
-    label: "运维中心",
+    label: "调度运维",
     items: [
-      { id: "schedule", title: "调度管理", icon: Clock },
+      { id: "schedule", title: "调度管理", hint: "定时计划、暂停与补跑", icon: Clock },
       { id: "runs", title: "运行实例", icon: Activity },
-      { id: "logs", title: "运行日志", icon: FileCode2 },
+      { id: "logs", title: "审计与日志", hint: "工作流运行日志与管理审计", icon: FileCode2 },
     ],
   },
   {
@@ -173,9 +174,9 @@ function StudioShell() {
 
   const activeNavMeta = (() => {
     if (state.activePage === "overview") return { group: "", title: "工作台" };
-    if (state.activePage === "assets") return { group: "数据开发", title: "数据目录" };
-    if (state.activePage === "agent") return { group: "", title: "AI 协同与 Control MCP" };
-    if (state.activePage === "yaml") return { group: "", title: "YAML 配置" };
+    if (state.activePage === "catalog" || state.activePage === "assets") return { group: "", title: "数据目录" };
+    if (state.activePage === "agent") return { group: "", title: "AI 协同与审核" };
+    if (state.activePage === "yaml") return { group: "工作空间设置", title: "YAML 配置" };
     if (state.activePage === "settings") return { group: "", title: "工作空间设置" };
     for (const g of NAV_GROUPS) {
       const hit = g.items.find((i) => i.id === state.activePage);
@@ -224,6 +225,8 @@ function StudioShell() {
         return <OpsPage />;
       case "settings":
         return <SettingsPage />;
+      case "yaml":
+        return <SettingsPage initialTab="yaml" />;
       case "import":
         return <ImportPage />;
       case "connections":
@@ -236,8 +239,6 @@ function StudioShell() {
         return <AppsPage />;
       case "endpoints":
         return <EndpointsPage />;
-      case "yaml":
-        return <YamlPage />;
       case "agent":
         return <AgentControlPage />;
       case "logs":
@@ -285,17 +286,25 @@ function StudioShell() {
           <SidebarGroup className="py-1">
             <SidebarGroupContent>
               <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    isActive={state.activePage === TOP_ITEM.id}
-                    tooltip={TOP_ITEM.title}
-                    className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
-                    onClick={() => dispatch({ type: "SET_PAGE", page: TOP_ITEM.id })}
-                  >
-                    <TOP_ITEM.icon className="h-4 w-4" />
-                    <span>{TOP_ITEM.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+                {TOP_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    state.activePage === item.id ||
+                    (state.activePage === "assets" && item.id === "catalog");
+                  return (
+                    <SidebarMenuItem key={item.id}>
+                      <SidebarMenuButton
+                        isActive={active}
+                        tooltip={item.hint ? `${item.title} · ${item.hint}` : item.title}
+                        className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
+                        onClick={() => dispatch({ type: "SET_PAGE", page: item.id })}
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -350,14 +359,6 @@ function StudioShell() {
                               {dlqTotal}
                             </SidebarMenuBadge>
                           )}
-                          {item.id === "agent" && pendingCrCount > 0 && (
-                            <SidebarMenuBadge
-                              title={`${pendingCrCount} 条待审变更`}
-                              className="h-4.5 min-w-4.5 rounded-full bg-muted px-1.5 text-3xs font-medium text-foreground tabular-nums"
-                            >
-                              {pendingCrCount}
-                            </SidebarMenuBadge>
-                          )}
                         </SidebarMenuItem>
                       );
                     })}
@@ -372,26 +373,26 @@ function StudioShell() {
             <SidebarMenuItem>
               <SidebarMenuButton
                 isActive={state.activePage === "agent"}
+                tooltip="AI 协同与审核 · Control MCP 接入与待审变更"
                 className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
                 onClick={() => dispatch({ type: "SET_PAGE", page: "agent" })}
               >
                 <Bot />
-                <span>AI 协同与 Control MCP</span>
+                <span>AI 协同与审核</span>
               </SidebarMenuButton>
+              {pendingCrCount > 0 && (
+                <SidebarMenuBadge
+                  title={`${pendingCrCount} 条待审变更`}
+                  className="h-4.5 min-w-4.5 rounded-full bg-amber-500/15 px-1.5 text-3xs font-medium text-amber-700 dark:text-amber-300 tabular-nums"
+                >
+                  {pendingCrCount}
+                </SidebarMenuBadge>
+              )}
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
-                isActive={state.activePage === "yaml"}
-                className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
-                onClick={() => dispatch({ type: "SET_PAGE", page: "yaml" })}
-              >
-                <Layers />
-                <span>YAML 配置</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={state.activePage === "settings"}
+                isActive={state.activePage === "settings" || state.activePage === "yaml"}
+                tooltip="工作空间设置 · 存储引擎、运行参数与 YAML 配置"
                 className="text-[13.5px] leading-[20px] font-normal data-[active=true]:font-medium"
                 onClick={() => dispatch({ type: "SET_PAGE", page: "settings" })}
               >
