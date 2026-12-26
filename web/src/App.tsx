@@ -97,7 +97,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { id: "sql", title: "SQL 编辑器", hint: "编写与执行只读 SQL", icon: SquareTerminal },
       { id: "models", title: "数据建模", hint: "SQL 模型物化、测试与发布", icon: Layers },
-      { id: "flows", title: "任务编排", hint: "任务依赖编排、草稿与发布", icon: Workflow },
+      { id: "flows", title: "DAG 编排", hint: "任务依赖编排、草稿与发布", icon: Workflow },
     ],
   },
   {

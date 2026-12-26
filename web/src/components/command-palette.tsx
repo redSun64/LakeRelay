@@ -76,7 +76,7 @@ export function CommandPalette({
       { id: "nav-models", group: "页面", label: "数据建模", icon: Layers, onSelect: () => jump("models") },
       { id: "nav-import", group: "页面", label: "文件导入", meta: "CSV / XLSX", icon: Layers, onSelect: () => jump("import") },
       { id: "nav-pipelines", group: "页面", label: "数据集成", icon: GitBranch, onSelect: () => jump("pipelines") },
-      { id: "nav-flows", group: "页面", label: "任务编排", icon: Workflow, onSelect: () => jump("flows") },
+      { id: "nav-flows", group: "页面", label: "DAG 编排", icon: Workflow, onSelect: () => jump("flows") },
       { id: "nav-schedule", group: "页面", label: "调度管理", icon: Clock, onSelect: () => jump("schedule") },
       { id: "nav-runs", group: "页面", label: "运行实例", icon: Activity, onSelect: () => jump("runs") },
       { id: "nav-tools", group: "页面", label: "工具开发", icon: Wrench, onSelect: () => jump("tools") },
