@@ -1,6 +1,6 @@
 # DeepSeek 交接提示词 · 仅二期
 
-> 二期历史交接记录。请从 [当前状态与模型交接](CURRENT_HANDOFF.md) 接手最新工作。
+> 二期历史交接记录。现阶段已收尾，状态见 [docs/TODO.md](TODO.md)。
 
 请接手当前仓库。一期已验收，基线 adbd86e。核对当前分支和本地改动，保留他人工作。读 README.md 和 docs/DEVELOPMENT.md 中的二期、SQL 模型执行契约与共用验收数据，按需查 docs/TECH_STACK.md、docs/WORKBENCH.md 和 samples/deps。直接实现，无需分步确认。
 

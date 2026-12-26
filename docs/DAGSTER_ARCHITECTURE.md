@@ -84,7 +84,7 @@ DAGSTER_PG_HOST=... DAGSTER_PG_DB=dagster DAGSTER_PG_USER=dagster DAGSTER_PG_PAS
 ADS_DAGSTER_INTERNAL_TOKEN=... E2E_PG_CONTAINER=... python3 scripts/verify_dagster_e2e.py
 ```
 
-详细两轮空卷回归记录、八场景实测证据、镜像摘要、版本/行数/水位记录与上线前待办见 [docs/CURRENT_HANDOFF.md](docs/CURRENT_HANDOFF.md) 和 [docs/TODO.md](docs/TODO.md)。
+阶段收尾状态、统一回归结果与历史记录见 [docs/TODO.md](docs/TODO.md)。
 
 ### 同周期补触发和资产版本
 

@@ -1,6 +1,6 @@
 # Agent Data Studio
 
-[调度复测与并发命令](docs/DAGSTER_ACCEPTANCE.md#并发复测) · [验收进度与缺口](docs/CURRENT_HANDOFF.md)
+[调度复测与并发命令](docs/DAGSTER_ACCEPTANCE.md#并发复测) · [阶段收尾状态](docs/TODO.md) · [CDC 生产接入](docs/CDC_PRODUCTION.md)
 
 面向 **数据开发团队** 的轻量级、可扩展、Agent-First 一体化数据工作台。
 
@@ -60,6 +60,7 @@
 │  internal/dagster  Dagster OSS GraphQL 客户端、两阶段发布与单节点回调执行  │
 │  internal/direct   Go 原生只读直连 (pgx / mysql / mssqldb) + AES-GCM 加密  │
 │  internal/sync     dlt 流式抽取、字段映射、SSE 阶段进度、限流与中止         │
+│  internal/cdcpipeline OLake Go v1.3.2 周期 CDC（PG/MySQL）与 DuckLake 折叠  │
 │  internal/models   dbt-duckdb 隔离构建、质量测试与闭包事务发布              │
 │  internal/ducklake catalog 锁、publish_ledger、快照导出缓存与崩溃恢复       │
 │  internal/engine   DuckDB 只读查询沙箱 (memory_limit/threads/SQL 守卫)     │
@@ -70,7 +71,7 @@
 │ 控制面 (SQLite)   │  │ 分析与存储面             │  │ Python 运行时 (/opt/   │
 │ modernc.org/     │  │ - DuckLake (默认启用):   │  │ ads-venv, 无常驻服务)  │
 │ sqlite + goose   │  │   catalog.sqlite + data/ │  │ - duckdb 2.0.1         │
-│ (0001..0019 迁移)│  │   + export_cache/        │  │ - dbt-duckdb 1.12.0    │
+│ (0001..0020 迁移)│  │   + export_cache/        │  │ - dbt-duckdb 1.12.0    │
 │ workflows.db     │  │ - S3 兼容存储 (可选)      │  │ - dlt[parquet,s3] 1.34 │
 └──────────────────┘  └─────────────────────────┘  └────────────────────────┘
 ```
@@ -131,6 +132,8 @@ docker run -d --name agent-data-studio \
 | `ADS_DUCKDB_MEMORY_LIMIT` | `512MB` | 单次 DuckDB 只读查询沙箱内存上限 |
 | `ADS_DUCKDB_THREADS` | `2` | 单次 DuckDB 只读查询线程数 |
 | `ADS_MAX_UPLOAD_MB` | `20` | 文件导入上传大小上限（MB） |
+| `ADS_CDC_ENGINE` | `auto` | CDC 引擎选择（`auto` / `olake` / `native`） |
+| `ADS_CDC_SYNC_INTERVAL` | `5m` | 周期 CDC 同步间隔 |
 
 ### 本地开发
 
@@ -164,16 +167,17 @@ cmd/
   cdcbench/           # 独立微批 CDC 压测与崩溃恢复基准程序
 internal/
   api/                # REST API、SSE、业务 MCP、Control MCP、OpenAPI
+  cdcpipeline/        # OLake Go v1.3.2 周期 CDC 适配与原生回退、DuckLake 折叠
+  dagster/            # Dagster OSS GraphQL 客户端、两阶段发布与单节点回调执行
   direct/             # 外部数据库原生驱动直连、元数据浏览与 AES-GCM 密码加密
   ducklake/           # DuckLake catalog 锁、发布账本、快照导出与恢复
-  engine/             # DuckDB 只读沙箱与 SQL 安全守卫
+  engine/             # DuckDB 只读沙箱、Parquet 辅助与 SQL 安全守卫
   models/             # dbt-duckdb 隔离构建、测试与闭包发布
   policy/             # 鉴权、Token / API Key 隔离与 scope 校验
   runner/             # 子进程组管理、流式输出回调、进程树取消与脱敏
-  store/              # SQLite 存储层与 goose 迁移（0001..0006）
+  store/              # SQLite 存储层与 goose 迁移（0001..0020）
   sync/               # dlt 流式抽取、字段映射、阶段进度与暂存清理
   wfspec/             # ads.io/v1 YAML 校验与拓扑排序
-  workflow/           # go-workflows 持久 DAG、cron 调度与隔离补跑
 web/                  # React 19 + TypeScript + Tailwind v4 + shadcn/ui 前端
 scripts/              # 备份恢复脚本、E2E HTTP 测试、样例初始化夹具
 docs/                 # 技术栈、多数据源、DuckLake 方案、许可清单与待办
@@ -184,29 +188,33 @@ docs/                 # 技术栈、多数据源、DuckLake 方案、许可清�
 ## 文档导航
 
 - [技术栈与架构决策](docs/TECH_STACK.md)
+- [Dagster 调度架构](docs/DAGSTER_ARCHITECTURE.md)
+- [CDC 生产接入（OLake Go v1.3.2）](docs/CDC_PRODUCTION.md)
 - [DuckLake 正式接入与恢复设计](docs/DUCKLAKE_INTEGRATION.md)
 - [多数据源接入与 TLS 边界](docs/MULTIDATASOURCE.md)
 - [工作台交互设计](docs/WORKBENCH.md)
 - [依赖与许可清单](docs/LICENSES.md)
-- [开发与待办清单](docs/TODO.md)
+- [阶段收尾状态](docs/TODO.md)
 - [CDC 设计与基准测试](docs/CDC.md) · [CDC 压测报告](docs/reports/CDC_REPORT.md)
 
 ---
 
-## Roadmap
+## 阶段状态与后续方向
 
-- [ ] 原生 Binlog / WAL 实时 CDC 采集器接入 DuckLake（复用 `internal/cdc` WAL / 微批 / 崩溃恢复引擎）
-- [ ] DuckLake S3 兼容存储一致性验证、快照/小文件自动回收策略
-- [ ] Oracle、达梦、HTTP 分页同步与 Redis 工具适配；Kingbase / OceanBase 实库复核
-- [ ] MCP Apps（`交互视图`）生产化接入与预置工具包
-- [ ] 已有 dbt 项目导入、SQL 格式化 / 执行计划与字段级血缘影响分析
-- [ ] PostgreSQL 控制面与多实例水平扩展
+现阶段核心能力（文件入仓、多数据源直连与 dlt 同步、OLake Go v1.3.2 周期 CDC、DuckLake 事务发布、dbt 建模、Dagster OSS 轻量调度、双面隔离 MCP、统一构建回归与 R05 竞态修复）**已全部收尾**，当前无开放待办。详见 [docs/TODO.md](docs/TODO.md)。
+
+后续如业务有明确需要，可按需开启以下扩展方向：
+- DuckLake S3 兼容存储一致性验证、快照/小文件自动回收策略
+- Oracle、达梦、HTTP 分页同步与 Redis 工具适配；Kingbase / OceanBase 实库复核
+- MCP Apps（`交互视图`）生产化接入与预置工具包
+- 已有 dbt 项目导入、SQL 格式化 / 执行计划与字段级血缘影响分析
+- PostgreSQL 控制面（`docker-compose.pg.yml` 已补齐全服务覆盖）与多实例水平扩展
 
 ---
 
 ## 许可与依赖边界
 
-运行时核心组件（Go、DuckDB、dlt、dbt-duckdb、go-workflows、MCP Go SDK、React、Radix UI 等）均为 MIT / Apache-2.0 / BSD 等宽松许可，完整清单见 [docs/LICENSES.md](docs/LICENSES.md) 与 `GET /api/system/info`。
+运行时核心组件（Go、DuckDB、dlt、dbt-duckdb、Dagster OSS、OLake Go、MCP Go SDK、React、Radix UI 等）均为 MIT / Apache-2.0 / BSD 等宽松许可，完整清单见 [docs/LICENSES.md](docs/LICENSES.md) 与 `GET /api/system/info`。
 
 - 未打包、未集成 Airbyte（ELv2）或 Metabase（AGPL）源码。
 - 欢迎通过 Issue / PR 参与讨论与改进。
