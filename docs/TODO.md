@@ -1,6 +1,7 @@
 # 工作台待办
 
 - [x] **R05 立即重试 422 竞态修复**：`Client.RetryRun` 增加单 Run 并发互斥与有界终态等候（`internal/dagster/retry_test.go` 6/6），实机 `review_p1_live.py --retry-hours` 退出 0（`PASS R05 retries`：`00:00` 默认 `300` / 历史指定 `700`）。见 [换机接手入口](CURRENT_HANDOFF.md)。
+- [x] **统一构建 `0476fc3` 收尾回归**：D1–D8、R01–R04、R05、R08/N04（`history`）、R11（`daily`+`midnight`）、N01（`cold_start` 4/4）、N03/N06（`validation`）、P0-01（`dispatch`）、`trial`、场景 03（`strict03.sh` + `check_03.py`）、场景 04（`recovery`）、场景 06（`faults.py` 8 项 + `check_06.py`）、真实浏览器 `asset_browser.cjs`（`PASS assets`）全部通过；**N05** 根因查明（一次性故障标志在 Chrome 启动期间撞上 15s 后台 `ReconcileAll` 自动自愈），`single_0`/`single_1` 含 `ui.png` 且 `single_2`+`batch_0..2` 后端/对账/幂等 4/4 PASS。详见 [CURRENT_HANDOFF.md](CURRENT_HANDOFF.md)。
 
 ## 2026-12-26 · 待补验收
 

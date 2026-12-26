@@ -1,5 +1,25 @@
 # Agent Data Studio 当前状态与模型交接
 
+## 2026-12-26 统一构建收尾回归（基线 `0476fc3`）
+
+- **统一构建镜像**（`company-vm`，未改动 `:local` 与共享预览环境）：
+  - `ads-studio:closeout`：`sha256:5354691e82af5e95500d2a91c5a36059d3a9120ae720b826d97eeb51a714e0ea`
+  - `ads-dagster:closeout`：`sha256:b1bef58beb0424f3ab7922faf6ab5abd4587629fe3b84412ee9a0236881eb842`
+- **已在同一统一构建上通过**：
+  - `go vet ./...`、全量 Go 测试（13/13 包，含 `internal/dagster/retry_test.go` 6/6）、OLake Go `v1.3.2` 双库实测（`TestOLakePostgresEndToEnd` PG 18.6 11.16s / `TestOLakeMySQLEndToEnd` MariaDB 11.4 1.70s）。
+  - 前端 `pnpm build`（7.77s）、`node --test tests/tool-sql.test.mjs`（4/4）。
+  - Python 单测 16/16（`test_check_03`/`test_check_06` 12/12 + `test_dependency_skips` 4/4）。
+  - 第 1 批：`review_dagster.py`（D1–D8 `FAILED: []`）、`review_p1_live.py`（R01–R04 全过）、`--validation`（N03/N06）、`--retry-hours`（R05 `PASS R05 retries`）。
+  - 第 2 批：`daily.py`（R11 UTC T-1/T+0）、`dispatch.py`（P0-01）、`trial.py`（P1 隔离小时试跑）、`cold_start.py --serial 2 --pairs 1`（N01 4/4 PASS）。
+  - 第 3 批：`faults.py`（场景 06 全部 8 项真实故障 + 真实浏览器截图）+ `check_06.py`（`PASS 06 evidence consistency`）。
+  - 第 4 批：`strict03.sh`（场景 03 双周期，C2 提交 `08:42:15Z`、C1 迟到提交 `08:42:24Z` + `check_03.py` PASS）、`strict03.sh history`（R08/N04 60 条手动物化干扰 + `check_03.py` PASS）、`strict03.sh midnight`（R11 上海零点跨日 4 个真实 Tick/Run PASS）、`strict03.sh recovery`（场景 04 自动失败/阻塞/暂停跳过/修复恢复/显式运行 PASS）。
+  - 真实浏览器（`browserless/chrome:latest`）：未修改 `scripts/dagster_review/asset_browser.cjs` 跑通 3 节点 `review_a → review_b → review_c`（`当前正式`、`最近完成`、`字段结构`、`血缘与服务`、`最近日志`、`跳转模型`、`调度实例` → `PASS assets`）。
+- **N05 根因查明（`publish_matrix`）**：
+  - `single_0`（`testFailFinalReload`）与 `single_1`（`testReturnStaleLoaded`）均通过并生成 `ui.png`；`single_2`（`testFailScheduleToggle`）在 `publish` 与 `publish_r2` 两次均在 `capture_ui.py` 报 `pending state not visible`。
+  - 经核对 `single_2/response.json`、`single_2/state.json`（均正确写入 `sync_pending` 与 `lastSyncError`）及时间戳（`single_0` 08:47:35 → `single_1` 08:47:41 → `single_2` 08:47:45），确定根因为：`testFailScheduleToggle` 为一次性故障标志，在 Chrome 启动渲染的 2–3 秒内，[orchestrator.go](../../internal/dagster/orchestrator.go) 的 15 秒后台 `ReconcileAll` 定时器恰好触发并自动自愈清空了 `lastSyncError`。
+  - 另行验证 `n05_extra`（`single_2` + `batch_0/1/2`）后端 `sync_pending`、对账恢复及幂等重发 **4/4 PASS**。
+- **仍保留的边角待办（诚实不虚假签收）**：`01`/`02`/`R07` 纯浏览器逐项点击录像、`R06` 三种正式状态各自叠加手动成功的独立三组、`R09` 23:59/24:00/24:01 真实停机矩阵、`R10` 三类终态分别重启对照，以及段 B PostgreSQL 迁移（注意需补齐 `docker-compose.pg.yml` 的 `dagster-init`/`dagster-code`）、DuckLake 快照 GC 与 S3 验证。
+
 ## 换机接手入口 · 2026-12-26 合并与 R05 收尾更新
 
 **合并状态**：已将 `origin/main`（截至 `510175d`）与 OLake Go v1.3.2 周期 CDC 接入（`fe57cfa`、`ec0c58a`）无冲突合并到 `main`（`Dockerfile` 保留两侧 BuildKit 缓存挂载与 `olakebuild` 阶段）。
