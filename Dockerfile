@@ -29,12 +29,13 @@ RUN CGO_ENABLED=1 go build -trimpath -tags embedweb \
 FROM golang:1.26-bookworm AS olakebuild
 ARG OLAKE_REF=v1.3.2
 ARG INCLUDE_OLAKE=1
+ARG GOPROXY=""
 RUN mkdir -p /out \
  && if [ "$INCLUDE_OLAKE" = "1" ]; then \
       apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/* \
       && git clone --depth 1 --branch "${OLAKE_REF}" https://github.com/datazip-inc/olake-go.git /src/olake-go \
-      && cd /src/olake-go/drivers/postgres && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-postgres . \
-      && cd /src/olake-go/drivers/mysql && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-mysql . ; \
+      && cd /src/olake-go/drivers/postgres && GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-postgres . \
+      && cd /src/olake-go/drivers/mysql && GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/olake-mysql . ; \
     fi
 
 # ---- Runtime (lightweight Debian slim + CA certs + libstdc++ for DuckDB static bindings) ----

@@ -172,11 +172,35 @@ func summarizeOLakePosition(family string, stateBytes []byte) string {
 			}
 			return "GTID " + gtid
 		}
-		if name, ok := inner["name"].(string); ok && name != "" {
-			return fmt.Sprintf("%s:%v", name, inner["pos"])
+		if posMap, ok := inner["position"].(map[string]any); ok {
+			name := firstString(posMap, "Name", "name")
+			if name != "" {
+				return fmt.Sprintf("%s:%v", name, firstAny(posMap, "Pos", "pos"))
+			}
+		}
+		if name := firstString(inner, "name", "Name"); name != "" {
+			return fmt.Sprintf("%s:%v", name, firstAny(inner, "pos", "Pos"))
 		}
 	}
 	return family + ":synced"
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func firstAny(m map[string]any, keys ...string) any {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			return v
+		}
+	}
+	return 0
 }
 
 func olakeSSLMode(sslMode string) string {

@@ -25,7 +25,7 @@ func TestOLakeCheckpointRoundTripAndSummary(t *testing.T) {
 		t.Fatalf("state mismatch: %s", string(cp.State))
 	}
 
-	myState := []byte(`{"type":"STREAM","version":10,"global":{"state":{"server_id":123,"state":{"name":"mysql-bin.000003","pos":456}},"streams":["shop.orders"]}}`)
+	myState := []byte(`{"type":"STREAM","version":10,"global":{"state":{"server_id":123,"state":{"position":{"Name":"mysql-bin.000003","Pos":456}}},"streams":["shop.orders"]}}`)
 	myEnc, err := encodeOLakeCheckpoint(model.FamilyMySQL, myState)
 	if err != nil {
 		t.Fatal(err)
