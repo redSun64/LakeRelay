@@ -84,7 +84,7 @@ WHERE status = 'paid'
 GROUP BY store
 ```
 
-3. Run **Live debug** (实时调试) with `store = A`. Expect one row with `paid_sales = 150`. Save the tool.
+3. Set `store = A` and click **Run** (运行) in the editor. Expect one row with `paid_sales = 150`. Save the tool.
 4. In **Endpoints & releases** (端点与发布), create a token-protected endpoint with slug `sales`, authorize only `store_sales`, publish and issue an endpoint token.
 5. Connect an MCP client to `http://127.0.0.1:8080/mcp/default/sales` using Streamable HTTP and a bearer token. The example assumes the default workspace.
 

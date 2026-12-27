@@ -84,7 +84,7 @@ WHERE status = 'paid'
 GROUP BY store
 ```
 
-3. 在「实时调试」传入 `store = A`，应得到一行结果，`paid_sales = 150`。保存工具。
+3. 在「编辑与运行」里填入 `store = A` 并点击「运行」，应得到一行结果，`paid_sales = 150`。保存工具。
 4. 在「端点与发布」新建启用令牌鉴权的端点，标识设为 `sales`，只授权 `store_sales`，发布版本并签发端点令牌。
 5. 在 AI 平台的 MCP 连接器中选择 Streamable HTTP，使用 Bearer 令牌连接 `http://127.0.0.1:8080/mcp/default/sales`。这里假设使用默认空间，客户端与服务在同一台主机上。
 
