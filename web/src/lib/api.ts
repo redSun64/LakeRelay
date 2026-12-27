@@ -884,8 +884,6 @@ export const api = {
       `/workspaces/${encodeURIComponent(ws)}/change-requests/${encodeURIComponent(id)}/reject`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
-  getWorkspaceYAML: (ws: string) =>
-    request<{ yaml: string; apiVersion: string; kind: string }>(`/workspaces/${encodeURIComponent(ws)}/yaml`),
   validateYAML: (ws: string, yaml: string, baseRevisions?: Record<string, number>) =>
     request<{ valid: boolean; notes: string[]; dryRun: { label: string; value: string }[]; changes?: Record<string, unknown>[] }>(
       `/workspaces/${encodeURIComponent(ws)}/yaml/validate`,

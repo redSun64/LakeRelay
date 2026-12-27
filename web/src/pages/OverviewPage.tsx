@@ -566,7 +566,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: "general
 
       {tab === "transfer" ? (
         <Suspense fallback={<div className="py-10 text-center text-xs text-muted-foreground">正在加载导入与导出…</div>}>
-          <ImportExportPage initialMode={initialTab === "yaml" ? "yaml" : "bundle"} />
+          <ImportExportPage />
         </Suspense>
       ) : (
         <>

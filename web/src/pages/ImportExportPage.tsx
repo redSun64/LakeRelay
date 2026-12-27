@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -18,12 +18,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { askConfirm } from "@/components/confirm-dialog";
 import { api, bundleDownloadUrl } from "@/lib/api";
 import { useStudio } from "@/lib/store";
-
-const YamlPage = lazy(() => import("@/pages/YamlPage").then((m) => ({ default: m.YamlPage })));
 
 type IncludeState = {
   connections: boolean;
@@ -109,12 +106,8 @@ function fmtBytes(n?: number): string {
   return `${(v / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bundle" | "yaml" } = {}) {
+export function ImportExportPage() {
   const { workspace, production, refreshWorkspace } = useStudio();
-  const [subTab, setSubTab] = useState<"bundle" | "yaml">(initialMode);
-  useEffect(() => {
-    setSubTab(initialMode);
-  }, [initialMode]);
 
   const [format, setFormat] = useState<"zip" | "yaml" | "toolbox_yaml">("zip");
   const [include, setInclude] = useState<IncludeState>({
@@ -138,6 +131,11 @@ export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bu
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [yamlPreview, setYamlPreview] = useState<{
+    text: string;
+    notes: string[];
+    dryRun: { label: string; value: string }[];
+  } | null>(null);
   const [conflictMode, setConflictMode] = useState<"skip" | "overwrite" | "rename">("skip");
   const [importData, setImportData] = useState(true);
   const [importing, setImporting] = useState(false);
@@ -236,14 +234,30 @@ export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bu
   const handleFilePicked = async (file: File | null) => {
     setUploadFile(file);
     setPreview(null);
+    setYamlPreview(null);
     if (!file) return;
-    if (file.name.toLowerCase().endsWith(".yaml") || file.name.toLowerCase().endsWith(".yml")) {
-      setSubTab("yaml");
-      toast.info("检测到 YAML 文件，已切换至 YAML 配置面板");
+    if (!production) {
+      toast.info("迁移包与 YAML 预览导入仅在生产后端可用");
       return;
     }
-    if (!production) {
-      toast.info("迁移包预览与导入仅在生产后端可用");
+    if (file.name.toLowerCase().endsWith(".yaml") || file.name.toLowerCase().endsWith(".yml")) {
+      setPreviewing(true);
+      try {
+        const text = await file.text();
+        const res = await api.validateYAML(workspace.id, text);
+        if (!res.valid) {
+          setUploadFile(null);
+          toast.error(res.notes?.[0] || "YAML 配置校验未通过");
+          return;
+        }
+        setYamlPreview({ text, notes: res.notes || [], dryRun: res.dryRun || [] });
+        toast.success(res.notes?.[0] || "YAML 校验通过，请确认导入");
+      } catch (e) {
+        setUploadFile(null);
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        setPreviewing(false);
+      }
       return;
     }
     setPreviewing(true);
@@ -290,24 +304,33 @@ export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bu
     }
   };
 
+  const handleApplyYaml = async () => {
+    if (!yamlPreview || !uploadFile) return;
+    const ok = await askConfirm({
+      title: "确认导入 YAML 配置",
+      description: `文件：${uploadFile.name}\n校验已通过，确认后将按配置文件内容更新当前工作空间（不含表数据）。`,
+      confirmLabel: "确认导入",
+    });
+    if (!ok) return;
+    setImporting(true);
+    try {
+      await api.applyYAML(workspace.id, { yaml: yamlPreview.text });
+      await refreshWorkspace(workspace.id);
+      toast.success(`已导入 ${uploadFile.name}`);
+      setUploadFile(null);
+      setYamlPreview(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const sizeMB = estimatedBytes / (1024 * 1024);
 
   return (
-    <div className="space-y-4">
-      <Tabs value={subTab} onValueChange={(v) => setSubTab(v as "bundle" | "yaml")}>
-        <TabsList>
-          <TabsTrigger value="bundle">迁移包导入导出</TabsTrigger>
-          <TabsTrigger value="yaml">YAML 配置</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      {subTab === "yaml" ? (
-        <Suspense fallback={<div className="py-10 text-center text-xs text-muted-foreground">正在加载 YAML 配置…</div>}>
-          <YamlPage embedded />
-        </Suspense>
-      ) : (
-        <div className="space-y-5">
-          {/* Export Card */}
+    <div className="space-y-5">
+      {/* Export Card */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-[15px]">
@@ -550,6 +573,49 @@ export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bu
                 </Button>
               </div>
 
+              {yamlPreview && (
+                <div className="space-y-3 rounded-lg border bg-muted/15 p-4">
+                  <div className="flex items-center gap-2 text-[12.5px] font-medium">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <span>YAML 配置校验通过：{uploadFile?.name}</span>
+                  </div>
+                  {yamlPreview.dryRun.length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {yamlPreview.dryRun.map((item, idx) => (
+                        <div key={`${item.label}-${idx}`} className="rounded-md border bg-card px-3 py-2 text-[12px]">
+                          <div className="text-[11px] text-muted-foreground">{item.label}</div>
+                          <div className="mt-0.5 font-mono">{item.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {yamlPreview.notes.length > 0 && (
+                    <ul className="space-y-1 text-[11.5px] text-muted-foreground">
+                      {yamlPreview.notes.map((n, idx) => (
+                        <li key={idx}>• {n}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={importing}
+                      onClick={() => {
+                        setUploadFile(null);
+                        setYamlPreview(null);
+                      }}
+                    >
+                      取消
+                    </Button>
+                    <Button size="sm" disabled={importing} onClick={() => void handleApplyYaml()}>
+                      {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      确认导入
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {preview && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -633,8 +699,6 @@ export function ImportExportPage({ initialMode = "bundle" }: { initialMode?: "bu
               )}
             </CardContent>
           </Card>
-        </div>
-      )}
     </div>
   );
 }

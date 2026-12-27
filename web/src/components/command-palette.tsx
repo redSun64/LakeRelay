@@ -82,7 +82,7 @@ export function CommandPalette({
       { id: "nav-tools", group: "页面", label: "工具开发", icon: Wrench, onSelect: () => jump("tools") },
       { id: "nav-endpoints", group: "页面", label: "端点与发布", icon: Radio, onSelect: () => jump("endpoints") },
       { id: "nav-agent", group: "页面", label: "AI 协同与审核", meta: "Control MCP", icon: Bot, onSelect: () => jump("agent") },
-      { id: "nav-yaml", group: "页面", label: "导入与导出 / YAML 配置", meta: "工作空间设置", icon: FileCode2, onSelect: () => jump("yaml") },
+      { id: "nav-yaml", group: "页面", label: "导入与导出", meta: "工作空间设置", icon: FileCode2, onSelect: () => jump("yaml") },
       { id: "nav-logs", group: "页面", label: "审计与日志", icon: Activity, onSelect: () => jump("logs") },
       { id: "nav-settings", group: "页面", label: "工作空间设置", icon: Settings, onSelect: () => jump("settings") },
     ];
