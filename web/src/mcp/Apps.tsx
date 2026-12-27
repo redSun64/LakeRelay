@@ -32,7 +32,7 @@ import { askConfirm } from "@/components/confirm-dialog";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
 import { Gallery, handoff, transfer, mapping } from "./Gallery";
-import { issue, fields, types, single, type Chart, type Row } from "./schema";
+import { issue, fields, types, noX, single, type Chart, type Row } from "./schema";
 import { paint } from "./chart";
 
 import {
@@ -536,7 +536,7 @@ export default function Apps() {
                             onChange={(e) => patch({ unit: e.target.value })}
                           />
                         </Label>
-                        {c.kind === "line" && (
+                        {(c.kind === "line" || c.kind === "area" || c.kind === "combo") && (
                           <Label className="flex gap-2">
                             <Switch
                               checked={c.smooth}
@@ -545,7 +545,7 @@ export default function Apps() {
                             平滑曲线
                           </Label>
                         )}
-                        {c.kind !== "number" && (
+                        {!noX(c.kind) && (
                           <Label className="flex gap-2">
                             <Switch
                               checked={c.labels}
@@ -559,19 +559,23 @@ export default function Apps() {
                   </>
                 ) : (
                   <>
-                    {c.kind !== "number" && (
+                    {!noX(c.kind) && (
                       <Label className="grid gap-1">
                         {c.kind === "table"
                           ? "首列"
                           : c.kind === "row"
                             ? "Y 轴 · 分类"
-                            : c.kind === "line" || c.kind === "bar"
-                              ? "X 轴 · 维度"
-                              : "分类字段"}
+                            : c.kind === "scatter"
+                              ? "X 轴 · 数值"
+                              : ["line", "area", "bar", "stack", "combo"].includes(c.kind)
+                                ? "X 轴 · 维度"
+                                : "分类字段"}
                         <FieldSelect
                           label="选择维度"
                           value={c.x}
-                          options={Array.from(new Set([c.x, ...keys]))}
+                          options={Array.from(
+                            new Set([c.x, ...(c.kind === "scatter" ? numbers : keys)]),
+                          )}
                           change={(x) =>
                             patch({ x, y: c.y.filter((y) => y !== x) })
                           }
@@ -581,13 +585,15 @@ export default function Apps() {
                     <div>
                       {c.kind === "table"
                         ? "其他列"
-                        : c.kind === "number"
+                        : noX(c.kind)
                           ? "指标 · 最后一行"
                           : c.kind === "row"
                             ? "X 轴 · 指标"
-                            : single(c.kind)
-                              ? "数值字段"
-                              : "Y 轴 · 指标"}
+                            : c.kind === "combo"
+                              ? "指标（最后一项显示为折线右轴）"
+                              : single(c.kind)
+                                ? "数值字段"
+                                : "Y 轴 · 指标"}
                     </div>
                     {c.y.map((y, i) => (
                       <div key={i} className="flex gap-1 items-center">

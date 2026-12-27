@@ -1,13 +1,59 @@
 export const types = {
   line: "折线图",
+  area: "面积图",
+  stack: "堆叠柱状图",
+  scatter: "散点图",
   bar: "柱状图",
   row: "条形图",
+  combo: "双轴图",
+  funnel: "漏斗图",
   pie: "饼图",
   ring: "环形图",
   number: "指标卡",
+  gauge: "仪表盘",
   table: "表格",
 };
 export type Kind = keyof typeof types;
+
+export const groups: Array<{
+  title: string;
+  items: Array<{ kind: Kind; hint: string }>;
+}> = [
+  {
+    title: "趋势与分布",
+    items: [
+      { kind: "line", hint: "时间趋势" },
+      { kind: "area", hint: "趋势面积" },
+      { kind: "stack", hint: "构成堆叠" },
+      { kind: "scatter", hint: "相关性分析" },
+    ],
+  },
+  {
+    title: "分类与排名",
+    items: [
+      { kind: "bar", hint: "分组比较" },
+      { kind: "row", hint: "分类排名" },
+      { kind: "combo", hint: "柱线双轴" },
+      { kind: "funnel", hint: "转化漏斗" },
+    ],
+  },
+  {
+    title: "占比与层级",
+    items: [
+      { kind: "pie", hint: "构成占比" },
+      { kind: "ring", hint: "占比对比" },
+    ],
+  },
+  {
+    title: "指标与明细",
+    items: [
+      { kind: "number", hint: "单个数值" },
+      { kind: "gauge", hint: "目标达成" },
+      { kind: "table", hint: "明细数据" },
+    ],
+  },
+];
+
 export type Chart = {
   id: string;
   toolId: string;
@@ -22,7 +68,9 @@ export type Chart = {
   updatedAt?: string;
 };
 export type Row = Record<string, string | number | boolean | null>;
-export const single = (k: Kind) => ["number", "pie", "ring"].includes(k);
+export const noX = (k: Kind) => k === "number" || k === "gauge";
+export const single = (k: Kind) =>
+  ["number", "gauge", "pie", "ring", "funnel"].includes(k);
 const numeric = (v: unknown) =>
   typeof v === "number"
     ? Number.isFinite(v)
@@ -39,18 +87,22 @@ export function fields(rows: Row[]) {
 export function issue(c: Chart, rows: Row[]) {
   if (!rows.length) return "查询未返回数据，请调整参数后重新运行";
   const { keys, numbers } = fields(rows);
-  if (c.kind !== "number" && !keys.includes(c.x)) return "请选择有效的维度字段";
+  if (!noX(c.kind) && !keys.includes(c.x)) return "请选择有效的维度字段";
+  if (c.kind === "scatter" && !numbers.includes(c.x))
+    return "散点图的 X 轴需要数值字段";
   if (
     (!c.y.length && c.kind !== "table") ||
     c.y.some((k) => !(c.kind === "table" ? keys : numbers).includes(k))
   )
     return c.kind === "table" ? "请选择展示字段" : "请选取有效的数值字段";
-  if (c.kind !== "number" && c.y.includes(c.x)) return "维度与指标不能相同";
+  if (c.kind === "combo" && c.y.length < 2)
+    return "双轴图至少需要两个数值指标字段";
+  if (!noX(c.kind) && c.y.includes(c.x)) return "维度与指标不能相同";
   if (
-    ["pie", "ring"].includes(c.kind) &&
+    ["pie", "ring", "funnel"].includes(c.kind) &&
     (rows.some((r) => Number(r[c.y[0]]) < 0) ||
       !rows.some((r) => Number(r[c.y[0]]) > 0))
   )
-    return "占比图需要非负数值且总和大于零";
+    return "该图表需要非负数值且总和大于零";
   return "";
 }

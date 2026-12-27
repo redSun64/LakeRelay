@@ -11,7 +11,9 @@ import {
 } from "@/components/ui/dialog";
 import {
   types,
+  groups,
   fields,
+  noX,
   single,
   type Chart,
   type Row,
@@ -35,7 +37,10 @@ export function mapping(k: Kind, rows: Row[], old?: Chart) {
     old?.x && keys.includes(old.x)
       ? old.x
       : keys.find((v) => !numbers.includes(v)) || keys[0] || "";
-  if (k === "number") x = "";
+  if (noX(k)) x = "";
+  if (k === "scatter") {
+    x = old?.x && numbers.includes(old.x) ? old.x : numbers[0] || "";
+  }
   const options = (k === "table" ? keys : numbers).filter((v) => v !== x);
   const kept = old?.y.filter((v) => options.includes(v)) || [];
   const y =
@@ -48,7 +53,7 @@ const colors = ["#129989", "#f0a04d", "#678dd9", "#a684c9", "#dc7081"];
 function Thumb({ kind: k }: { kind: Kind }) {
   const vs = [26, 43, 32, 55, 48, 62];
   return (
-    <svg viewBox="0 0 128 76" className="h-[75px]! w-full!" aria-hidden>
+    <svg viewBox="0 0 128 76" className="h-[68px]! w-full!" aria-hidden>
       {k === "line" &&
         [0, 1].map((j) => (
           <polyline
@@ -62,6 +67,68 @@ function Thumb({ kind: k }: { kind: Kind }) {
             strokeWidth="3"
           />
         ))}
+      {k === "area" &&
+        [0, 1].map((j) => {
+          const pts = vs.map((v, i) => [8 + i * 22, 70 - v * (j ? 0.58 : 1)]);
+          const d =
+            pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ") +
+            ` L${pts.at(-1)![0]},70 L${pts[0][0]},70 Z`;
+          return (
+            <g key={j}>
+              <path d={d} fill={colors[j]} opacity={j ? 0.28 : 0.22} />
+              <polyline
+                points={pts.map((p) => p.join(",")).join(" ")}
+                stroke={colors[j]}
+                fill="none"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+              />
+            </g>
+          );
+        })}
+      {k === "stack" &&
+        vs.map((v, i) => {
+          const h1 = v * 0.55;
+          const h2 = v * 0.42;
+          return (
+            <g key={i}>
+              <rect
+                x={10 + i * 19}
+                y={70 - h1}
+                width="12"
+                height={h1}
+                fill={colors[0]}
+                rx="1.5"
+              />
+              <rect
+                x={10 + i * 19}
+                y={70 - h1 - h2 - 1}
+                width="12"
+                height={h2}
+                fill={colors[1]}
+                rx="1.5"
+              />
+            </g>
+          );
+        })}
+      {k === "scatter" && (
+        <>
+          <line x1="12" y1="66" x2="118" y2="66" stroke="currentColor" opacity="0.2" strokeWidth="1.5" />
+          <line x1="12" y1="10" x2="12" y2="66" stroke="currentColor" opacity="0.2" strokeWidth="1.5" />
+          {[
+            [24, 54, 0],
+            [38, 42, 0],
+            [49, 48, 1],
+            [62, 31, 0],
+            [74, 38, 1],
+            [86, 22, 0],
+            [97, 27, 1],
+            [109, 15, 0],
+          ].map(([cx, cy, ci], idx) => (
+            <circle key={idx} cx={cx} cy={cy} r="4.5" fill={colors[ci]} opacity="0.88" />
+          ))}
+        </>
+      )}
       {k === "bar" &&
         vs.map((v, i) => (
           <g key={i}>
@@ -83,6 +150,40 @@ function Thumb({ kind: k }: { kind: Kind }) {
             />
           </g>
         ))}
+      {k === "combo" && (
+        <>
+          {vs.map((v, i) => (
+            <rect
+              key={i}
+              x={10 + i * 19}
+              y={70 - v * 0.85}
+              width="11"
+              height={v * 0.85}
+              fill={colors[0]}
+              rx="1.5"
+              opacity="0.85"
+            />
+          ))}
+          <polyline
+            points={vs
+              .map((v, i) => 15.5 + i * 19 + "," + (64 - v * 0.72 + (i % 2 ? 12 : -4)))
+              .join(" ")}
+            stroke={colors[1]}
+            fill="none"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          {vs.map((v, i) => (
+            <circle
+              key={`c-${i}`}
+              cx={15.5 + i * 19}
+              cy={64 - v * 0.72 + (i % 2 ? 12 : -4)}
+              r="3"
+              fill={colors[1]}
+            />
+          ))}
+        </>
+      )}
       {k === "row" &&
         [108, 93, 74, 58, 40].map((v, i) => (
           <rect
@@ -94,6 +195,19 @@ function Thumb({ kind: k }: { kind: Kind }) {
             rx="2"
             fill={colors[0]}
             opacity={1 - i * 0.11}
+          />
+        ))}
+      {k === "funnel" &&
+        [106, 84, 62, 42, 26].map((w, i) => (
+          <rect
+            key={w}
+            x={(128 - w) / 2}
+            y={8 + i * 12}
+            width={w}
+            height="10"
+            rx="2"
+            fill={colors[i % colors.length]}
+            opacity={0.92}
           />
         ))}
       {(k === "ring" || k === "pie") &&
@@ -130,6 +244,35 @@ function Thumb({ kind: k }: { kind: Kind }) {
             fill="none"
             strokeWidth="3"
           />
+        </>
+      )}
+      {k === "gauge" && (
+        <>
+          <path
+            d="M 28 58 A 36 36 0 1 1 100 58"
+            fill="none"
+            stroke="currentColor"
+            opacity="0.14"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 28 58 A 36 36 0 1 1 92 31"
+            fill="none"
+            stroke={colors[0]}
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <text
+            x="64"
+            y="58"
+            textAnchor="middle"
+            fontSize="18"
+            fontWeight="600"
+            fill="currentColor"
+          >
+            78%
+          </text>
         </>
       )}
       {k === "table" &&
@@ -172,7 +315,7 @@ export function Gallery({
         if (!o && !busy) close();
       }}
     >
-      <DialogContent className="sm:max-w-[730px] p-6 max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[780px] p-6 max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>选择图表类型</DialogTitle>
           <DialogDescription>
@@ -180,41 +323,52 @@ export function Gallery({
             {dirty ? " · 下一步将同时保存当前工具草稿" : ""}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(Object.keys(types) as Kind[]).map((k, i) => {
-            const disabled = !mapping(k, rows).y.length && k !== "table";
-            return (
-              <Button
-                variant="outline"
-                size="fit"
-                type="button"
-                key={k}
-                disabled={disabled}
-                aria-pressed={selected === k}
-                onClick={() => set(k)}
-                className="relative grid justify-items-center  border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
-              >
-                {selected === k && (
-                  <Check className="absolute right-2 top-2 size-4 text-teal-600" />
-                )}
-                <Thumb kind={k} />
-                <span className="font-medium text-[13px]">{types[k]}</span>
-                <span className="text-xs text-muted-foreground">
-                  {disabled
-                    ? "缺少所需数值或维度"
-                    : [
-                        "时间趋势",
-                        "分组比较",
-                        "分类排名",
-                        "构成占比",
-                        "占比对比",
-                        "单个数值",
-                        "明细数据",
-                      ][i]}
-                </span>
-              </Button>
-            );
-          })}
+        <div className="space-y-4">
+          {groups.map((g) => (
+            <div key={g.title} className="space-y-2">
+              <div className="text-xs font-medium text-muted-foreground">
+                {g.title}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {g.items.map(({ kind: k, hint }) => {
+                  const mapped = mapping(k, rows);
+                  const disabled =
+                    k === "combo"
+                      ? mapped.y.length < 2
+                      : k === "scatter"
+                        ? !mapped.x || !mapped.y.length
+                        : !mapped.y.length && k !== "table";
+                  return (
+                    <Button
+                      variant="outline"
+                      size="fit"
+                      type="button"
+                      key={k}
+                      disabled={disabled}
+                      aria-pressed={selected === k}
+                      onClick={() => set(k)}
+                      className="relative grid justify-items-center border rounded-xl py-2.5 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
+                    >
+                      {selected === k && (
+                        <Check className="absolute right-2 top-2 size-4 text-teal-600" />
+                      )}
+                      <Thumb kind={k} />
+                      <span className="font-medium text-[13px]">{types[k]}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {disabled
+                          ? k === "combo"
+                            ? "至少需要两个数值指标"
+                            : k === "scatter"
+                              ? "至少需要两个数值列"
+                              : "缺少所需数值或维度"
+                          : hint}
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={close} disabled={busy}>

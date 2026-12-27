@@ -11,17 +11,24 @@ import (
 )
 
 func validChart(c model.Chart) bool {
-	if c.Name == "" || len(c.Name) > 256 || len(c.Unit) > 64 || !slices.Contains([]string{"line", "bar", "row", "pie", "ring", "number", "table"}, c.Kind) {
+	if c.Name == "" || len(c.Name) > 256 || len(c.Unit) > 64 || !slices.Contains([]string{"line", "area", "bar", "stack", "row", "combo", "scatter", "pie", "ring", "funnel", "number", "gauge", "table"}, c.Kind) {
 		return false
 	}
-	if c.Kind != "number" && (c.X == "" || len(c.X) > 512) {
+	noX := slices.Contains([]string{"number", "gauge"}, c.Kind)
+	if !noX && (c.X == "" || len(c.X) > 512) {
 		return false
 	}
-	if (len(c.Y) == 0 && c.Kind != "table") || len(c.Y) > 64 || (slices.Contains([]string{"number", "pie", "ring"}, c.Kind) && len(c.Y) != 1) {
+	if (len(c.Y) == 0 && c.Kind != "table") || len(c.Y) > 64 {
+		return false
+	}
+	if slices.Contains([]string{"number", "gauge", "pie", "ring", "funnel"}, c.Kind) && len(c.Y) != 1 {
+		return false
+	}
+	if c.Kind == "combo" && len(c.Y) < 2 {
 		return false
 	}
 	for i, f := range c.Y {
-		if f == "" || len(f) > 512 || slices.Contains(c.Y[:i], f) || (c.Kind != "number" && f == c.X) {
+		if f == "" || len(f) > 512 || slices.Contains(c.Y[:i], f) || (!noX && f == c.X) {
 			return false
 		}
 	}
