@@ -70,6 +70,17 @@ const WEEKDAY_LABEL: Record<string, string> = {
   "6": "周六",
 };
 
+const TIMEZONE_OPTIONS: { value: string; label: string }[] = [
+  { value: "Asia/Shanghai", label: "UTC+8 中国标准时间（Asia/Shanghai）" },
+  { value: "UTC", label: "UTC（协调世界时）" },
+  { value: "Asia/Hong_Kong", label: "UTC+8 香港时间（Asia/Hong_Kong）" },
+  { value: "Asia/Singapore", label: "UTC+8 新加坡时间（Asia/Singapore）" },
+  { value: "Asia/Tokyo", label: "UTC+9 东京时间（Asia/Tokyo）" },
+  { value: "Europe/London", label: "UTC+0/+1 伦敦时间（Europe/London）" },
+  { value: "America/New_York", label: "UTC-5/-4 美东时间（America/New_York）" },
+  { value: "America/Los_Angeles", label: "UTC-8/-7 美西时间（America/Los_Angeles）" },
+];
+
 function describeSchedule(
   mode: "cron" | "manual",
   preset: Preset,
@@ -80,7 +91,7 @@ function describeSchedule(
   timezone: string,
 ): string {
   if (mode === "manual") return "仅手动触发，不会自动创建调度实例";
-  const tz = timezone || "UTC";
+  const tz = timezone || "Asia/Shanghai";
   if (preset === "hourly") return `每小时整点执行（${tz}）`;
   if (preset === "daily") return `每天 ${time || "03:00"} 执行（${tz}）`;
   if (preset === "weekly") return `每${WEEKDAY_LABEL[weekday] || "周一"} ${time || "03:00"} 执行（${tz}）`;
@@ -831,7 +842,7 @@ export function TaskScheduleDialog({
                 <span className="font-medium text-foreground">高级运行参数</span>
                 <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-muted-foreground">
                   <span className="truncate">
-                    {timezone || "UTC"} · 业务日 {bizDateOffsetDays === 0 ? "T" : `T${bizDateOffsetDays}`} · 重试 {maxRetries} 次 · 超时 {timeoutSec}s · 并发 {maxConcurrent}
+                    {timezone || "Asia/Shanghai"} · 业务日 {bizDateOffsetDays === 0 ? "T" : `T${bizDateOffsetDays}`} · 重试 {maxRetries} 次 · 超时 {timeoutSec}s · 并发 {maxConcurrent}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform [[data-state=open]>&]:rotate-180" />
                 </span>
@@ -840,12 +851,21 @@ export function TaskScheduleDialog({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1">
                     <Label className="text-[12px]">时区</Label>
-                    <Input
-                      className="h-8 font-mono text-[12px]"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      placeholder="Asia/Shanghai"
-                    />
+                    <Select value={timezone || "Asia/Shanghai"} onValueChange={setTimezone}>
+                      <SelectTrigger className="h-8 w-full text-[12px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {!TIMEZONE_OPTIONS.some((o) => o.value === (timezone || "Asia/Shanghai")) && (
+                          <SelectItem value={timezone}>{timezone}</SelectItem>
+                        )}
+                        {TIMEZONE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-[12px]">业务日偏移</Label>
