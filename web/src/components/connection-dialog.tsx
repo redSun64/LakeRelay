@@ -452,7 +452,7 @@ export function ConnectionDialog(props: Props) {
                 setSearchText("");
               }}
             >
-              <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-transparent p-0" aria-label="数据源分类">
+              <TabsList className="w-full flex-wrap justify-start gap-1 bg-transparent p-0 group-data-horizontal/tabs:h-auto" aria-label="数据源分类">
                 {visibleCategories.map((cat) => (
                   <TabsTrigger
                     key={cat.id}

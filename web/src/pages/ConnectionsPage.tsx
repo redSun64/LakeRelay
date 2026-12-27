@@ -384,10 +384,10 @@ export function ConnectionsPage() {
             search("");
           }}
         >
-          <TabsList className="grid h-auto w-full grid-cols-1 gap-3 bg-transparent p-0 sm:grid-cols-2" aria-label="数据源用途">
+          <TabsList className="grid w-full grid-cols-1 gap-3 bg-transparent p-0 group-data-horizontal/tabs:h-auto sm:grid-cols-2" aria-label="数据源用途">
             <TabsTrigger
               value="analytics"
-              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:bg-muted/30 data-[state=active]:border-sky-500/60 data-[state=active]:bg-sky-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-sky-500/10"
+              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border border-border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:border-sky-500/40 hover:bg-muted/30 data-[state=active]:border-sky-500/60 data-[state=active]:bg-sky-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-sky-500/10"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -417,7 +417,7 @@ export function ConnectionsPage() {
 
             <TabsTrigger
               value="sync"
-              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:bg-muted/30 data-[state=active]:border-emerald-500/60 data-[state=active]:bg-emerald-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-emerald-500/10"
+              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border border-border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:border-emerald-500/40 hover:bg-muted/30 data-[state=active]:border-emerald-500/60 data-[state=active]:bg-emerald-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-emerald-500/10"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
