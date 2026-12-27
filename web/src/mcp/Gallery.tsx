@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   types,
   groups,
@@ -53,13 +54,13 @@ const colors = ["#129989", "#f0a04d", "#678dd9", "#a684c9", "#dc7081"];
 function Thumb({ kind: k }: { kind: Kind }) {
   const vs = [26, 43, 32, 55, 48, 62];
   return (
-    <svg viewBox="0 0 128 76" className="h-[68px]! w-full!" aria-hidden>
+    <svg viewBox="0 0 128 76" className="h-[72px]! w-full!" aria-hidden>
       {k === "line" &&
         [0, 1].map((j) => (
           <polyline
             key={j}
             points={vs
-              .map((v, i) => 8 + i * 22 + "," + (70 - v * (j ? 0.58 : 1)))
+              .map((v, i) => 9 + i * 22 + "," + (70 - v * (j ? 0.58 : 1)))
               .join(" ")}
             stroke={colors[j]}
             fill="none"
@@ -69,7 +70,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
         ))}
       {k === "area" &&
         [0, 1].map((j) => {
-          const pts = vs.map((v, i) => [8 + i * 22, 70 - v * (j ? 0.58 : 1)]);
+          const pts = vs.map((v, i) => [9 + i * 22, 70 - v * (j ? 0.58 : 1)]);
           const d =
             pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ") +
             ` L${pts.at(-1)![0]},70 L${pts[0][0]},70 Z`;
@@ -93,7 +94,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
           return (
             <g key={i}>
               <rect
-                x={10 + i * 19}
+                x={10.5 + i * 19}
                 y={70 - h1}
                 width="12"
                 height={h1}
@@ -101,7 +102,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
                 rx="1.5"
               />
               <rect
-                x={10 + i * 19}
+                x={10.5 + i * 19}
                 y={70 - h1 - h2 - 1}
                 width="12"
                 height={h2}
@@ -113,19 +114,42 @@ function Thumb({ kind: k }: { kind: Kind }) {
         })}
       {k === "scatter" && (
         <>
-          <line x1="12" y1="66" x2="118" y2="66" stroke="currentColor" opacity="0.2" strokeWidth="1.5" />
-          <line x1="12" y1="10" x2="12" y2="66" stroke="currentColor" opacity="0.2" strokeWidth="1.5" />
+          <line
+            x1="14"
+            y1="66"
+            x2="114"
+            y2="66"
+            stroke="currentColor"
+            opacity="0.2"
+            strokeWidth="1.5"
+          />
+          <line
+            x1="14"
+            y1="10"
+            x2="14"
+            y2="66"
+            stroke="currentColor"
+            opacity="0.2"
+            strokeWidth="1.5"
+          />
           {[
-            [24, 54, 0],
-            [38, 42, 0],
-            [49, 48, 1],
+            [26, 54, 0],
+            [39, 42, 0],
+            [50, 48, 1],
             [62, 31, 0],
             [74, 38, 1],
             [86, 22, 0],
-            [97, 27, 1],
-            [109, 15, 0],
+            [96, 27, 1],
+            [106, 15, 0],
           ].map(([cx, cy, ci], idx) => (
-            <circle key={idx} cx={cx} cy={cy} r="4.5" fill={colors[ci]} opacity="0.88" />
+            <circle
+              key={idx}
+              cx={cx}
+              cy={cy}
+              r="4.5"
+              fill={colors[ci]}
+              opacity="0.88"
+            />
           ))}
         </>
       )}
@@ -155,7 +179,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
           {vs.map((v, i) => (
             <rect
               key={i}
-              x={10 + i * 19}
+              x={11 + i * 19}
               y={70 - v * 0.85}
               width="11"
               height={v * 0.85}
@@ -166,7 +190,10 @@ function Thumb({ kind: k }: { kind: Kind }) {
           ))}
           <polyline
             points={vs
-              .map((v, i) => 15.5 + i * 19 + "," + (64 - v * 0.72 + (i % 2 ? 12 : -4)))
+              .map(
+                (v, i) =>
+                  16.5 + i * 19 + "," + (64 - v * 0.72 + (i % 2 ? 12 : -4)),
+              )
               .join(" ")}
             stroke={colors[1]}
             fill="none"
@@ -176,7 +203,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
           {vs.map((v, i) => (
             <circle
               key={`c-${i}`}
-              cx={15.5 + i * 19}
+              cx={16.5 + i * 19}
               cy={64 - v * 0.72 + (i % 2 ? 12 : -4)}
               r="3"
               fill={colors[1]}
@@ -249,7 +276,7 @@ function Thumb({ kind: k }: { kind: Kind }) {
       {k === "gauge" && (
         <>
           <path
-            d="M 28 58 A 36 36 0 1 1 100 58"
+            d="M 32 58 A 32 32 0 0 1 96 58"
             fill="none"
             stroke="currentColor"
             opacity="0.14"
@@ -257,15 +284,17 @@ function Thumb({ kind: k }: { kind: Kind }) {
             strokeLinecap="round"
           />
           <path
-            d="M 28 58 A 36 36 0 1 1 92 31"
+            d="M 32 58 A 32 32 0 0 1 96 58"
             fill="none"
+            pathLength="100"
             stroke={colors[0]}
             strokeWidth="10"
             strokeLinecap="round"
+            strokeDasharray="78 100"
           />
           <text
             x="64"
-            y="58"
+            y="57"
             textAnchor="middle"
             fontSize="18"
             fontWeight="600"
@@ -306,8 +335,13 @@ export function Gallery({
   choose: (k: Kind) => void | Promise<void>;
   dirty?: boolean;
 }) {
-  const [selected, set] = useState(current),
-    [busy, setBusy] = useState(false);
+  const initialTab =
+    groups.find((g) => g.items.some((item) => item.kind === current))?.title ??
+    groups[0].title;
+  const [tab, setTab] = useState(initialTab);
+  const [selected, set] = useState(current);
+  const [busy, setBusy] = useState(false);
+
   return (
     <Dialog
       open
@@ -315,7 +349,7 @@ export function Gallery({
         if (!o && !busy) close();
       }}
     >
-      <DialogContent className="sm:max-w-[780px] p-6 max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[760px] p-6 max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>选择图表类型</DialogTitle>
           <DialogDescription>
@@ -323,12 +357,22 @@ export function Gallery({
             {dirty ? " · 下一步将同时保存当前工具草稿" : ""}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+          <TabsList className="w-full justify-start overflow-x-auto">
+            {groups.map((g) => {
+              const hasSelected = g.items.some((i) => i.kind === selected);
+              return (
+                <TabsTrigger key={g.title} value={g.title} className="gap-1.5">
+                  {g.title}
+                  {hasSelected && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
+                  )}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
           {groups.map((g) => (
-            <div key={g.title} className="space-y-2">
-              <div className="text-xs font-medium text-muted-foreground">
-                {g.title}
-              </div>
+            <TabsContent key={g.title} value={g.title} className="mt-0">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {g.items.map(({ kind: k, hint }) => {
                   const mapped = mapping(k, rows);
@@ -347,7 +391,7 @@ export function Gallery({
                       disabled={disabled}
                       aria-pressed={selected === k}
                       onClick={() => set(k)}
-                      className="relative grid justify-items-center border rounded-xl py-2.5 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
+                      className="relative grid justify-items-center border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
                     >
                       {selected === k && (
                         <Check className="absolute right-2 top-2 size-4 text-teal-600" />
@@ -367,32 +411,37 @@ export function Gallery({
                   );
                 })}
               </div>
-            </div>
+            </TabsContent>
           ))}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={close} disabled={busy}>
-            取消
-          </Button>
-          <Button
-            disabled={!selected || busy}
-            onClick={async () => {
-              if (!selected) return;
-              setBusy(true);
-              try {
-                await choose(selected);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {current
-              ? "切换图表"
-              : dirty
-                ? "保存工具并配置字段"
-                : "下一步 · 配置字段"}
-            <ArrowRight />
-          </Button>
+        </Tabs>
+        <DialogFooter className="sm:items-center sm:justify-between">
+          <div className="text-xs text-muted-foreground">
+            {selected ? `已选：${types[selected]}` : "请选择一种图表类型"}
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={close} disabled={busy}>
+              取消
+            </Button>
+            <Button
+              disabled={!selected || busy}
+              onClick={async () => {
+                if (!selected) return;
+                setBusy(true);
+                try {
+                  await choose(selected);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {current
+                ? "切换图表"
+                : dirty
+                  ? "保存工具并配置字段"
+                  : "下一步 · 配置字段"}
+              <ArrowRight />
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
