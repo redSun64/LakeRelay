@@ -61,3 +61,27 @@ func TestP1ScheduleReconcileMissingAndStartFailure(t *testing.T) {
 		t.Fatalf("failed start must be reported: issues=%v changed=%v", issues, changed)
 	}
 }
+
+func TestReconcileWorkspaceDoesNotTouchOtherWorkspace(t *testing.T) {
+	o, db, id := setupTestOrchestrator(t)
+	ctx := context.Background()
+	other, err := db.CreateWorkspace(ctx, model.Workspace{Name: "Other", Slug: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetDagsterLoaded(ctx, other.ID, "other-release", ""); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unavailable", 503) }))
+	defer srv.Close()
+	o.Client = NewClient(srv.URL, "ads_orchestrator")
+	o.ReconcileWorkspace(ctx, id)
+	a, e := db.GetDagsterState(ctx, id)
+	if e != nil || a.LastSyncError == "" {
+		t.Fatal("expected selected workspace to be updated", e)
+	}
+	b, e := db.GetDagsterState(ctx, other.ID)
+	if e != nil || b.LoadedReleaseID != "other-release" || b.LastSyncError != "" {
+		t.Fatal("unrelated workspace changed", e)
+	}
+}

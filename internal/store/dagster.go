@@ -446,11 +446,11 @@ func (s *Store) getDagsterManualRequestLocked(ctx context.Context, wsID, idemKey
 // ListDagsterManualRequestsByStatus returns bounded recovery work. It is used
 // by startup/ticker reconciliation to finish requests that were claimed before
 // a Studio process died.
-func (s *Store) ListDagsterManualRequestsByStatus(ctx context.Context, status string, limit int) ([]DagsterManualRequest, error) {
+func (s *Store) ListDagsterManualRequestsByStatus(ctx context.Context, scope, status string, limit int) ([]DagsterManualRequest, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT workspace_id, idempotency_key, request_hash, status, release_id, plan_json, dagster_run_ids_json, response_json, error, created_at, updated_at FROM dagster_manual_requests WHERE status=? ORDER BY updated_at ASC LIMIT ?`, status, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT workspace_id, idempotency_key, request_hash, status, release_id, plan_json, dagster_run_ids_json, response_json, error, created_at, updated_at FROM dagster_manual_requests WHERE status=? AND (?='' OR workspace_id=?) ORDER BY updated_at ASC LIMIT ?`, status, scope, scope, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -673,12 +673,12 @@ func (s *Store) GetDagsterExecutionByRunID(ctx context.Context, wsID, runID stri
 }
 
 // ListStaleRunningDagsterExecutions returns in-flight rows updated before cutoffISO for crash reconciliation (06/R10).
-func (s *Store) ListStaleRunningDagsterExecutions(ctx context.Context, cutoffISO string, limit int) ([]DagsterExecution, error) {
+func (s *Store) ListStaleRunningDagsterExecutions(ctx context.Context, scope, cutoffISO string, limit int) ([]DagsterExecution, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT exec_key, workspace_id, release_id, task_id, task_name, task_kind, task_revision, dagster_run_id, logical_period, biz_date, timezone, trigger_kind, source_exec_key, attempt, status, bound_inputs_json, start_watermark, start_asset_id, has_start_state, output_asset_id, output_version_id, outputs_json, row_count, no_new_version, is_historical, batch_id, duration_ms, error, log_text, started_at, finished_at, updated_at
-		FROM dagster_executions WHERE status='running' AND updated_at < ? ORDER BY updated_at ASC LIMIT ?`, cutoffISO, limit)
+		FROM dagster_executions WHERE status='running' AND updated_at < ? AND (?='' OR workspace_id=?) ORDER BY updated_at ASC LIMIT ?`, cutoffISO, scope, scope, limit)
 	if err != nil {
 		return nil, err
 	}

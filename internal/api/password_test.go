@@ -1,0 +1,76 @@
+package api
+
+import (
+	"encoding/json"
+	"github.com/redSun64/agent-data-studio/internal/dagster"
+	"github.com/redSun64/agent-data-studio/internal/store"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLocalPasswordAccess(t *testing.T) {
+	for _, key := range []string{"ADS_OIDC_ISSUER", "ADS_OIDC_CLIENT_ID", "ADS_OIDC_REDIRECT_URL", "ADS_OIDC_CLIENT_SECRET", "ADS_BOOTSTRAP_SUB"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("ADS_LOCAL_LOGIN", "1")
+	t.Setenv("ADS_ADMIN_USERNAME", "root")
+	pw := randomToken("", 18)
+	t.Setenv("ADS_ADMIN_PASSWORD", pw)
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Server{store: db, identity: newIdentity(db.DB()), hub: NewHub()}
+	h := s.routes()
+	call := func(path string, cookie *http.Cookie, u newAccount, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		body, _ := json.Marshal(u)
+		req := httptest.NewRequest("POST", path, strings.NewReader(string(body)))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s: expected %d got %d %s", path, status, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), pw) {
+			t.Fatal("password returned")
+		}
+		return w
+	}
+	const login = "/auth/password"
+	const create = "/api/users/create"
+	admin := call(login, nil, newAccount{Username: "root", Password: pw}, 200).Result().Cookies()[0]
+	dev := newAccount{Username: "Tester", Password: randomToken("", 16), WorkspaceID: "default", Role: "developer"}
+	call(create, admin, dev, 201)
+	dev.Username = "tester"
+	call(create, admin, dev, 409)
+	call(login, nil, newAccount{Username: "tester", Password: pw}, 401)
+	session := call(login, nil, dev, 200).Result().Cookies()[0]
+	call(create, session, dev, 403)
+	var role, id string
+	err = db.DB().QueryRow("SELECT role,user_id FROM workspace_members JOIN users ON users.id=user_id WHERE subject='tester'").Scan(&role, &id)
+	if err != nil || role != "developer" {
+		t.Fatal(err, role)
+	}
+	if _, err = db.DB().Exec("UPDATE users SET disabled=1 WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	call(login, nil, dev, 401)
+	call(create, session, dev, 401)
+}
+func TestWorkspaceMetadata(t *testing.T) {
+	m := dagster.RepoMetadata{ReleaseIDs: map[string]string{"a": "ra", "b": "rb"}, ReleaseID: "rb", Error: "private", TaskCount: 20}
+	view := workspaceMetadata(m, "a", "ra")
+	if view.ReleaseID != "ra" || len(view.ReleaseIDs) != 1 || view.Error != "" || view.TaskCount != 0 {
+		t.Fatalf("unexpected metadata: %+v", view)
+	}
+	if workspaceMetadata(m, "c", "").ReleaseID != "" {
+		t.Fatal("foreign release")
+	}
+}

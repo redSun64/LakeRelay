@@ -40,15 +40,39 @@ type identity struct {
 	oauth     oauth2.Config
 	verify    *oidc.IDTokenVerifier
 	bootstrap string
+	password  *passwordAuth
 }
 
 func newIdentity(db *sql.DB) *identity {
+	m := scs.New()
+	m.Store = sessionDB{db}
+	m.Lifetime = 8 * time.Hour
+	m.Cookie.Name = "__Host-ads"
+	m.Cookie.Secure = true
+	m.Cookie.SameSite = http.SameSiteLaxMode
+	a := &identity{SessionManager: m}
+	if os.Getenv("ADS_LOCAL_LOGIN") == "1" {
+		a.password = newPasswordAuth()
+	}
 	issuer := os.Getenv("ADS_OIDC_ISSUER")
 	id := os.Getenv("ADS_OIDC_CLIENT_ID")
 	redirect := os.Getenv("ADS_OIDC_REDIRECT_URL")
 	secret := os.Getenv("ADS_OIDC_CLIENT_SECRET")
 	if issuer == "" && id == "" && redirect == "" && secret == "" && os.Getenv("ADS_BOOTSTRAP_SUB") == "" {
-		return nil
+		if a.password == nil {
+			return nil
+		}
+		var admins int
+		if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE issuer=? AND platform=1 AND disabled=0", localIssuer).Scan(&admins); err != nil {
+			panic(err)
+		}
+		if admins == 0 {
+			_, err := createPasswordUser(context.Background(), db, newAccount{Username: os.Getenv("ADS_ADMIN_USERNAME"), Password: os.Getenv("ADS_ADMIN_PASSWORD"), WorkspaceID: "default", Role: "admin"}, 1)
+			if err != nil {
+				panic("initial local administrator requires valid ADS_ADMIN_USERNAME and ADS_ADMIN_PASSWORD")
+			}
+		}
+		return a
 	}
 	if issuer == "" || id == "" || redirect == "" || secret == "" {
 		panic("incomplete ADS_OIDC configuration")
@@ -59,13 +83,11 @@ func newIdentity(db *sql.DB) *identity {
 	if e != nil {
 		panic(e)
 	}
-	m := scs.New()
-	m.Store = sessionDB{db}
-	m.Lifetime = 8 * time.Hour
-	m.Cookie.Name = "__Host-ads"
-	m.Cookie.Secure = true
-	m.Cookie.SameSite = http.SameSiteLaxMode
-	return &identity{m, oauth2.Config{ClientID: id, ClientSecret: secret, RedirectURL: redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}, provider.Verifier(&oidc.Config{ClientID: id}), os.Getenv("ADS_BOOTSTRAP_SUB")}
+
+	a.oauth = oauth2.Config{ClientID: id, ClientSecret: secret, RedirectURL: redirect, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
+	a.verify = provider.Verifier(&oidc.Config{ClientID: id})
+	a.bootstrap = os.Getenv("ADS_BOOTSTRAP_SUB")
+	return a
 }
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	a := s.identity

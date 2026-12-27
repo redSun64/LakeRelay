@@ -302,6 +302,9 @@ export function Members({ space }: { space: Space }) {
     [filter, setFilter] = useState("all");
   const [members, setMembers] = useState<User[]>([]),
     [users, setUsers] = useState<User[]>([]);
+  const [creating, create] = useState(false),
+    [initialRole, assign] = useState("developer"),
+    [creationError, report] = useState("");
   const [adding, add] = useState(false),
     [target, pick] = useState<User | null>(null),
     [id, setID] = useState(""),
@@ -376,12 +379,26 @@ export function Members({ space }: { space: Space }) {
               : space.name + " · 管理成员访问权限与角色"}
           </p>
         </div>
-        {!platform && (
-          <Button onClick={() => add(true)}>
-            <UserPlus />
-            添加成员
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {!platform && (
+            <Button variant="outline" onClick={() => add(true)}>
+              <UserPlus />
+              添加成员
+            </Button>
+          )}
+          {!!me.Platform && me.password && (
+            <Button
+              onClick={() => {
+                create(true);
+                report("");
+                assign(role === "admin" ? "developer" : "none");
+              }}
+            >
+              <Plus />
+              新增用户
+            </Button>
+          )}
+        </div>
       </header>
       <div className="flex gap-6 border-b">
         {[false, true]
@@ -560,6 +577,96 @@ export function Members({ space }: { space: Space }) {
           共 {shown.length} 位{platform ? "用户" : "成员"}
         </footer>
       </div>
+      <Dialog open={creating} onOpenChange={create}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>新增用户</DialogTitle>
+            <DialogDescription>
+              创建可直接登录的内部账号，无需邮箱验证。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4 text-sm"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              report("");
+              const data = Object.fromEntries(new FormData(e.currentTarget));
+              try {
+                await load("/api/users/create", "POST", {
+                  ...data,
+                  ...(initialRole === "none"
+                    ? {}
+                    : { workspaceID: space.id, role: initialRole }),
+                });
+                create(false);
+                search("");
+                setFilter("all");
+                tab(initialRole === "none");
+                await refresh();
+                toast.success("已创建用户 " + data.username);
+              } catch (err) {
+                report((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              用户名
+              <Input
+                autoComplete="off"
+                className="mt-2"
+                name="username"
+                required
+                maxLength={32}
+                placeholder="姓名或登录名"
+              />
+              <span className="text-xs text-muted-foreground">
+                支持中文、字母、数字、点、短横线和下划线
+              </span>
+            </label>
+            <label>
+              密码
+              <Input
+                className="mt-2"
+                type="password"
+                name="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="至少 8 个字符，最多 72 字节"
+              />
+            </label>
+            <div className="grid gap-2">
+              <span>加入「{space.name}」</span>
+              <Choice
+                value={initialRole}
+                change={assign}
+                options={[
+                  ...(role === "admin" ? roles : []),
+                  ["none", "暂不加入空间"],
+                ]}
+              />
+            </div>
+            {creationError && (
+              <p role="alert" className="text-destructive">
+                {creationError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => create(false)}
+              >
+                取消
+              </Button>
+              <Button disabled={busy}>{busy ? "正在创建…" : "确认创建"}</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={adding} onOpenChange={add}>
         <DialogContent>
           <DialogHeader>

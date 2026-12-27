@@ -1,7 +1,9 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 export type User = {
+  password?: boolean;
   roles: Record<string, string>;
   ID: string;
   Name: string;
@@ -18,7 +20,10 @@ export async function load(path: string, method = "GET", body?: unknown) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw Error("请求失败，请检查账号和权限");
+  if (!res.ok) {
+    const info = await res.json().catch(() => null);
+    throw Error(info?.error?.message || "请求失败，请检查账号和权限");
+  }
   return res.json();
 }
 function Exit() {
@@ -29,9 +34,13 @@ function Exit() {
   );
 }
 export function Gate({ children }: { children: ReactNode }) {
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
   const [state, set] = useState<{
     enabled: boolean;
     demo?: boolean;
+    password?: boolean;
+    oidc?: boolean;
     user?: User;
     empty?: boolean;
     error?: boolean;
@@ -46,6 +55,7 @@ export function Gate({ children }: { children: ReactNode }) {
       const data = await res.json();
       if (data.enabled && data.user.ID) {
         accountID = data.user.ID;
+        data.user.password = data.password;
         data.user.roles = data.roles || {};
         sessionStorage.removeItem("ads:admin-token");
         localStorage.removeItem("ads:admin-token");
@@ -92,9 +102,64 @@ export function Gate({ children }: { children: ReactNode }) {
             <Exit />
           </>
         ) : (
-          <Button asChild>
-            <a href="/auth/login">登录工作台</a>
-          </Button>
+          <>
+            {state.password && (
+              <form
+                className="grid gap-4 text-sm"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await load(
+                      "/auth/password",
+                      "POST",
+                      Object.fromEntries(new FormData(e.currentTarget)),
+                    );
+                    location.reload();
+                  } catch (err) {
+                    setError((err as Error).message);
+                    setBusy(false);
+                  }
+                }}
+              >
+                <label>
+                  用户名
+                  <Input
+                    className="mt-2"
+                    name="username"
+                    autoComplete="username"
+                    required
+                    placeholder="请输入用户名"
+                  />
+                </label>
+                <label>
+                  密码
+                  <Input
+                    className="mt-2"
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                    placeholder="请输入密码"
+                  />
+                </label>
+                {error && (
+                  <p className="text-destructive" role="alert">
+                    {error}
+                  </p>
+                )}
+                <Button disabled={busy}>{busy ? "登录中…" : "登录"}</Button>
+              </form>
+            )}
+            {state.oidc && (
+              <Button variant={state.password ? "outline" : "default"} asChild>
+                <a href="/auth/login">
+                  {state.demo ? "选择演示身份" : "企业统一登录"}
+                </a>
+              </Button>
+            )}
+          </>
         )}
       </section>
     </main>

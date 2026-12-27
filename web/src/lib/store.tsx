@@ -2085,7 +2085,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     return <div className="flex h-screen items-center justify-center text-[13px] text-muted-foreground">正在连接数据工作台…</div>;
   }
   if (forcedProduction && boot === "unauthorized" && accountID) {
-    return <main className="grid min-h-screen place-items-center"><a href="/auth/login">会话已过期，重新登录</a></main>
+    return <main className="grid min-h-screen place-items-center"><a href="/">会话已过期，重新登录</a></main>
   }
   if (forcedProduction && boot === "unauthorized") {
     return (

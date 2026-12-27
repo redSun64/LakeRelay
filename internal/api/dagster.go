@@ -94,6 +94,17 @@ func (s *Server) handleDagsterExecuteNode(w http.ResponseWriter, r *http.Request
 
 // ---------- Public workspace Dagster endpoints ----------
 
+func workspaceMetadata(m dagster.RepoMetadata, ws, active string) dagster.RepoMetadata {
+	id := m.ReleaseIDs[ws]
+	if id == "" && active != "" && m.ReleaseID == active {
+		id = active
+	}
+	out := dagster.RepoMetadata{ReleaseID: id, ReleaseIDs: map[string]string{}}
+	if id != "" {
+		out.ReleaseIDs[ws] = id
+	}
+	return out
+}
 func (s *Server) handleDagsterStatus(w http.ResponseWriter, r *http.Request) {
 	ws := workspaceFrom(r)
 	st, err := s.store.GetDagsterState(r.Context(), ws.ID)
@@ -107,13 +118,13 @@ func (s *Server) handleDagsterStatus(w http.ResponseWriter, r *http.Request) {
 	healthErr := ""
 	if enabled {
 		if err := s.dg.Client.HealthCheck(r.Context()); err != nil {
-			healthErr = err.Error()
+			healthErr = "调度器暂不可用"
 		} else {
 			healthy = true
 			if m, merr := s.dg.Client.GetLoadedMetadata(r.Context()); merr == nil {
-				loadedMeta = m
+				loadedMeta = workspaceMetadata(m, ws.ID, st.ActiveReleaseID)
 			} else {
-				healthErr = merr.Error()
+				healthErr = "无法读取调度器状态"
 			}
 		}
 	}
@@ -261,7 +272,7 @@ func (s *Server) handleDagsterReconcile(w http.ResponseWriter, r *http.Request) 
 	if !s.requireManage(w, r) {
 		return
 	}
-	s.dg.ReconcileAll(r.Context())
+	s.dg.ReconcileWorkspace(r.Context(), workspaceFrom(r).ID)
 	s.handleDagsterStatus(w, r)
 }
 

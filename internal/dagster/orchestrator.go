@@ -527,18 +527,40 @@ func (o *Orchestrator) BuildBootstrap(ctx context.Context) (map[string]any, erro
 }
 
 // ReconcileAll ensures Dagster's loaded release and schedule states match Studio's active release.
-func (o *Orchestrator) ReconcileAll(ctx context.Context) {
+func (o *Orchestrator) ReconcileAll(ctx context.Context) { o.reconcile(ctx, "") }
+
+// Manual requests may only affect the selected workspace. Repository reloads
+// are shared infrastructure and belong to the background reconciler.
+func (o *Orchestrator) ReconcileWorkspace(ctx context.Context, wsID string) {
+	if wsID != "" {
+		o.reconcile(ctx, wsID)
+	}
+}
+func (o *Orchestrator) reconcile(ctx context.Context, scope string) {
 	if !o.Enabled() {
 		return
 	}
 	// P0-01: finish manual requests whose Dagster Run was persisted before
 	// Studio could save the link/response. This must happen even if the
 	// subsequent release/schedule metadata query is temporarily unavailable.
-	o.recoverLaunchingManualRequests(ctx)
+	o.recoverLaunchingManualRequests(ctx, scope)
 
 	workspaces, err := o.Store.ListWorkspaces(ctx)
 	if err != nil {
 		return
+	}
+	single := len(workspaces) == 1
+	if scope != "" {
+		var selected []model.Workspace
+		for _, ws := range workspaces {
+			if ws.ID == scope {
+				selected = append(selected, ws)
+			}
+		}
+		if len(selected) != 1 {
+			return
+		}
+		workspaces = selected
 	}
 	meta, err := o.Client.GetLoadedMetadata(ctx)
 	if err != nil {
@@ -554,14 +576,14 @@ func (o *Orchestrator) ReconcileAll(ctx context.Context) {
 			continue
 		}
 		loadedID := meta.ReleaseIDs[ws.ID]
-		if loadedID == "" && len(workspaces) == 1 {
+		if loadedID == "" && single {
 			loadedID = meta.ReleaseID
 		}
 		if loadedID != st.ActiveReleaseID {
 			needReload = true
 		}
 	}
-	if needReload {
+	if needReload && scope == "" {
 		reloaded, rerr := o.Client.ReloadRepositoryLocation(ctx)
 		if rerr != nil {
 			slog.Warn("dagster reconcile reload failed", "err", rerr)
@@ -581,7 +603,7 @@ func (o *Orchestrator) ReconcileAll(ctx context.Context) {
 			continue
 		}
 		loadedID := meta.ReleaseIDs[ws.ID]
-		if loadedID == "" && len(workspaces) == 1 {
+		if loadedID == "" && single {
 			loadedID = meta.ReleaseID
 		}
 		if loadedID != st.ActiveReleaseID {
@@ -622,7 +644,7 @@ func (o *Orchestrator) ReconcileAll(ctx context.Context) {
 	// Query all recently-running rows too: an explicit restart/reconcile must
 	// converge a killed Studio-side execution promptly, not wait two minutes.
 	cutoff := time.Now().UTC().Add(-5 * time.Second).Format(time.RFC3339)
-	if stale, serr := o.Store.ListStaleRunningDagsterExecutions(ctx, cutoff, 50); serr == nil {
+	if stale, serr := o.Store.ListStaleRunningDagsterExecutions(ctx, scope, cutoff, 50); serr == nil {
 		for _, ex := range stale {
 			if ex.DagsterRunID == "" {
 				continue
@@ -2714,11 +2736,11 @@ func (o *Orchestrator) recoverLegacyManualRequestLocked(ctx context.Context, ws 
 
 // recoverLaunchingManualRequests is safe to call at startup, from the periodic
 // ticker, and from an explicit /dagster/reconcile request.
-func (o *Orchestrator) recoverLaunchingManualRequests(ctx context.Context) {
+func (o *Orchestrator) recoverLaunchingManualRequests(ctx context.Context, scope string) {
 	if !o.Enabled() {
 		return
 	}
-	list, err := o.Store.ListDagsterManualRequestsByStatus(ctx, "launching", 100)
+	list, err := o.Store.ListDagsterManualRequestsByStatus(ctx, scope, "launching", 100)
 	if err != nil {
 		return
 	}

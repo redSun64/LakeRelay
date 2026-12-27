@@ -144,13 +144,18 @@ func (s *Server) identityRoutes(r chi.Router) {
 				return
 			}
 		}
-		writeJSON(w, 200, map[string]any{"enabled": s.identity != nil, "demo": os.Getenv("ADS_DEMO_LOGIN") == "1", "user": user, "roles": roles})
+		writeJSON(w, 200, map[string]any{"enabled": s.identity != nil, "password": s.identity != nil && s.identity.password != nil, "oidc": s.identity != nil && s.identity.verify != nil, "demo": os.Getenv("ADS_DEMO_LOGIN") == "1", "user": user, "roles": roles})
 	})
 	if s.identity == nil {
 		return
 	}
-	r.Get("/auth/login", s.login)
-	r.Get("/auth/callback", s.callback)
+	if s.identity.password != nil {
+		r.Post("/auth/password", s.passwordLogin)
+	}
+	if s.identity.verify != nil {
+		r.Get("/auth/login", s.login)
+		r.Get("/auth/callback", s.callback)
+	}
 	r.Post("/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if s.identity.Destroy(r.Context()) != nil {
 			http.Error(w, "退出失败", 500)
