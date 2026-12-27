@@ -9,39 +9,39 @@ import (
 )
 
 type Config struct {
-	Addr                 string
-	DataDir              string
-	DBPath               string
-	DBDriver             string
-	DBDSN                string
+	Addr                  string
+	DataDir               string
+	DBPath                string
+	DBDriver              string
+	DBDSN                 string
 	DuckLakeCatalogDriver string
 	DuckLakeCatalogDSN    string
-	StorageMode          string
-	S3Endpoint           string
-	S3Bucket             string
-	S3Prefix             string
-	S3Region             string
-	S3PathStyle          bool
-	S3AccessKey          string
-	S3SecretKey          string
-	DuckDBPath           string
-	WebDir               string
-	AdminToken           string
-	MaxUploadMB          int64
-	MaxConcurrentRuns    int
-	RunLogRetention      int
-	DagsterGraphQLURL    string
-	DagsterLocationName  string
-	DagsterInternalToken string
-	EnableTestFaults     bool
-	CDCEngine            string
-	CDCSyncInterval      time.Duration
-	OLakeBinDir          string
-	OLakePostgresBin     string
-	OLakeMySQLBin        string
-	OLakeBins            map[string]string
-	Version              string
-	BuildCommit          string
+	StorageMode           string
+	S3Endpoint            string
+	S3Bucket              string
+	S3Prefix              string
+	S3Region              string
+	S3PathStyle           bool
+	S3AccessKey           string
+	S3SecretKey           string
+	DuckDBPath            string
+	WebDir                string
+	AdminToken            string
+	MaxUploadMB           int64
+	MaxConcurrentRuns     int
+	RunLogRetention       int
+	DagsterGraphQLURL     string
+	DagsterLocationName   string
+	DagsterInternalToken  string
+	EnableTestFaults      bool
+	CDCEngine             string
+	CDCSyncInterval       time.Duration
+	OLakeBinDir           string
+	OLakePostgresBin      string
+	OLakeMySQLBin         string
+	OLakeBins             map[string]string
+	Version               string
+	BuildCommit           string
 }
 
 func Load() Config {
@@ -133,23 +133,23 @@ func Load() Config {
 		S3AccessKey:           s3Access,
 		S3SecretKey:           s3Secret,
 		DuckDBPath:            env("ADS_DUCKDB_PATH", filepath.Join(dataDir, "warehouse.duckdb")),
-		WebDir:               env("ADS_WEB_DIR", ""),
-		AdminToken:           os.Getenv("ADS_ADMIN_TOKEN"),
-		MaxUploadMB:          maxMB,
-		MaxConcurrentRuns:    maxRuns,
-		RunLogRetention:      retention,
-		DagsterGraphQLURL:    env("ADS_DAGSTER_GRAPHQL_URL", ""),
-		DagsterLocationName:  env("ADS_DAGSTER_LOCATION_NAME", "ads_orchestrator"),
-		DagsterInternalToken: os.Getenv("ADS_DAGSTER_INTERNAL_TOKEN"),
-		EnableTestFaults:     os.Getenv("ADS_ENABLE_TEST_FAULTS") == "1",
-		CDCEngine:            cdcEngine,
-		CDCSyncInterval:      cdcInterval,
-		OLakeBinDir:          env("ADS_OLAKE_BIN_DIR", ""),
-		OLakePostgresBin:     env("ADS_OLAKE_POSTGRES_BIN", ""),
-		OLakeMySQLBin:        env("ADS_OLAKE_MYSQL_BIN", ""),
-		OLakeBins:            olakeBins,
-		Version:              env("ADS_VERSION", "0.1.0"),
-		BuildCommit:          env("ADS_BUILD_COMMIT", "dev"),
+		WebDir:                env("ADS_WEB_DIR", ""),
+		AdminToken:            os.Getenv("ADS_ADMIN_TOKEN"),
+		MaxUploadMB:           maxMB,
+		MaxConcurrentRuns:     maxRuns,
+		RunLogRetention:       retention,
+		DagsterGraphQLURL:     env("ADS_DAGSTER_GRAPHQL_URL", ""),
+		DagsterLocationName:   env("ADS_DAGSTER_LOCATION_NAME", "ads_orchestrator"),
+		DagsterInternalToken:  os.Getenv("ADS_DAGSTER_INTERNAL_TOKEN"),
+		EnableTestFaults:      os.Getenv("ADS_ENABLE_TEST_FAULTS") == "1",
+		CDCEngine:             cdcEngine,
+		CDCSyncInterval:       cdcInterval,
+		OLakeBinDir:           env("ADS_OLAKE_BIN_DIR", ""),
+		OLakePostgresBin:      env("ADS_OLAKE_POSTGRES_BIN", ""),
+		OLakeMySQLBin:         env("ADS_OLAKE_MYSQL_BIN", ""),
+		OLakeBins:             olakeBins,
+		Version:               env("ADS_VERSION", "0.1.0"),
+		BuildCommit:           env("ADS_BUILD_COMMIT", "dev"),
 	}
 }
 

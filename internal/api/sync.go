@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/redSun64/LakeRelay/internal/config"
 	"github.com/redSun64/LakeRelay/internal/direct"
 	"github.com/redSun64/LakeRelay/internal/model"
 	"github.com/redSun64/LakeRelay/internal/store"
@@ -248,6 +249,31 @@ func (s *Server) handleGetSyncJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
+func applyGlobalS3Default(j *model.SyncJob, cfg config.Config) {
+	if j.StorageMode != "s3" || cfg.StorageMode != "s3" {
+		return
+	}
+	if strings.TrimSpace(j.S3Bucket) == "" {
+		j.S3Bucket = cfg.S3Bucket
+	}
+	if strings.TrimSpace(j.S3Endpoint) == "" {
+		j.S3Endpoint = cfg.S3Endpoint
+		j.S3PathStyle = cfg.S3PathStyle
+	}
+	if strings.TrimSpace(j.S3Region) == "" {
+		j.S3Region = cfg.S3Region
+	}
+	if strings.TrimSpace(j.S3Prefix) == "" {
+		j.S3Prefix = cfg.S3Prefix
+	}
+	if j.S3AccessRef == "" && cfg.S3AccessKey != "" {
+		j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
+	}
+	if j.S3SecretRef == "" && cfg.S3SecretKey != "" {
+		j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
+	}
+}
+
 func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 	ws := workspaceFrom(r)
 	var j model.SyncJob
@@ -262,27 +288,6 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if j.StorageMode == "" && s.cfg.StorageMode == "s3" {
 		j.StorageMode = "s3"
-	}
-	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
-		if strings.TrimSpace(j.S3Bucket) == "" {
-			j.S3Bucket = s.cfg.S3Bucket
-		}
-		if strings.TrimSpace(j.S3Endpoint) == "" {
-			j.S3Endpoint = s.cfg.S3Endpoint
-			j.S3PathStyle = s.cfg.S3PathStyle
-		}
-		if strings.TrimSpace(j.S3Region) == "" {
-			j.S3Region = s.cfg.S3Region
-		}
-		if strings.TrimSpace(j.S3Prefix) == "" {
-			j.S3Prefix = s.cfg.S3Prefix
-		}
-		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
-			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
-		}
-		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
-			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
-		}
 	}
 	if j.TargetTable == "" {
 		j.TargetTable = j.SourceTable
@@ -308,27 +313,7 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applySyncSchemaDefault(&j, conn)
-	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
-		if strings.TrimSpace(j.S3Bucket) == "" {
-			j.S3Bucket = s.cfg.S3Bucket
-		}
-		if strings.TrimSpace(j.S3Endpoint) == "" {
-			j.S3Endpoint = s.cfg.S3Endpoint
-			j.S3PathStyle = s.cfg.S3PathStyle
-		}
-		if strings.TrimSpace(j.S3Region) == "" {
-			j.S3Region = s.cfg.S3Region
-		}
-		if strings.TrimSpace(j.S3Prefix) == "" {
-			j.S3Prefix = s.cfg.S3Prefix
-		}
-		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
-			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
-		}
-		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
-			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
-		}
-	}
+	applyGlobalS3Default(&j, s.cfg)
 	if err := validateSyncJob(j, conn); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
@@ -438,27 +423,7 @@ func (s *Server) handleUpdateSyncJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applySyncSchemaDefault(&j, conn)
-	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
-		if strings.TrimSpace(j.S3Bucket) == "" {
-			j.S3Bucket = s.cfg.S3Bucket
-		}
-		if strings.TrimSpace(j.S3Endpoint) == "" {
-			j.S3Endpoint = s.cfg.S3Endpoint
-			j.S3PathStyle = s.cfg.S3PathStyle
-		}
-		if strings.TrimSpace(j.S3Region) == "" {
-			j.S3Region = s.cfg.S3Region
-		}
-		if strings.TrimSpace(j.S3Prefix) == "" {
-			j.S3Prefix = s.cfg.S3Prefix
-		}
-		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
-			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
-		}
-		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
-			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
-		}
-	}
+	applyGlobalS3Default(&j, s.cfg)
 	if err := validateSyncJob(j, conn); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return

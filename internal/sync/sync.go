@@ -29,18 +29,18 @@ import (
 var dltRunnerScript string
 
 type Runner struct {
-	Snapshot        *model.SyncJob
-	PinRuntimeState bool // True only for retries (pinned start watermark/asset) or isolated backfill copies.
-	RunContext      *model.RunContext
+	Snapshot         *model.SyncJob
+	PinRuntimeState  bool // True only for retries (pinned start watermark/asset) or isolated backfill copies.
+	RunContext       *model.RunContext
 	LogicalPeriod    string
 	BeforeCommitHook func(stage string)
-	SecretDir       string
-	Store          *store.Store
-	Engine         *engine.Engine
-	DataDir        string
-	DuckLake       *ducklake.Manager
-	TestCrashPoint string
-	OnProgress     func(wsID string, ev map[string]any)
+	SecretDir        string
+	Store            *store.Store
+	Engine           *engine.Engine
+	DataDir          string
+	DuckLake         *ducklake.Manager
+	TestCrashPoint   string
+	OnProgress       func(wsID string, ev map[string]any)
 }
 
 func (r *Runner) emitProgress(wsID, jobID, runKey, stage, status string, rows int64, started time.Time, msg string) {
@@ -437,9 +437,9 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 		"family": family, "dialect": conn.Dialect, "ssl_mode": conn.SSLMode, "query_timeout": conn.QueryTimeoutSec,
 		"source_schema": job.SourceSchema, "source_table": job.SourceTable,
 		"primary_key": job.PrimaryKey, "cursor_field": job.CursorField, "mode": job.Mode,
-		"watermark":       job.ConfirmedWatermark,
-		"pipeline_name":   pipelineName, "pipelines_dir": pipelinesDir,
-		"bucket_url":      bucketURL, "dataset_name": "data",
+		"watermark":     job.ConfirmedWatermark,
+		"pipeline_name": pipelineName, "pipelines_dir": pipelinesDir,
+		"bucket_url": bucketURL, "dataset_name": "data",
 		"resource_name":   job.TargetTable,
 		"column_mappings": job.ColumnMappings,
 	}
