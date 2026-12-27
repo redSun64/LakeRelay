@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"github.com/redSun64/agent-data-studio/internal/dagster"
+	"github.com/redSun64/agent-data-studio/internal/model"
 	"github.com/redSun64/agent-data-studio/internal/store"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,14 +21,18 @@ func TestLocalPasswordAccess(t *testing.T) {
 	t.Setenv("ADS_ADMIN_USERNAME", "root")
 	pw := randomToken("", 18)
 	t.Setenv("ADS_ADMIN_PASSWORD", pw)
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	driver := "sqlite"
+	if os.Getenv("ADS_TEST_POSTGRES") != "" {
+		driver = "postgres"
+	}
+	db, err := store.OpenConfigured(driver, filepath.Join(t.TempDir(), "test.db"), os.Getenv("ADS_TEST_POSTGRES"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	s := &Server{store: db, identity: newIdentity(db.DB()), hub: NewHub()}
 	h := s.routes()
-	call := func(path string, cookie *http.Cookie, u newAccount, status int) *httptest.ResponseRecorder {
+	call := func(path string, cookie *http.Cookie, u any, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		body, _ := json.Marshal(u)
 		req := httptest.NewRequest("POST", path, strings.NewReader(string(body)))
@@ -58,6 +64,36 @@ func TestLocalPasswordAccess(t *testing.T) {
 	if err != nil || role != "developer" {
 		t.Fatal(err, role)
 	}
+	other, err := db.CreateWorkspace(t.Context(), model.Workspace{Slug: "other", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := map[string]string{"ID": id, "WorkspaceID": other.ID, "Role": "developer"}
+	call("/api/users/assign", session, member, 403)
+	call("/api/users/assign", admin, member, 200)
+	member["Role"] = "admin"
+	call("/api/users/assign", admin, member, 409)
+	var got string
+	if db.DB().QueryRow("SELECT role FROM workspace_members WHERE user_id=? AND workspace_id=?", id, other.ID).Scan(&got) != nil || got != "developer" {
+		t.Fatal("duplicate assignment changed role")
+	}
+	call(create, admin, newAccount{Username: "another", Password: randomToken("", 18), WorkspaceID: other.ID, Role: "developer"}, 201)
+	const change = "/api/users/password"
+	next := randomToken("", 16)
+	call(change, session, map[string]string{"CurrentPassword": "wrong", "Password": next}, 400)
+	call(change, session, map[string]string{"ID": "other", "Password": next}, 403)
+	second := call(login, nil, dev, 200).Result().Cookies()[0]
+	call(change, session, map[string]string{"CurrentPassword": dev.Password, "Password": next}, 200)
+	call(create, second, dev, 401)
+	call(login, nil, dev, 401)
+	dev.Password = next
+	session = call(login, nil, dev, 200).Result().Cookies()[0]
+	replacement := randomToken("", 16)
+	call(change, admin, map[string]string{"ID": id, "Password": replacement}, 200)
+	call(create, session, dev, 401)
+	call(login, nil, dev, 401)
+	dev.Password = replacement
+	session = call(login, nil, dev, 200).Result().Cookies()[0]
 	if _, err = db.DB().Exec("UPDATE users SET disabled=1 WHERE id=?", id); err != nil {
 		t.Fatal(err)
 	}

@@ -64,11 +64,11 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 	db := s.store.DB()
 	c := r.Context()
 	if r.Method == "GET" {
-		q := "SELECT u.id,u.name,u.email,u.platform,u.disabled,coalesce(m.role,'') FROM users u LEFT JOIN workspace_members m ON m.user_id=u.id AND m.workspace_id=?"
+		q := "SELECT u.id,u.name,u.email,u.platform,u.disabled,u.issuer=?,coalesce(m.role,'') FROM users u LEFT JOIN workspace_members m ON m.user_id=u.id AND m.workspace_id=?"
 		if ws != "" {
 			q += " WHERE m.role IS NOT NULL"
 		}
-		rows, e := db.QueryContext(c, q, ws)
+		rows, e := db.QueryContext(c, q, localIssuer, ws)
 		if e != nil {
 			http.Error(w, "读取失败", 500)
 			return
@@ -77,7 +77,7 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 		list := []account{}
 		for rows.Next() {
 			var a account
-			if rows.Scan(&a.ID, &a.Name, &a.Email, &a.Platform, &a.Disabled, &a.Role) != nil {
+			if rows.Scan(&a.ID, &a.Name, &a.Email, &a.Platform, &a.Disabled, &a.Local, &a.Role) != nil {
 				http.Error(w, "读取失败", 500)
 				return
 			}
@@ -163,4 +163,55 @@ func (s *Server) identityRoutes(r chi.Router) {
 		}
 		http.Redirect(w, r, "/", 303)
 	})
+}
+
+// Platform management only exposes workspace names and membership, not workspace data.
+func (s *Server) assignmentSpaces(w http.ResponseWriter, r *http.Request) {
+	u := s.current(r)
+	if u.Platform != 1 || principalFrom(r).UserID != u.ID {
+		denied(w)
+		return
+	}
+	rows, err := s.store.DB().QueryContext(r.Context(), "SELECT w.id,w.name,w.slug,coalesce(m.role,'') FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id=w.id AND m.user_id=? ORDER BY w.name", r.URL.Query().Get("user"))
+	if err != nil {
+		http.Error(w, "读取空间失败", 500)
+		return
+	}
+	defer rows.Close()
+	type entry struct{ ID, Name, Slug, Role string }
+	list := []entry{}
+	for rows.Next() {
+		var v entry
+		if rows.Scan(&v.ID, &v.Name, &v.Slug, &v.Role) != nil {
+			http.Error(w, "读取空间失败", 500)
+			return
+		}
+		list = append(list, v)
+	}
+	if rows.Err() != nil {
+		http.Error(w, "读取空间失败", 500)
+		return
+	}
+	writeJSON(w, 200, list)
+}
+func (s *Server) assignWorkspace(w http.ResponseWriter, r *http.Request) {
+	u := s.current(r)
+	var in struct{ ID, WorkspaceID, Role string }
+	if u.Platform != 1 || principalFrom(r).UserID != u.ID || decodeJSON(r, &in) != nil || in.ID == u.ID || (in.Role != "admin" && in.Role != "developer") {
+		denied(w)
+		return
+	}
+	res, err := s.store.DB().ExecContext(r.Context(), `INSERT INTO workspace_members(workspace_id,user_id,role)
+ SELECT w.id,u.id,? FROM workspaces w CROSS JOIN users u WHERE w.id=? AND u.id=? AND u.disabled=0
+ ON CONFLICT(workspace_id,user_id) DO NOTHING`, in.Role, in.WorkspaceID, in.ID)
+	if err != nil {
+		writeError(w, 500, "assignment_failed", "加入空间失败")
+		return
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		writeError(w, 409, "not_available", "已是空间成员或账号不可用")
+		return
+	}
+	s.audit(in.WorkspaceID, "access", "info", u.ID, "assign_member", in.ID, 0, in.Role)
+	writeJSON(w, 200, true)
 }

@@ -386,7 +386,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		var active int
-		return s.store.DB().QueryRowContext(r.Context(), `SELECT 1 FROM workspace_members m JOIN users u ON m.user_id=u.id WHERE u.id=? AND u.disabled=0 AND m.workspace_id=? AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND expiry>?)`, p.UserID, ws.ID, hashToken(cookie.Value), time.Now().Unix()).Scan(&active) == nil
+		return s.store.DB().QueryRowContext(r.Context(), `SELECT 1 FROM workspace_members m JOIN users u ON m.user_id=u.id WHERE u.id=? AND u.disabled=0 AND u.session_version=? AND m.workspace_id=? AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND expiry>?)`, p.UserID, s.identity.GetInt(r.Context(), "version"), ws.ID, hashToken(cookie.Value), time.Now().Unix()).Scan(&active) == nil
 	})
 }
 

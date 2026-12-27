@@ -131,6 +131,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Put(c, "uid", id)
+	a.Remove(c, "version")
 	http.Redirect(w, r, "/", 303)
 }
 func (s *Server) provision(c context.Context, issuer, sub, name, email string) (string, error) {
@@ -160,6 +161,7 @@ func (s *Server) provision(c context.Context, issuer, sub, name, email string) (
 }
 
 type account struct {
+	Local                 bool
 	ID, Name, Email, Role string
 	Platform, Disabled    int
 }
@@ -167,7 +169,7 @@ type account struct {
 func (s *Server) current(r *http.Request) (u account) {
 	c := r.Context()
 	if s.identity != nil {
-		e := s.store.DB().QueryRowContext(c, "SELECT id,name,email,platform FROM users WHERE id=? AND disabled=0", s.identity.GetString(c, "uid")).Scan(&u.ID, &u.Name, &u.Email, &u.Platform)
+		e := s.store.DB().QueryRowContext(c, "SELECT id,name,email,platform,issuer=? FROM users WHERE id=? AND disabled=0 AND session_version=?", localIssuer, s.identity.GetString(c, "uid"), s.identity.GetInt(c, "version")).Scan(&u.ID, &u.Name, &u.Email, &u.Platform, &u.Local)
 		if e != nil {
 			return account{}
 		}

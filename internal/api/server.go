@@ -142,9 +142,12 @@ func (s *Server) routes() http.Handler {
 	r.Route("/api", func(api chi.Router) {
 		api.Use(s.authAPI)
 		api.Get("/users", s.accounts)
+		api.Get("/users/workspaces", s.assignmentSpaces)
+		api.Post("/users/assign", s.assignWorkspace)
 		api.Post("/users", s.accounts)
 		if s.identity != nil && s.identity.password != nil {
 			api.Post("/users/create", s.createUser)
+			api.Post("/users/password", s.updatePassword)
 		}
 		api.Get("/system/info", s.handleSystemInfo)
 		api.Get("/system/backup", s.handleBackup)

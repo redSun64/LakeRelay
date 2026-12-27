@@ -1,5 +1,8 @@
+import { PasswordDialog } from "./PasswordDialog";
 import { useContext, useEffect, useState } from "react";
 import {
+  KeyRound,
+  PanelsTopLeft,
   Check,
   ChevronsUpDown,
   Copy,
@@ -74,7 +77,7 @@ export function Switcher({
   spaces: Space[];
   change: (id: string) => void;
 }) {
-  const { me, role } = useAccess(space.id);
+  const { me } = useAccess(space.id);
   const [open, toggle] = useState(false),
     [create, show] = useState(false),
     [query, search] = useState(""),
@@ -94,17 +97,12 @@ export function Switcher({
         <PopoverTrigger asChild>
           <button
             aria-label="切换工作空间"
-            className="mt-3 flex w-full items-center gap-2 rounded-lg border bg-background p-2 text-left shadow-xs hover:bg-accent group-data-[collapsible=icon]:mt-1 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:p-0"
+            title={space.name}
+            className="mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13.5px] hover:bg-sidebar-accent group-data-[collapsible=icon]:justify-center"
           >
-            <Icon name={space.name} />
-            <span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
-              <strong className="block truncate text-sm font-medium">
-                {space.name}
-              </strong>
-              <span className="block truncate text-xs text-muted-foreground">
-                {role ? label(role) + " · " : ""}
-                {space.slug}
-              </span>
+            <PanelsTopLeft className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">
+              {space.name}
             </span>
             <ChevronsUpDown className="size-4 text-muted-foreground group-data-[collapsible=icon]:hidden" />
           </button>
@@ -227,44 +225,61 @@ export function Profile({ space }: { space: string }) {
   useEffect(() => {
     if (me) localStorage.setItem("ads:last:" + me.ID, space);
   }, [me, space]);
+  const [changing, change] = useState(false),
+    [menu, setMenu] = useState(false);
   if (!me) return null;
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <SidebarMenuButton className="h-12 border-t" tooltip={title(me)}>
-          <Icon name={title(me)} round />
-          <span className="flex-1 truncate">
-            {title(me)}
-            <small className="block text-muted-foreground">
-              {me.Platform ? "平台管理员" : label(role || "")}
-            </small>
-          </span>
-          <ChevronsUpDown />
-        </SidebarMenuButton>
-      </PopoverTrigger>
-      <PopoverContent side="top">
-        <p className="truncate px-2 py-2 text-xs text-muted-foreground">
-          {me.Email || me.ID}
-        </p>
-        <button
-          className={style}
-          onClick={() =>
-            navigator.clipboard
-              .writeText(me.ID)
-              .then(() => toast.success("用户 ID 已复制"))
-          }
-        >
-          <Copy className="size-4" />
-          复制用户 ID
-        </button>
-        <form action="/auth/logout" method="post">
-          <button className={style}>
-            <LogOut className="size-4" />
-            退出登录
+    <>
+      <Popover open={menu} onOpenChange={setMenu}>
+        <PopoverTrigger asChild>
+          <SidebarMenuButton className="h-12 border-t" tooltip={title(me)}>
+            <Icon name={title(me)} round />
+            <span className="flex-1 truncate">
+              {title(me)}
+              <small className="block text-muted-foreground">
+                {me.Platform ? "平台管理员" : label(role || "")}
+              </small>
+            </span>
+            <ChevronsUpDown />
+          </SidebarMenuButton>
+        </PopoverTrigger>
+        <PopoverContent side="top">
+          <p className="truncate px-2 py-2 text-xs text-muted-foreground">
+            {me.Email || me.ID}
+          </p>
+          <button
+            className={style}
+            onClick={() =>
+              navigator.clipboard
+                .writeText(me.ID)
+                .then(() => toast.success("用户 ID 已复制"))
+            }
+          >
+            <Copy className="size-4" />
+            复制用户 ID
           </button>
-        </form>
-      </PopoverContent>
-    </Popover>
+          {me.Local && me.password && (
+            <button
+              className={style}
+              onClick={() => {
+                setMenu(false);
+                change(true);
+              }}
+            >
+              <KeyRound className="size-4" />
+              修改密码
+            </button>
+          )}
+          <form action="/auth/logout" method="post">
+            <button className={style}>
+              <LogOut className="size-4" />
+              退出登录
+            </button>
+          </form>
+        </PopoverContent>
+      </Popover>
+      {changing && <PasswordDialog close={() => change(false)} />}
+    </>
   );
 }
 function Choice({
@@ -302,6 +317,13 @@ export function Members({ space }: { space: Space }) {
     [filter, setFilter] = useState("all");
   const [members, setMembers] = useState<User[]>([]),
     [users, setUsers] = useState<User[]>([]);
+  const [reset, setReset] = useState<User | null>(null),
+    [existing, setExisting] = useState<User | null>(null);
+  const [choices, setChoices] = useState<
+      { ID: string; Name: string; Slug: string; Role: string }[]
+    >([]),
+    [destination, setDestination] = useState(""),
+    [loadingSpaces, loading] = useState(false);
   const [creating, create] = useState(false),
     [initialRole, assign] = useState("developer"),
     [creationError, report] = useState("");
@@ -312,6 +334,31 @@ export function Members({ space }: { space: Space }) {
   const [status, setStatus] = useState("loading"),
     [busy, setBusy] = useState(false);
   const path = "/api/workspaces/" + encodeURIComponent(space.id) + "/members";
+  async function openAssignment(user: User | null) {
+    setExisting(user);
+    assign("developer");
+    report("");
+    setDestination("");
+    setChoices([]);
+    create(true);
+    loading(true);
+    try {
+      const all: typeof choices = await load(
+        "/api/users/workspaces?user=" + encodeURIComponent(user?.ID || ""),
+      );
+      const available = all.filter((x) => !x.Role);
+      setChoices(available);
+      setDestination(
+        available.find((x) => x.ID === space.id)?.ID ||
+          available[0]?.ID ||
+          (user ? "" : "none"),
+      );
+    } catch {
+      report("无法加载空间列表，请重试");
+    } finally {
+      loading(false);
+    }
+  }
   async function refresh() {
     try {
       const [a, b] = await Promise.all([
@@ -389,9 +436,7 @@ export function Members({ space }: { space: Space }) {
           {!!me.Platform && me.password && (
             <Button
               onClick={() => {
-                create(true);
-                report("");
-                assign(role === "admin" ? "developer" : "none");
+                void openAssignment(null);
               }}
             >
               <Plus />
@@ -541,6 +586,23 @@ export function Members({ space }: { space: Space }) {
                       >
                         复制用户 ID
                       </button>
+                      {platform && u.ID !== me.ID && !u.Disabled && (
+                        <button
+                          className={style}
+                          onClick={() => openAssignment(u)}
+                        >
+                          加入工作空间
+                        </button>
+                      )}
+                      {platform &&
+                        me.password &&
+                        u.Local &&
+                        !u.Platform &&
+                        u.ID !== me.ID && (
+                          <button className={style} onClick={() => setReset(u)}>
+                            重置密码
+                          </button>
+                        )}
                       {u.ID !== me.ID && !(platform && u.Platform) && (
                         <button
                           className={style + " text-destructive"}
@@ -577,12 +639,15 @@ export function Members({ space }: { space: Space }) {
           共 {shown.length} 位{platform ? "用户" : "成员"}
         </footer>
       </div>
+      {reset && <PasswordDialog target={reset} close={() => setReset(null)} />}
       <Dialog open={creating} onOpenChange={create}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>新增用户</DialogTitle>
+            <DialogTitle>{existing ? "加入工作空间" : "新增用户"}</DialogTitle>
             <DialogDescription>
-              创建可直接登录的内部账号，无需邮箱验证。
+              {existing
+                ? "为「" + title(existing) + "」选择一个尚未加入的工作空间。"
+                : "创建可直接登录的内部账号，无需邮箱验证。"}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -593,18 +658,32 @@ export function Members({ space }: { space: Space }) {
               report("");
               const data = Object.fromEntries(new FormData(e.currentTarget));
               try {
-                await load("/api/users/create", "POST", {
-                  ...data,
-                  ...(initialRole === "none"
-                    ? {}
-                    : { workspaceID: space.id, role: initialRole }),
-                });
+                if (existing) {
+                  await load("/api/users/assign", "POST", {
+                    id: existing.ID,
+                    workspaceID: destination,
+                    role: initialRole,
+                  });
+                } else {
+                  await load("/api/users/create", "POST", {
+                    ...data,
+                    ...(destination === "none"
+                      ? {}
+                      : { workspaceID: destination, role: initialRole }),
+                  });
+                }
                 create(false);
                 search("");
                 setFilter("all");
-                tab(initialRole === "none");
+                tab(destination !== space.id || role !== "admin");
                 await refresh();
-                toast.success("已创建用户 " + data.username);
+                toast.success(
+                  (existing ? title(existing) : data.username) +
+                    (destination === "none"
+                      ? " 已创建"
+                      : " 已加入 " +
+                        choices.find((x) => x.ID === destination)?.Name),
+                );
               } catch (err) {
                 report((err as Error).message);
               } finally {
@@ -612,42 +691,62 @@ export function Members({ space }: { space: Space }) {
               }
             }}
           >
-            <label>
-              用户名
-              <Input
-                autoComplete="off"
-                className="mt-2"
-                name="username"
-                required
-                maxLength={32}
-                placeholder="姓名或登录名"
-              />
-              <span className="text-xs text-muted-foreground">
-                支持中文、字母、数字、点、短横线和下划线
-              </span>
-            </label>
-            <label>
-              密码
-              <Input
-                className="mt-2"
-                type="password"
-                name="password"
-                required
-                minLength={8}
-                autoComplete="new-password"
-                placeholder="至少 8 个字符，最多 72 字节"
-              />
-            </label>
-            <div className="grid gap-2">
-              <span>加入「{space.name}」</span>
-              <Choice
-                value={initialRole}
-                change={assign}
-                options={[
-                  ...(role === "admin" ? roles : []),
-                  ["none", "暂不加入空间"],
-                ]}
-              />
+            {!existing && (
+              <>
+                <label>
+                  用户名
+                  <Input
+                    autoComplete="off"
+                    className="mt-2"
+                    name="username"
+                    required
+                    maxLength={32}
+                    placeholder="姓名或登录名"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    支持中文、字母、数字、点、短横线和下划线
+                  </span>
+                </label>
+                <label>
+                  密码
+                  <Input
+                    className="mt-2"
+                    type="password"
+                    name="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="至少 8 个字符，最多 72 字节"
+                  />
+                </label>
+              </>
+            )}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+              <div className="grid min-w-0 gap-2 [&_button]:w-full">
+                <span>工作空间</span>
+                {loadingSpaces ? (
+                  <span>正在加载…</span>
+                ) : existing && !choices.length ? (
+                  <span className="text-muted-foreground">
+                    暂无可加入的空间
+                  </span>
+                ) : (
+                  <Choice
+                    value={destination}
+                    change={setDestination}
+                    options={[
+                      ...choices.map((x) => [x.ID, x.Name + " · " + x.Slug]),
+                      ...(existing ? [] : [["none", "暂不加入空间"]]),
+                    ]}
+                  />
+                )}
+              </div>
+              {destination !== "none" && destination && (
+                <div className="grid gap-2 [&_button]:w-full">
+                  <span>空间角色</span>
+                  <Choice value={initialRole} change={assign} options={roles} />
+                </div>
+              )}
             </div>
             {creationError && (
               <p role="alert" className="text-destructive">
@@ -662,7 +761,9 @@ export function Members({ space }: { space: Space }) {
               >
                 取消
               </Button>
-              <Button disabled={busy}>{busy ? "正在创建…" : "确认创建"}</Button>
+              <Button disabled={busy || loadingSpaces || !destination}>
+                {busy ? "正在保存…" : existing ? "确认加入" : "确认创建"}
+              </Button>
             </div>
           </form>
         </DialogContent>

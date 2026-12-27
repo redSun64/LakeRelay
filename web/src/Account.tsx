@@ -1,8 +1,10 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
+import { PasswordDialog } from "./PasswordDialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 export type User = {
+  Local: boolean;
   password?: boolean;
   roles: Record<string, string>;
   ID: string;
@@ -34,6 +36,7 @@ function Exit() {
   );
 }
 export function Gate({ children }: { children: ReactNode }) {
+  const [changing, change] = useState(false);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [state, set] = useState<{
@@ -99,6 +102,12 @@ export function Gate({ children }: { children: ReactNode }) {
             >
               复制用户 ID
             </Button>
+            {state.user?.Local && state.password && (
+              <Button variant="outline" onClick={() => change(true)}>
+                修改密码
+              </Button>
+            )}
+            {changing && <PasswordDialog close={() => change(false)} />}
             <Exit />
           </>
         ) : (
