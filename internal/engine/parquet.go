@@ -271,3 +271,35 @@ func (e *Engine) ScalarString(ctx context.Context, files []string, expr string) 
 	}
 	return val.String, nil
 }
+
+// ExportSnapshot reads the exact same immutable input files as a warehouse query.
+func (e *Engine) ExportSnapshot(ctx context.Context, pin model.AssetPin, format, path string) error {
+	pins, err := e.ResolvePins(ctx, []model.AssetPin{pin})
+	if err != nil {
+		return err
+	}
+	if len(pins) != 1 || pins[0].AssetID != pin.AssetID {
+		return fmt.Errorf("快照解析失败")
+	}
+	files := pins[0].Files
+	if len(files) == 0 && pins[0].Path != "" {
+		files = []string{pins[0].Path}
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("未找到可导出的快照文件")
+	}
+	if format == "parquet" {
+		_, err = e.ConsolidateParquet(ctx, files, path)
+		return err
+	}
+	if format != "csv" {
+		return fmt.Errorf("不支持的导出格式")
+	}
+	db, err := sql.Open("duckdb", ":memory:")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.ExecContext(ctx, "COPY (SELECT * FROM "+parquetReadExpr(files)+") TO "+quoteString(path)+" (FORMAT CSV, HEADER TRUE)")
+	return err
+}

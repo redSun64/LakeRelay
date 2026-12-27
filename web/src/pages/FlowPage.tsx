@@ -1234,17 +1234,13 @@ export function FlowPage() {
           <Rocket />
           发布
         </Button>
-        <DropdownMenu>
+        {((production && isUnified) || canPauseFlow || needsMigration) && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="icon-sm" variant="outline" aria-label="更多操作" disabled={busy}>
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={() => switchFlow(suggest(w))}>
-              <Plus className="mr-2 h-3.5 w-3.5" />
-              新建流程
-            </DropdownMenuItem>
             {production && isUnified && (
               <DropdownMenuItem
                 disabled={busy || !date || !f.steps.length}
@@ -1270,7 +1266,7 @@ export function FlowPage() {
               </>
             )}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
       </Head>
 
       {/* 3-Column DataWorks DAG Workbench */}

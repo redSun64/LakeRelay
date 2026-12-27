@@ -240,12 +240,6 @@ export function EndpointsPage() {
       <PageHeader
         title="MCP 端点与发布快照"
         description="按场景拆分多个端点，独立配置鉴权、按数据源分组授权工具与发布不可变快照。"
-        actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus />
-            新建端点
-          </Button>
-        }
       />
 
       {state.focus && workspace.tools.some((t) => t.id === state.focus) && (

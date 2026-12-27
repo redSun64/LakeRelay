@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileCode2,
   FileUp,
+  Download,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -25,6 +26,7 @@ import {
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -159,6 +161,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
   const [draftModelFromCurrent, setDraftModelFromCurrent] = useState(false);
   const [q, search] = useState("");
   const [result, setResult] = useState<Result>();
+  const [exporting,setExporting]=useState(false)
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [params, bind] = useState<Record<string, string>>(() =>
@@ -906,24 +909,6 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
   return (
     <>
       <Head title={pageTitle} description={pageDescription}>
-        {isModels && production && allAssets.length > 0 && !model && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void createExampleModels()}
-            title="向当前工作空间创建 stg_orders 与 mart_store_sales 示例模型"
-          >
-            <Sparkles />
-            创建示例模型
-          </Button>
-        )}
-        {!isSql && (
-          <Button size="sm" variant="outline" onClick={openCreateFolder}>
-            <FolderPlus />
-            新建目录
-          </Button>
-        )}
         {isCatalog && (
           <Button size="sm" variant="outline" onClick={() => go("import")}>
             <FileUp />
@@ -948,12 +933,6 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
               </kbd>
             </Button>
           </>
-        )}
-        {isModels && (
-          <Button size="sm" onClick={() => openSaveModelDialog(false)}>
-            <Plus />
-            新建模型
-          </Button>
         )}
       </Head>
 
@@ -980,20 +959,20 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                       SQL 模型
                     </span>
                     <div className="flex items-center gap-0.5">
-                      <button
+                      <Button size="icon-xs" variant="ghost"
                         onClick={openCreateFolder}
                         title="新建目录"
                         className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button size="icon-xs" variant="ghost"
                         onClick={() => openSaveModelDialog(false)}
                         title="新建 SQL 模型"
                         className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div className="space-y-0.5">
@@ -1177,13 +1156,13 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                     </span>
                     {!isSource && (
                       <div className="flex items-center gap-0.5">
-                        <button
+                        <Button size="icon-xs" variant="ghost"
                           onClick={openCreateFolder}
                           title="新建目录"
                           className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           <FolderPlus className="h-3.5 w-3.5" />
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -1521,7 +1500,27 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                       <SquareTerminal />
                       {assetModel ? "编辑模型" : "SQL 查询"}
                     </Button>
-                    <Button size="sm" onClick={() => createToolFromAsset(activeAsset)}>
+                    {production&&!isDirectAsset&&(
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" variant="outline" disabled={exporting}>
+                          <Download/>{exporting?"导出中…":"导出表"}<ChevronDown/>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {(["csv","parquet"] as const).map(format=>(
+                          <DropdownMenuItem key={format} onSelect={async()=>{
+                            setExporting(true)
+                            try{
+                              await api.exportTable(w.id,activeAsset.id,activeAsset.name,format)
+                            }catch(err){toast.error(err instanceof Error?err.message:String(err))}
+                            finally{setExporting(false)}
+                          }}>{format==="csv"?"CSV · UTF-8":"Parquet · 保留字段类型"}</DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                  <Button size="sm" onClick={() => createToolFromAsset(activeAsset)}>
                       <Wrench />
                       创建工具
                     </Button>
@@ -1729,9 +1728,6 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                   查看字段结构、样本数据与上下游血缘；切换连接可浏览外部只读表。
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => go("import")}>
-                    <FileUp /> 导入文件
-                  </Button>
                   <Button size="sm" variant="outline" onClick={() => go("sql")}>
                     <SquareTerminal /> 打开 SQL 编辑器
                   </Button>
@@ -2067,9 +2063,6 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                   SQL 模型将经过验证的加工逻辑固化为可物化、可测试、可发布的资产版本。可以先从左侧新建模型或创建示例模型开始。
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button size="sm" onClick={() => openSaveModelDialog(false)}>
-                    <Plus /> 新建模型
-                  </Button>
                   {production && allAssets.length > 0 && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void createExampleModels()}>
                       <Sparkles /> 创建示例模型

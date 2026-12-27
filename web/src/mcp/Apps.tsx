@@ -84,12 +84,7 @@ function Plot({
   rows: Row[];
   raw?: boolean;
 }) {
-  const el = useRef<HTMLDivElement>(null);
-  const table = raw || c.kind === "table";
-  useEffect(() => {
-    if (!table && el.current) return paint(el.current, c, rows);
-  }, [c, rows, table]);
-  if (table) {
+  if (raw || c.kind === "table") {
     const keys = raw ? Object.keys(rows[0] ?? {}) : [c.x, ...c.y];
     return (
       <div className="max-h-[330px] overflow-auto">
@@ -114,13 +109,23 @@ function Plot({
       </div>
     );
   }
-  return (
-    <div
-      ref={el}
-      className="h-[330px] overflow-auto text-xs [&_table]:w-full [&_th]:text-left [&_th]:bg-muted [&_th]:sticky [&_th]:top-0 [&_td]:border-b [&_td]:whitespace-nowrap [&_td]:p-2 [&_th]:p-2"
-    />
-  );
+  return <ChartSurface key={c.kind} c={c} rows={rows} />;
 }
+
+// Keep imperative chart DOM separate from the React-managed table.
+function ChartSurface({ c, rows }: { c: Chart; rows: Row[] }) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const host = el.current!;
+    const dispose = paint(host, c, rows);
+    return () => {
+      dispose?.();
+      host.replaceChildren();
+    };
+  }, [c, rows]);
+  return <div ref={el} className="h-[330px] overflow-auto text-xs" />;
+}
+
 export default function Apps() {
   const { workspace: ws, refreshWorkspace, dispatch } = useStudio();
   const tools = ws.tools.filter((t) => t.kind === "sql"),

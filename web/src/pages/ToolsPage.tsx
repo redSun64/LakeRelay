@@ -3,7 +3,6 @@ import { useRef, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   BarChartHorizontal,
-  Bot,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -54,7 +53,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { CodeEditor } from "@/components/code-editor";
 import { DbIcon } from "@/components/db-icon";
-import { CopyButton, DialectBadge, StatusDot } from "@/components/studio-bits";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CopyButton, DialectBadge } from "@/components/studio-bits";
 import { toToolSpec } from "@/lib/spec";
 import { query, quote } from "@/lib/query";
 import { defaultSchemaForConnection, quoteIdent } from "@/lib/connections";
@@ -780,7 +780,7 @@ export function ToolsPage() {
   return (
     <div className="grid items-start grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
       {/* Left compact list — mirrors database-mcp-studio */}
-      <aside className="flex flex-col gap-3 rounded-lg border bg-card p-3">
+      <aside className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-semibold tabular-nums">
             工具列表 ({filteredTools.length})
@@ -862,7 +862,7 @@ export function ToolsPage() {
             dispatch({ type: "SET_TOOL_FILTER_CONN", connectionId: v })
           }
         >
-          <SelectTrigger className="h-7.5 text-2xs">
+          <SelectTrigger className="h-7.5 w-full min-w-0 text-2xs">
             <SelectValue placeholder="全部数据源" />
           </SelectTrigger>
           <SelectContent>
@@ -888,40 +888,35 @@ export function ToolsPage() {
           </SelectContent>
         </Select>
 
-        <div className="flex-1 space-y-1 max-h-[68vh] overflow-y-auto pr-0.5">
+        <div className="min-w-0 space-y-0.5 max-h-[68vh] overflow-x-hidden overflow-y-auto">
           {filteredTools.map((tool) => {
             const active = draft?.id === tool.id;
             const conn = workspace.connections.find(
               (c) => c.id === tool.connectionId,
             );
             return (
-              <Button variant="surface" size="fit"
-                key={tool.id}
-                onClick={() => dispatch({ type: "SELECT_TOOL", id: tool.id })}
-                className={`w-full rounded-md px-2.5 py-2 text-left transition-colors ${
-                  active
-                    ? "bg-muted text-foreground"
-                    : "hover:bg-muted/50 text-muted-foreground"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span
-                    className={`truncate font-mono text-2xs ${active ? "font-semibold text-foreground" : "font-medium text-foreground/90"}`}
+              <Tooltip key={tool.id}>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="surface"
+                    size="fit"
+                    aria-pressed={active}
+                    onClick={() => dispatch({ type: "SELECT_TOOL", id: tool.id })}
+                    className="w-full rounded-md px-2.5 py-2 text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
                   >
-                    {tool.name}
+                    <span className="min-w-0 flex-1 truncate text-left font-mono text-2xs">
+                      {tool.name}
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="grid gap-1">
+                  <span className="break-all font-mono">{tool.name}</span>
+                  <span className="break-all">
+                    {conn?.name ?? "—"} · {tool.status === "published" ? "已发布" : tool.status === "modified" ? "已修改" : "草稿"}
+                    {tool.createdBy === "agent" ? " · Agent 创建" : ""}
                   </span>
-                  {tool.createdBy === "agent" && (
-                    <Bot className="h-3 w-3 shrink-0 text-muted-foreground" />
-                  )}
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-1.5 text-3xs">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-mono text-muted-foreground">
-                    {conn && <DbIcon kind={conn.kind} size="xs" />}
-                    <span className="truncate">{conn?.name || "—"}</span>
-                  </span>
-                  <StatusDot status={tool.status} label="" />
-                </div>
-              </Button>
+                </TooltipContent>
+              </Tooltip>
             );
           })}
           {filteredTools.length === 0 && (
@@ -2101,16 +2096,7 @@ export function ToolsPage() {
               支持直连企业只读库（零 ETL）、Redis 命令、HTTP API
               或查询平台内置存储的分析库。
             </p>
-            <Button
-              size="sm"
-              onClick={() => {
-                const first = queryableConnections[0];
-                if (first) handleNewToolFromConnection(first.id);
-                else dispatch({ type: "SET_PAGE", page: "connections" });
-              }}
-            >
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> 新建工具
-            </Button>
+
           </div>
         )}
       </section>

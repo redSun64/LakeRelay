@@ -1145,9 +1145,6 @@ export function SyncPanel() {
               <Button variant="outline" size="sm" onClick={() => dispatch({ type: "SET_PAGE", page: "tools" })}>
                 创建直连工具
               </Button>
-              <Button size="sm" onClick={() => openWizard(undefined, "batch")}>
-                <Plus /> 新建离线同步
-              </Button>
             </div>
           </CardContent>
         </Card>

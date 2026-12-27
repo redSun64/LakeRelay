@@ -130,6 +130,21 @@ export interface CDCBatch {
 }
 
 export const api = {
+  exportTable: async (ws:string,id:string,name:string,format:"csv"|"parquet")=>{
+    const resp=await fetch(API_BASE+"/workspaces/"+encodeURIComponent(ws)+"/assets/"+encodeURIComponent(id)+"/export?format="+format,{
+      headers:accessToken?{Authorization:"Bearer "+accessToken}:{},
+    })
+    if(!resp.ok || !resp.headers.get("content-disposition")?.startsWith("attachment")){
+      const data=await resp.json().catch(()=>null)
+      throw new Error(data?.error?.message??"导出失败，请检查访问权限")
+    }
+    const url=URL.createObjectURL(await resp.blob())
+    const a=document.createElement("a")
+    a.href=url
+    a.download=name+"."+format
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  },
   health: () => request<{ status: string; mode: string; version: string; commit: string }>("/health"),
   listWorkspaces: () => request<{ workspaces: BackendWorkspaceSummary[] }>("/workspaces"),
   createWorkspace: (input: { slug: string; name: string; description?: string }) =>
