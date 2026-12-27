@@ -208,7 +208,7 @@ func (s *Server) routes() http.Handler {
 			ws.Get("/impact", s.handleImpactAnalysis)
 			ws.Get("/assets/{assetId}", s.handleGetAsset)
 			ws.Patch("/assets/{assetId}", s.handlePatchAsset)
-			ws.Get("/assets/{assetId}/export", s.handleAssetExport)
+			ws.Post("/assets/{assetId}/export", s.handleAssetExport)
 			ws.Get("/assets/{assetId}/versions", s.handleListAssetVersions)
 			ws.Post("/import/preview", s.handleImportPreview)
 			ws.Post("/import", s.handleImport)

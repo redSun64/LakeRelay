@@ -464,11 +464,13 @@ export function ImportExportPage() {
                             <Badge variant={j.status === "completed" ? "default" : j.status === "failed" ? "destructive" : "outline"}>
                               {j.status === "completed"
                                 ? "已完成"
-                                : j.status === "running"
-                                  ? "打包中"
-                                  : j.status === "canceled"
-                                    ? "已取消"
-                                    : "失败"}
+                                : j.status === "queued"
+                                  ? "排队中"
+                                  : j.status === "running"
+                                    ? "导出中"
+                                    : j.status === "canceled"
+                                      ? "已取消"
+                                      : "失败"}
                             </Badge>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -483,7 +485,7 @@ export function ImportExportPage() {
                             <Button
                               size="icon-xs"
                               variant="ghost"
-                              title={j.status === "running" ? "取消导出" : "删除"}
+                              title={j.status === "running" || j.status === "queued" ? "取消导出" : "删除"}
                               onClick={async () => {
                                 await api.deleteBundleExport(workspace.id, j.id);
                                 await loadExports();
@@ -493,12 +495,13 @@ export function ImportExportPage() {
                             </Button>
                           </div>
                         </div>
-                        {j.status === "running" && (
+                        {(j.status === "running" || j.status === "queued") && (
                           <div className="space-y-1">
                             <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                               <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
                             </div>
                             <div className="text-[11px] text-muted-foreground tabular-nums">
+                              {j.status === "queued" ? "排队等待中 · " : ""}
                               {j.currentItem ? `正在导出 ${j.currentItem} · ` : ""}
                               {j.itemsDone}/{j.itemsTotal} · {fmtBytes(j.bytesWritten)}
                             </div>

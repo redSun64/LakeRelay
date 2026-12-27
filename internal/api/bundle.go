@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -112,6 +113,7 @@ type bundleManager struct {
 	mu      sync.Mutex
 	jobs    map[string]*BundleExportJob
 	baseDir string
+	sem     chan struct{}
 }
 
 func newBundleManager(dataDir string) *bundleManager {
@@ -120,6 +122,7 @@ func newBundleManager(dataDir string) *bundleManager {
 	return &bundleManager{
 		jobs:    map[string]*BundleExportJob{},
 		baseDir: dir,
+		sem:     make(chan struct{}, 2),
 	}
 }
 
@@ -797,8 +800,16 @@ func (s *Server) handleDownloadBundleExport(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "io_error", err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+job.FileName+`"`)
+	contentType := "application/zip"
+	switch job.Format {
+	case "csv":
+		contentType = "text/csv; charset=utf-8"
+	case "parquet":
+		contentType = "application/vnd.apache.parquet"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": job.FileName}))
+	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, job.FileName, st.ModTime(), f)
 }
 

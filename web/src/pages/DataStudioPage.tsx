@@ -61,7 +61,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useStudio } from "@/lib/store";
 import { todayInTimezone } from "@/lib/schedule";
-import { api } from "@/lib/api";
+import { api, bundleDownloadUrl, type BundleExportJobItem } from "@/lib/api";
 import type { DataAsset, ModelTest, SqlModel } from "@/types/studio";
 
 export type StudioMode = "catalog" | "sql" | "models";
@@ -161,7 +161,8 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
   const [draftModelFromCurrent, setDraftModelFromCurrent] = useState(false);
   const [q, search] = useState("");
   const [result, setResult] = useState<Result>();
-  const [exporting,setExporting]=useState(false)
+  const [exportJob, setExportJob] = useState<BundleExportJobItem | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   const [params, bind] = useState<Record<string, string>>(() =>
@@ -221,6 +222,36 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
   }, [mode, state.focus]);
 
   const insert = useRef<(s: string) => void>(() => {});
+  const autoDownloadedRef = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!production || !exportJob || (exportJob.status !== "queued" && exportJob.status !== "running")) return;
+    let stop = false;
+    const poll = async () => {
+      try {
+        const res = await api.listBundleExports(w.id);
+        const latest = res.exports?.find((j) => j.id === exportJob.id);
+        if (!latest || stop) return;
+        setExportJob(latest);
+        if (latest.status === "completed" && !autoDownloadedRef.current[latest.id]) {
+          autoDownloadedRef.current[latest.id] = true;
+          const a = document.createElement("a");
+          a.href = bundleDownloadUrl(w.id, latest.id);
+          a.download = latest.fileName;
+          a.click();
+          toast.success(`导出完成：${latest.fileName}`);
+        } else if (latest.status === "failed") {
+          toast.error(latest.error || "导出失败");
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 800);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [production, w.id, exportJob]);
   const c = w.connections.find((x) => x.id === conn);
   const isSource = c?.role === "source";
   const variables = [...new Set([...sql.matchAll(/\$\{(\w+)\}/g)].map((x) => x[1]))];
@@ -1513,22 +1544,38 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                       <SquareTerminal />
                       {assetModel ? "编辑模型" : "SQL 查询"}
                     </Button>
-                    {production&&!isDirectAsset&&(
+                    {production && !isDirectAsset && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button size="sm" variant="outline" disabled={exporting}>
-                          <Download/>{exporting?"导出中…":"导出表"}<ChevronDown/>
+                        <Button size="sm" variant="outline" disabled={exporting || exportJob?.status === "queued" || exportJob?.status === "running"}>
+                          <Download />
+                          {exportJob?.status === "queued"
+                            ? "排队中…"
+                            : exportJob?.status === "running" || exporting
+                              ? "导出中…"
+                              : "导出表"}
+                          <ChevronDown />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        {(["csv","parquet"] as const).map(format=>(
-                          <DropdownMenuItem key={format} onSelect={async()=>{
-                            setExporting(true)
-                            try{
-                              await api.exportTable(w.id,activeAsset.id,activeAsset.name,format)
-                            }catch(err){toast.error(err instanceof Error?err.message:String(err))}
-                            finally{setExporting(false)}
-                          }}>{format==="csv"?"CSV · UTF-8":"Parquet · 保留字段类型"}</DropdownMenuItem>
+                        {(["csv", "parquet"] as const).map((format) => (
+                          <DropdownMenuItem
+                            key={format}
+                            onSelect={async () => {
+                              setExporting(true);
+                              try {
+                                const job = await api.exportTable(w.id, activeAsset.id, format);
+                                setExportJob(job);
+                                toast.success(`已创建后台导出任务：${job.fileName}`);
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : String(err));
+                              } finally {
+                                setExporting(false);
+                              }
+                            }}
+                          >
+                            {format === "csv" ? "CSV · UTF-8" : "Parquet · 保留字段类型"}
+                          </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -1556,6 +1603,39 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                     onOpenModel={(mid) => go("models", mid)}
                     onOpenOps={() => go("runs")}
                   />
+                )}
+
+                {exportJob && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-[12px]">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={exportJob.status === "completed" ? "default" : exportJob.status === "failed" ? "destructive" : "outline"}>
+                        {exportJob.status === "completed"
+                          ? "已完成"
+                          : exportJob.status === "queued"
+                            ? "排队中"
+                            : exportJob.status === "running"
+                              ? "导出中"
+                              : exportJob.status === "canceled"
+                                ? "已取消"
+                                : "失败"}
+                      </Badge>
+                      <span className="font-mono">{exportJob.fileName}</span>
+                      {exportJob.error && <span className="text-destructive">{exportJob.error}</span>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {exportJob.status === "completed" && (
+                        <Button asChild size="xs" variant="outline">
+                          <a href={bundleDownloadUrl(w.id, exportJob.id)} download={exportJob.fileName}>
+                            <Download className="h-3 w-3" />
+                            下载
+                          </a>
+                        </Button>
+                      )}
+                      <Button size="xs" variant="ghost" onClick={() => go("import")}>
+                        查看全部任务
+                      </Button>
+                    </div>
+                  </div>
                 )}
 
                 {!isDirectAsset ? (
