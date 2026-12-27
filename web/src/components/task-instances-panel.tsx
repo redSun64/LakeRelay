@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, GitFork, Pause, Play, RefreshCw, RotateCcw, Settings2, Terminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, GitFork, MoreHorizontal, Pause, Play, RefreshCw, RotateCcw, Search, Settings2, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -11,9 +13,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusDot } from "@/components/studio-bits";
 import { DatePicker } from "@/components/date-picker";
 import { DagsterPlanCard } from "@/components/dagster-plan-card";
@@ -113,6 +125,11 @@ export function TaskInstancesPanel({
   const [instances, setInstances] = useState<TaskInstanceRow[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [bizDate, setBizDate] = useState("");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [taskStatusFilter, setTaskStatusFilter] = useState("all");
+  const [activeTab, setActiveTab] = useState<"tasks" | "plans">("tasks");
+  const [instPage, setInstPage] = useState(1);
+  const [instPageSize, setInstPageSize] = useState(20);
   const [highlightId, setHighlightId] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -272,219 +289,385 @@ export function TaskInstancesPanel({
 
   const dagNodeById = new Map((dagData?.nodes || []).map((n) => [n.id, n]));
 
+  useEffect(() => {
+    setInstPage(1);
+  }, [statusFilter, bizDate, instPageSize]);
+
+  const filteredTasks = useMemo(() => {
+    const kw = taskSearch.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (taskStatusFilter === "enabled" && !t.enabled) return false;
+      if (taskStatusFilter === "paused" && t.enabled) return false;
+      if (taskStatusFilter === "draft" && !t.hasUnpublishedDraft) return false;
+      if (!kw) return true;
+      return [t.name, t.outputName, t.kind, t.cron].join(" ").toLowerCase().includes(kw);
+    });
+  }, [tasks, taskSearch, taskStatusFilter]);
+
+  const instTotalPages = Math.max(1, Math.ceil(instances.length / instPageSize));
+  const safeInstPage = Math.min(instPage, instTotalPages);
+  const pagedInstances = instances.slice((safeInstPage - 1) * instPageSize, safeInstPage * instPageSize);
+  const enabledTaskCount = tasks.filter((t) => t.enabled).length;
+  const legacyWorkflows = workflows.filter((wf) => wf.enabled);
+
   return (
-    <div className="mt-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-[14px] font-semibold">独立任务与周期实例（节点级调度）</h2>
-          <p className="text-[12px] text-muted-foreground">
-            支持单任务发布、同空间跨流程共享产出、实例 DAG 与版本绑定核对、手动模式选择及新旧调度切流。
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DatePicker
-            className="h-8 w-36 text-[12px]"
-            value={bizDate}
-            onChange={setBizDate}
-            aria-label="按业务日筛选"
-          />
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="h-8 w-32 text-[12px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部状态</SelectItem>
-              <SelectItem value="waiting_time">等待时间</SelectItem>
-              <SelectItem value="waiting_upstream">等待上游</SelectItem>
-              <SelectItem value="waiting_resource">等待资源</SelectItem>
-              <SelectItem value="running">运行中</SelectItem>
-              <SelectItem value="success">成功</SelectItem>
-              <SelectItem value="failed">失败</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>
-            <RefreshCw className="h-3.5 w-3.5" /> 刷新
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "tasks" | "plans")}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="tasks" className="gap-1.5">
+              <span>调度任务</span>
+              <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[11px] tabular-nums">
+                {tasks.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="plans" className="gap-1.5">
+              <span>计划与实例</span>
+              <Badge variant="secondary" className="h-4.5 min-w-4.5 px-1 text-[11px] tabular-nums">
+                {instances.length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
 
-      <DagsterPlanCard wsId={wsId} bizDate={bizDate.trim() || undefined} />
-
-      {workflows.length > 0 && (
-        <div className="rounded-xl border bg-card">
-          <div className="border-b px-4 py-2 text-[12px] font-medium text-muted-foreground">
-            旧工作流 → 节点级调度切流与影子对比 ({workflows.length})
-          </div>
-          <div className="divide-y">
-            {workflows.map((wf) => (
-              <div key={wf.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[12.5px]">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{wf.name}</span>
-                  <Badge variant={wf.enabled ? "secondary" : "outline"} className="text-[10.5px]">
-                    {wf.enabled ? "旧工作流启用中" : "已停用/已切流"}
-                  </Badge>
-                </div>
-                <Button size="xs" variant="outline" onClick={() => setCutoverWf({ id: wf.id, name: wf.name })}>
-                  <GitFork className="h-3 w-3" /> 影子对比 / 切流
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {tasks.length > 0 && (
-        <div className="rounded-xl border bg-card">
-          <div className="border-b px-4 py-2 text-[12px] font-medium text-muted-foreground">
-            已登记节点任务 ({tasks.length})
-          </div>
-          <div className="divide-y">
-            {tasks.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[12.5px]">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{t.name}</span>
-                    <Badge variant="outline" className="text-[10.5px]">{t.kind}</Badge>
-                    <Badge variant="secondary" className="font-mono text-[10.5px]">r{t.publishedRevision}</Badge>
-                    {t.hasUnpublishedDraft && (
-                      <Badge variant="outline" className="border-amber-500/50 text-[10.5px] text-amber-700 dark:text-amber-300">
-                        有草稿 d{t.draftRevision ?? 1}
+          <div className="flex flex-wrap items-center gap-2">
+            {workflows.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="gap-1.5">
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                    旧版迁移
+                    {legacyWorkflows.length > 0 && (
+                      <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px] tabular-nums">
+                        {legacyWorkflows.length}
                       </Badge>
                     )}
-                    <Badge variant={t.enabled ? "default" : "outline"} className="text-[10.5px]">
-                      {t.enabled ? "启用" : "已暂停"}
-                    </Badge>
-                    {t.dependsOnPrev && <Badge variant="outline" className="text-[10.5px]">上一周期自依赖</Badge>}
-                    {t.emptyPolicy && t.emptyPolicy !== "block" && (
-                      <Badge variant="outline" className="text-[10.5px]">空策略: {t.emptyPolicy}</Badge>
-                    )}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                    输出：{t.outputName} · {t.scheduleMode === "cron" ? `${t.cron} (${t.timezone})` : "手动"}
-                    {t.maxRetries ? ` · 自动重试 ${t.maxRetries} 次/${t.retryIntervalSec ?? 60}s` : ""}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="xs" variant="outline" onClick={() => setEditTask(t)}>
-                    <Settings2 className="h-3 w-3" /> 配置
                   </Button>
-                  <Button size="xs" variant="outline" onClick={() => void toggleTask(t)}>
-                    {t.enabled ? (
-                      <><Pause className="h-3 w-3" /> 暂停</>
-                    ) : t.publishedRevision > 0 ? (
-                      <><Play className="h-3 w-3" /> 恢复</>
-                    ) : (
-                      <><Play className="h-3 w-3" /> 发布启用</>
-                    )}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={t.publishedRevision <= 0}
-                    onClick={() => {
-                      const def = defaultPeriodForTask({
-                        scheduleMode: (t as unknown as { scheduleMode?: string }).scheduleMode,
-                        cron: t.cron,
-                        timezone: t.timezone,
-                        bizDateOffsetDays: (t as unknown as { bizDateOffsetDays?: number }).bizDateOffsetDays,
-                      });
-                      setManualTask(t);
-                      setManualBizDate(def.bizDate);
-                      setManualHour(def.hour);
-                      setManualMode("default");
-                      setManualIdemKey(`tm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-                    }}
-                  >
-                    手动触发
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="rounded-xl border bg-card">
-        <div className="border-b px-4 py-2 text-[12px] font-medium text-muted-foreground">
-          周期 / 手动实例 ({instances.length})
-        </div>
-        {instances.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[12.5px] text-muted-foreground">
-            暂无节点实例（可在「数据集成」或「SQL 模型」点击「独立调度」配置并发布任务）
-          </div>
-        ) : (
-          <div className="divide-y">
-            {instances.map((inst) => {
-              const meta = STATUS_META[inst.status] ?? { label: inst.status, dot: "standby" };
-              const highlighted = highlightId === inst.id;
-              return (
-                <div
-                  key={inst.id}
-                  id={`tinst-${inst.id}`}
-                  className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-[12px] ${highlighted ? "bg-teal-600/10" : ""}`}
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusDot status={meta.dot as any} label={meta.label} />
-                      <span className="font-semibold text-foreground">{inst.taskName}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {inst.plannedAtUtc} · 业务日 {inst.bizDate}
-                      </span>
-                      <Badge variant="outline" className="text-[10.5px]">
-                        {inst.triggerKind}
-                        {inst.manualMode && inst.manualMode !== "default" ? ` · ${inst.manualMode}` : ""}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="text-[11.5px] font-normal text-muted-foreground">
+                    旧工作流 → 节点级调度切流 / 影子对比
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {workflows.map((wf) => (
+                    <DropdownMenuItem
+                      key={wf.id}
+                      onClick={() => setCutoverWf({ id: wf.id, name: wf.name })}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate font-medium">{wf.name}</span>
+                      <Badge variant={wf.enabled ? "secondary" : "outline"} className="shrink-0 text-[10px]">
+                        {wf.enabled ? "旧版启用中" : "已切流"}
                       </Badge>
-                      {inst.taskRevision ? (
-                        <Badge variant="secondary" className="font-mono text-[10px]">r{inst.taskRevision}</Badge>
-                      ) : null}
-                      {inst.noNewVersion && <Badge variant="secondary" className="text-[10.5px]">空批次(无新版本)</Badge>}
-                      {inst.isShadow && <Badge variant="outline" className="border-amber-500/50 text-[10.5px] text-amber-700 dark:text-amber-300">影子记录</Badge>}
-                    </div>
-                    <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      ID: {inst.id} · 产出资产: {inst.outputAssetId || "—"} · 版本: {inst.outputVersionId || "—"} · 尝试 #{inst.attempt}
-                      {inst.maxAttempts ? `/${inst.maxAttempts}` : ""}
-                      {inst.durationMs > 0 ? ` · ${(inst.durationMs / 1000).toFixed(2)}s` : ""}
-                      {inst.nextRetryAt ? ` · 下次自动重试: ${inst.nextRetryAt}` : ""}
-                    </div>
-                    {(inst.waitReason || inst.error) && (
-                      <div className="text-[11.5px] text-amber-800 dark:text-amber-300">
-                        {inst.error || inst.waitReason}
-                        {inst.blockingInstanceId && (
-                          <button
-                            type="button"
-                            className="ml-2 underline hover:text-foreground"
-                            onClick={() => {
-                              setHighlightId(inst.blockingInstanceId || "");
-                              document
-                                .getElementById(`tinst-${inst.blockingInstanceId}`)
-                                ?.scrollIntoView({ behavior: "smooth", block: "center" });
-                            }}
-                          >
-                            定位阻塞实例 →
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> 刷新
+            </Button>
+          </div>
+        </div>
+
+        <TabsContent value="tasks" className="mt-4 space-y-3">
+          <div className="grid grid-cols-2 divide-y overflow-hidden rounded-xl border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="px-4 py-3">
+              <div className="text-[12px] text-muted-foreground">已启用 / 总任务</div>
+              <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                {enabledTaskCount} <span className="text-[12px] font-normal text-muted-foreground">/ {tasks.length}</span>
+              </div>
+            </div>
+            <div className="px-4 py-3">
+              <div className="text-[12px] text-muted-foreground">已暂停任务</div>
+              <div className="mt-0.5 text-[15px] font-semibold tabular-nums">{tasks.length - enabledTaskCount}</div>
+            </div>
+            <div className="px-4 py-3">
+              <div className="text-[12px] text-muted-foreground">含未发布草稿</div>
+              <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                {tasks.filter((t) => t.hasUnpublishedDraft).length}
+              </div>
+            </div>
+          </div>
+
+          <Card className="gap-0 overflow-hidden py-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="h-8 w-60 pl-8 text-[12.5px]"
+                    placeholder="搜索任务名、输出表或 Cron"
+                    value={taskSearch}
+                    onChange={(e) => setTaskSearch(e.target.value)}
+                  />
+                </div>
+                <Select value={taskStatusFilter} onValueChange={setTaskStatusFilter}>
+                  <SelectTrigger className="h-8 w-32 text-[12px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="enabled">已启用</SelectItem>
+                    <SelectItem value="paused">已暂停</SelectItem>
+                    <SelectItem value="draft">有草稿</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <span className="text-[12px] text-muted-foreground tabular-nums">{filteredTasks.length} 个任务</span>
+            </div>
+            <CardContent className="p-0">
+              {filteredTasks.length === 0 ? (
+                <div className="px-4 py-10 text-center text-[12.5px] text-muted-foreground">
+                  {tasks.length === 0
+                    ? "暂无已登记节点任务，可在「数据集成」或「数据建模」中点击「调度」配置并发布。"
+                    : "当前筛选条件下暂无匹配任务。"}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="bg-muted/30">
+                      <TableRow className="hover:bg-muted/30">
+                        <TableHead>任务 / 输出表</TableHead>
+                        <TableHead>类型</TableHead>
+                        <TableHead>调度规则</TableHead>
+                        <TableHead>版本与状态</TableHead>
+                        <TableHead className="text-right">操作</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredTasks.map((t) => (
+                        <TableRow key={t.id}>
+                          <TableCell>
+                            <div className="font-medium text-foreground">{t.name}</div>
+                            <div className="font-mono text-[11.5px] text-muted-foreground">{t.outputName}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="text-[11px]">
+                              {t.kind === "sync" ? "数据同步" : t.kind === "model" ? "SQL 模型" : t.kind}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-[11.5px] text-muted-foreground">
+                            <div>{t.scheduleMode === "cron" ? `${t.cron} (${t.timezone})` : "仅手动触发"}</div>
+                            {(t.dependsOnPrev || (t.maxRetries ?? 0) > 0) && (
+                              <div className="font-sans text-[11px]">
+                                {t.dependsOnPrev ? "自依赖" : ""}
+                                {t.dependsOnPrev && (t.maxRetries ?? 0) > 0 ? " · " : ""}
+                                {(t.maxRetries ?? 0) > 0 ? `重试 ${t.maxRetries} 次/${t.retryIntervalSec ?? 60}s` : ""}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant={t.enabled ? "default" : "outline"} className="text-[10.5px]">
+                                {t.enabled ? "启用" : "已暂停"}
+                              </Badge>
+                              <Badge variant="secondary" className="font-mono text-[10.5px]">r{t.publishedRevision}</Badge>
+                              {t.hasUnpublishedDraft && (
+                                <Badge variant="outline" className="border-amber-500/50 text-[10.5px] text-amber-700 dark:text-amber-300">
+                                  草稿 d{t.draftRevision ?? 1}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button size="xs" variant="outline" onClick={() => setEditTask(t)}>
+                                <Settings2 className="h-3 w-3" /> 配置
+                              </Button>
+                              <Button size="xs" variant="outline" onClick={() => void toggleTask(t)}>
+                                {t.enabled ? (
+                                  <><Pause className="h-3 w-3" /> 暂停</>
+                                ) : t.publishedRevision > 0 ? (
+                                  <><Play className="h-3 w-3" /> 恢复</>
+                                ) : (
+                                  <><Play className="h-3 w-3" /> 发布</>
+                                )}
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                disabled={t.publishedRevision <= 0}
+                                onClick={() => {
+                                  const def = defaultPeriodForTask({
+                                    scheduleMode: (t as unknown as { scheduleMode?: string }).scheduleMode,
+                                    cron: t.cron,
+                                    timezone: t.timezone,
+                                    bizDateOffsetDays: (t as unknown as { bizDateOffsetDays?: number }).bizDateOffsetDays,
+                                  });
+                                  setManualTask(t);
+                                  setManualBizDate(def.bizDate);
+                                  setManualHour(def.hour);
+                                  setManualMode("default");
+                                  setManualIdemKey(`tm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+                                }}
+                              >
+                                手动触发
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="plans" className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5">
+            <span className="text-[12px] text-muted-foreground">按业务日与状态筛选调度计划与运行实例</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <DatePicker
+                className="h-8 w-36 text-[12px]"
+                value={bizDate}
+                onChange={setBizDate}
+                aria-label="按业务日筛选"
+              />
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="h-8 w-32 text-[12px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  <SelectItem value="waiting_time">等待时间</SelectItem>
+                  <SelectItem value="waiting_upstream">等待上游</SelectItem>
+                  <SelectItem value="waiting_resource">等待资源</SelectItem>
+                  <SelectItem value="running">运行中</SelectItem>
+                  <SelectItem value="success">成功</SelectItem>
+                  <SelectItem value="failed">失败</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <DagsterPlanCard wsId={wsId} bizDate={bizDate.trim() || undefined} statusFilter={statusFilter} />
+
+          <Collapsible className="overflow-hidden rounded-xl border bg-card">
+            <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2.5 text-[12px] font-medium text-muted-foreground hover:bg-muted/20">
+              <span>底层周期 / 手动实例记录（{instances.length}）</span>
+              <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=open]>&]:rotate-180" />
+            </CollapsibleTrigger>
+            <CollapsibleContent className="border-t">
+              {instances.length === 0 ? (
+                <div className="px-4 py-8 text-center text-[12.5px] text-muted-foreground">
+                  暂无底层实例记录。
+                </div>
+              ) : (
+                <>
+                  <div className="divide-y">
+                    {pagedInstances.map((inst) => {
+                      const meta = STATUS_META[inst.status] ?? { label: inst.status, dot: "standby" };
+                      const highlighted = highlightId === inst.id;
+                      return (
+                        <div
+                          key={inst.id}
+                          id={`tinst-${inst.id}`}
+                          className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-[12px] ${highlighted ? "bg-teal-600/10" : ""}`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatusDot status={meta.dot as any} label={meta.label} />
+                              <span className="font-semibold text-foreground">{inst.taskName}</span>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {inst.plannedAtUtc} · 业务日 {inst.bizDate}
+                              </span>
+                              <Badge variant="outline" className="text-[10.5px]">
+                                {inst.triggerKind}
+                                {inst.manualMode && inst.manualMode !== "default" ? ` · ${inst.manualMode}` : ""}
+                              </Badge>
+                              {inst.taskRevision ? (
+                                <Badge variant="secondary" className="font-mono text-[10px]">r{inst.taskRevision}</Badge>
+                              ) : null}
+                              {inst.noNewVersion && <Badge variant="secondary" className="text-[10.5px]">空批次(无新版本)</Badge>}
+                              {inst.isShadow && <Badge variant="outline" className="border-amber-500/50 text-[10.5px] text-amber-700 dark:text-amber-300">影子记录</Badge>}
+                            </div>
+                            <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                              ID: {inst.id} · 产出资产: {inst.outputAssetId || "—"} · 版本: {inst.outputVersionId || "—"} · 尝试 #{inst.attempt}
+                              {inst.maxAttempts ? `/${inst.maxAttempts}` : ""}
+                              {inst.durationMs > 0 ? ` · ${(inst.durationMs / 1000).toFixed(2)}s` : ""}
+                              {inst.nextRetryAt ? ` · 下次自动重试: ${inst.nextRetryAt}` : ""}
+                            </div>
+                            {(inst.waitReason || inst.error) && (
+                              <div className="text-[11.5px] text-amber-800 dark:text-amber-300">
+                                {inst.error || inst.waitReason}
+                                {inst.blockingInstanceId && (
+                                  <button
+                                    type="button"
+                                    className="ml-2 underline hover:text-foreground"
+                                    onClick={() => {
+                                      setHighlightId(inst.blockingInstanceId || "");
+                                      document
+                                        .getElementById(`tinst-${inst.blockingInstanceId}`)
+                                        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                                    }}
+                                  >
+                                    定位阻塞实例 →
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button size="xs" variant="outline" onClick={() => void openDag(inst.id)}>
+                              <GitFork className="h-3 w-3" /> DAG
+                            </Button>
+                            <Button size="xs" variant="outline" onClick={() => setLogInst(inst)}>
+                              <Terminal className="h-3 w-3" /> 日志
+                            </Button>
+                            {(inst.status === "failed" || inst.status === "canceled") && (
+                              <Button size="xs" variant="outline" onClick={() => void retry(inst.id)}>
+                                <RotateCcw className="h-3 w-3" /> 重试
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button size="xs" variant="outline" onClick={() => void openDag(inst.id)}>
-                      <GitFork className="h-3 w-3" /> DAG
-                    </Button>
-                    <Button size="xs" variant="outline" onClick={() => setLogInst(inst)}>
-                      <Terminal className="h-3 w-3" /> 日志
-                    </Button>
-                    {(inst.status === "failed" || inst.status === "canceled") && (
-                      <Button size="xs" variant="outline" onClick={() => void retry(inst.id)}>
-                        <RotateCcw className="h-3 w-3" /> 重试
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className="tabular-nums">共 {instances.length} 条</span>
+                      <Select value={String(instPageSize)} onValueChange={(v) => setInstPageSize(Number(v))}>
+                        <SelectTrigger className="h-7 w-24 text-[11.5px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="20">20 条/页</SelectItem>
+                          <SelectItem value="50">50 条/页</SelectItem>
+                          <SelectItem value="100">100 条/页</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={safeInstPage <= 1}
+                        onClick={() => setInstPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" /> 上一页
                       </Button>
-                    )}
+                      <span className="px-2 tabular-nums">
+                        第 {safeInstPage} / {instTotalPages} 页
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={safeInstPage >= instTotalPages}
+                        onClick={() => setInstPage((p) => Math.min(instTotalPages, p + 1))}
+                      >
+                        下一页 <ChevronRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                </>
+              )}
+            </CollapsibleContent>
+          </Collapsible>
+        </TabsContent>
+      </Tabs>
 
       {/* Edit Task Schedule Dialog */}
       {editTask && (

@@ -222,20 +222,27 @@ export function OpsPage() {
           title="调度管理"
           description={
             production
-              ? "工作流周期调度：启用后由服务端按工作流时区触发，关闭浏览器不影响运行。"
+              ? "统一管理已登记的节点调度任务、Dagster OSS 计划与运行实例。"
               : "本地模拟调度管理：保存计划后可立即执行，浏览器不会在后台定时运行。"
           }
         >
           <Button size="sm" variant="outline" onClick={() => go("flows")}>
-            <Plus />
-            新建工作流
+            <Workflow />
+            DAG 编排
           </Button>
           <Button size="sm" variant="outline" onClick={() => go("runs")}>
             运行实例
           </Button>
         </Head>
 
-        {!hasProdItems && !hasDemoItems ? (
+        {production ? (
+          <TaskInstancesPanel
+            wsId={w.id}
+            wsSlug={w.slug}
+            workflows={(w.flows ?? []).map((x) => ({ id: x.id, name: x.name, enabled: x.enabled }))}
+            onWorkflowChanged={() => void refreshWorkspace(w.id).catch(() => undefined)}
+          />
+        ) : !hasProdItems && !hasDemoItems ? (
           <div className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border bg-card px-6 py-10 text-center">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
               <CalendarClock className="h-5 w-5" />
@@ -401,14 +408,6 @@ export function OpsPage() {
                 );
               })}
           </div>
-        )}
-        {production && (
-          <TaskInstancesPanel
-            wsId={w.id}
-            wsSlug={w.slug}
-            workflows={(w.flows ?? []).map((x) => ({ id: x.id, name: x.name, enabled: x.enabled }))}
-            onWorkflowChanged={() => void refreshWorkspace(w.id).catch(() => undefined)}
-          />
         )}
       </>
     );

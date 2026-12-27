@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Activity, ChevronDown, ChevronRight, ExternalLink, RefreshCw, RotateCcw, Terminal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, RotateCcw, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusDot } from "@/components/studio-bits";
 import { api } from "@/lib/api";
 
@@ -73,7 +74,15 @@ function stripAnsi(s: string): string {
   return s.replace(/\u001b\[[0-9;]*[a-zA-Z]/g, "");
 }
 
-export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: string }) {
+export function DagsterPlanCard({
+  wsId,
+  bizDate,
+  statusFilter = "all",
+}: {
+  wsId: string;
+  bizDate?: string;
+  statusFilter?: string;
+}) {
   const [status, setStatus] = useState<{
     enabled: boolean;
     healthy: boolean;
@@ -82,6 +91,8 @@ export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: str
   } | null>(null);
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [logOpen, setLogOpen] = useState(false);
   const [logRunId, setLogRunId] = useState("");
   const [logEvents, setLogEvents] = useState<{ type: string; message: string; level: string; timestamp: string; stepKey: string }[]>([]);
@@ -128,6 +139,18 @@ export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: str
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [bizDate, statusFilter, pageSize]);
+
+  const filteredPlans = useMemo(
+    () => (statusFilter === "all" ? plans : plans.filter((p) => p.status === statusFilter)),
+    [plans, statusFilter],
+  );
+  const totalPages = Math.max(1, Math.ceil(filteredPlans.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedPlans = filteredPlans.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const openLogs = async (runId: string) => {
     setLogRunId(runId);
@@ -236,11 +259,14 @@ export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: str
           尚未完全生效：{status.state.lastSyncError}
         </div>
       )}
-      {plans.length === 0 ? (
-        <div className="px-4 py-4 text-[12px] text-muted-foreground">
-          未来 24 小时及过去 24 小时暂无已发布的周期计划点（计划为只读推算，不提前落可执行实例）。
+      {filteredPlans.length === 0 ? (
+        <div className="px-4 py-8 text-center text-[12px] text-muted-foreground">
+          {plans.length === 0
+            ? "未来 24 小时及过去 24 小时暂无已发布的周期计划点（计划为只读推算，不提前落可执行实例）。"
+            : "当前筛选条件下暂无匹配的计划或实例。"}
         </div>
       ) : (
+        <>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[12px]">
             <thead className="border-b bg-muted/40 text-[11.5px] text-muted-foreground">
@@ -255,7 +281,7 @@ export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: str
               </tr>
             </thead>
             <tbody className="divide-y">
-              {plans.slice(0, 40).map((p, idx) => {
+              {pagedPlans.map((p, idx) => {
                 const sm = PLAN_STATUS_META[p.status] || { label: p.status, dot: "standby" };
                 const rowKey = `${p.taskId}|${p.logicalPeriod}`;
                 const manuals = p.manualExecutions || [];
@@ -363,6 +389,43 @@ export function DagsterPlanCard({ wsId, bizDate }: { wsId: string; bizDate?: str
             </tbody>
           </table>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <span className="tabular-nums">共 {filteredPlans.length} 条</span>
+            <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+              <SelectTrigger className="h-7 w-24 text-[11.5px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="20">20 条/页</SelectItem>
+                <SelectItem value="50">50 条/页</SelectItem>
+                <SelectItem value="100">100 条/页</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> 上一页
+            </Button>
+            <span className="px-2 tabular-nums">
+              第 {safePage} / {totalPages} 页
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              下一页 <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+        </>
       )}
 
       <Dialog open={logOpen} onOpenChange={setLogOpen}>

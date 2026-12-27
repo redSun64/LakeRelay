@@ -81,9 +81,9 @@ export function WorkflowCutoverDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+      <DialogContent className="flex max-h-[86dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 border-b px-6 pt-5 pb-3.5">
+          <DialogTitle className="flex flex-wrap items-center gap-2 pr-6">
             <span>新旧调度切换 · {workflowName}</span>
             <Badge variant={mode === "node" ? "default" : "outline"} className="text-[11px]">
               当前：{mode === "node" ? "节点级" : mode === "shadow" ? "影子对比" : "旧工作流"}
@@ -94,7 +94,7 @@ export function WorkflowCutoverDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 text-[12.5px]">
+        <div className="flex-1 space-y-3 overflow-y-auto px-6 py-4 text-[12.5px]">
           {error && (
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
               {error}
@@ -169,7 +169,7 @@ export function WorkflowCutoverDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-between">
+        <DialogFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t bg-muted/10 px-6 py-3 sm:justify-between">
           <Button size="sm" variant="ghost" disabled={loading} onClick={() => void load()}>
             <RefreshCw className="h-3.5 w-3.5" /> 刷新对比
           </Button>

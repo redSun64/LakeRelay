@@ -62,12 +62,13 @@ export function AssetProvenanceBar({
   onOpenOps?: () => void;
 }) {
   const [prov, setProv] = useState<AssetProvenance | null>(null);
+  const [loading, setLoading] = useState(false);
   const [logExec, setLogExec] = useState<NonNullable<AssetProvenance["recentExecutions"]>[number] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setProv(null);
     setLogExec(null);
+    setLoading(true);
     void api
       .getAssetDetail(wsId, assetId)
       .then((res) => {
@@ -75,6 +76,9 @@ export function AssetProvenanceBar({
       })
       .catch(() => {
         if (!cancelled) setProv(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -86,7 +90,7 @@ export function AssetProvenanceBar({
   }
 
   return (
-    <div className="mb-3 rounded-lg border bg-muted/20 px-3.5 py-2.5 text-[12px]">
+    <div className={`mb-3 rounded-lg border bg-muted/20 px-3.5 py-2.5 text-[12px] transition-opacity ${loading ? "opacity-60" : "opacity-100"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />

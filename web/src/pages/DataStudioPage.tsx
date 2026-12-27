@@ -1479,7 +1479,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
           {/* Catalog: asset detail */}
           {isCatalog &&
             (activeAsset ? (
-              <div key={activeAsset.id} className="min-w-0 flex-1 space-y-4 overflow-y-auto p-5">
+              <div className="min-w-0 flex-1 space-y-4 overflow-y-auto p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -1575,6 +1575,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                       }}
                     >
                       <Input
+                        key={activeAsset.id}
                         defaultValue={activeAsset.description}
                         name="description"
                         placeholder="填写表的业务说明"
