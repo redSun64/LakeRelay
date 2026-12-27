@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Pause, Play, RotateCcw, Trash2 } from "lucide-react";
+import { Pause, Play, RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api, type CDCBatch, type CDCJob } from "@/lib/api";
 
 function statusTone(status: string) {
@@ -37,6 +38,7 @@ export function CdcJobsPanel({
   const [busyId, setBusyId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [batches, setBatches] = useState<CDCBatch[]>([]);
+  const [search, setSearch] = useState("");
 
   const loadJobs = useCallback(async () => {
     if (!workspaceId) return;
@@ -104,31 +106,66 @@ export function CdcJobsPanel({
   };
 
   const selectedJob = jobs.find((j) => j.id === selectedId);
+  const runningCount = jobs.filter((j) => j.status === "running").length;
+  const errorCount = jobs.filter((j) => j.status === "error").length;
+  const filteredJobs = jobs.filter((j) => {
+    const kw = search.trim().toLowerCase();
+    if (!kw) return true;
+    return [j.name, j.sourceSchema, j.sourceTable, j.targetTable].join(" ").toLowerCase().includes(kw);
+  });
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3">
-        <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-          <Activity className="h-4 w-4 text-teal-600" />
-          基于 OLake Go（Apache-2.0）按周期增量采集（默认 5 分钟准实时，可调），支持 MySQL Binlog / PostgreSQL 逻辑复制原子入仓 DuckLake：选择数据源 → 选择表与主键 → 确认启动。
+      <div className="grid grid-cols-2 divide-y overflow-hidden rounded-xl border bg-card sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="px-4 py-3">
+          <div className="text-[12px] text-muted-foreground">运行中 / 总任务</div>
+          <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+            {runningCount} <span className="text-[12px] font-normal text-muted-foreground">/ {jobs.length}</span>
+          </div>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadJobs()} disabled={loading}>
-          刷新
-        </Button>
+        <div className="px-4 py-3">
+          <div className="text-[12px] text-muted-foreground">异常任务</div>
+          <div className={`mt-0.5 text-[15px] font-semibold tabular-nums ${errorCount > 0 ? "text-rose-600 dark:text-rose-400" : ""}`}>
+            {errorCount}
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[12px] text-muted-foreground">采集引擎 / 默认周期</div>
+          <div className="mt-0.5 text-[15px] font-semibold">OLake Go · 5 分钟</div>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[12px] text-muted-foreground">当前任务批次</div>
+          <div className="mt-0.5 text-[15px] font-semibold tabular-nums">{selectedJob ? batches.length : 0}</div>
+        </div>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="min-w-0 rounded-xl border bg-card">
-          <div className="border-b px-4 py-3 text-[12px] text-muted-foreground">
-            实时同步任务 ({jobs.length})
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+            <div className="relative flex-1 min-w-44">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-8 pl-8 text-[12.5px]"
+                placeholder="搜索实时同步任务或表名"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] text-muted-foreground tabular-nums">{filteredJobs.length} 条</span>
+              <Button variant="outline" size="xs" onClick={() => void loadJobs()} disabled={loading}>
+                <RefreshCw className={loading ? "animate-spin" : ""} />
+                刷新
+              </Button>
+            </div>
           </div>
           <div className="max-h-[520px] divide-y overflow-y-auto">
-            {jobs.length === 0 ? (
+            {filteredJobs.length === 0 ? (
               <div className="p-8 text-center text-[12.5px] text-muted-foreground">
-                暂无实时同步任务，点击右上角「新建实时同步」创建
+                {search.trim() ? `未找到匹配「${search.trim()}」的任务` : "暂无实时同步任务，点击右上角「新建实时同步」创建"}
               </div>
             ) : (
-              jobs.map((j) => (
+              filteredJobs.map((j) => (
                 <button
                   key={j.id}
                   type="button"

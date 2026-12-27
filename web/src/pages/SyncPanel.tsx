@@ -8,8 +8,10 @@ import {
   Cloud,
   Database,
   FileCode2,
+  Filter,
   HardDrive,
   Layers,
+  MoreHorizontal,
   Play,
   Plus,
   RefreshCw,
@@ -44,6 +46,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { askConfirm } from "@/components/confirm-dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DatePicker } from "@/components/date-picker";
@@ -440,6 +448,7 @@ export function SyncPanel() {
   const [wizardScenario, setWizardScenario] = useState<"batch" | "cdc">("batch");
   const [integrationTab, setIntegrationTab] = useState<"offline" | "realtime">("offline");
   const [cdcReloadKey, setCdcReloadKey] = useState(0);
+  const [cdcSummary, setCdcSummary] = useState({ total: 0, running: 0, error: 0 });
   const [cdcSourceKey, setCdcSourceKey] = useState("");
   const [cdcTargetTable, setCdcTargetTable] = useState("");
   const [cdcPrimaryKey, setCdcPrimaryKey] = useState("");
@@ -1042,6 +1051,31 @@ export function SyncPanel() {
     }
   };
 
+  useEffect(() => {
+    if (!production || !workspace.id) {
+      setCdcSummary({ total: 0, running: 0, error: 0 });
+      return;
+    }
+    let cancelled = false;
+    api
+      .listCDCJobs(workspace.id)
+      .then((r) => {
+        if (cancelled) return;
+        const list = r.cdcJobs || [];
+        setCdcSummary({
+          total: list.length,
+          running: list.filter((j) => j.status === "running").length,
+          error: list.filter((j) => j.status === "error").length,
+        });
+      })
+      .catch(() => {
+        // ignore transient errors for tab badge
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [production, workspace.id, cdcReloadKey]);
+
   const activeProgress = activeJob ? progressByJob[activeJob.id] : undefined;
   const activeLatestBatch = batches[0];
   const isActiveRunning = Boolean(activeJob && (runningJobs[activeJob.id] || activeJob.status === "running"));
@@ -1050,7 +1084,7 @@ export function SyncPanel() {
     <div className="space-y-4">
       <PageHeader
         title="数据集成"
-        description="离线同步基于 dlt 批量抽取入仓 DuckLake；实时同步基于 MySQL Binlog / PostgreSQL 逻辑复制持续写入 DuckLake 并保留历史快照。"
+        description="离线同步基于 dlt 批量抽取入仓 DuckLake；实时同步基于 OLake Go 周期增量 / CDC 采集入仓 DuckLake（默认 5 分钟准实时，可调）。"
         actions={
           integrationTab === "realtime" ? (
             <Button size="sm" onClick={() => openWizard(undefined, "cdc")}>
@@ -1066,8 +1100,32 @@ export function SyncPanel() {
 
       <Tabs value={integrationTab} onValueChange={(v) => setIntegrationTab(v as "offline" | "realtime")}>
         <TabsList>
-          <TabsTrigger value="offline">离线同步</TabsTrigger>
-          <TabsTrigger value="realtime">实时同步</TabsTrigger>
+          <TabsTrigger value="offline" className="gap-1.5">
+            <span>离线同步</span>
+            <Badge
+              variant={totalFailedBatches > 0 ? "outline" : "secondary"}
+              className={`h-4.5 min-w-4.5 px-1 text-[11px] tabular-nums ${
+                totalFailedBatches > 0
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : ""
+              }`}
+            >
+              {jobs.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="realtime" className="gap-1.5">
+            <span>实时同步</span>
+            <Badge
+              variant={cdcSummary.error > 0 ? "outline" : "secondary"}
+              className={`h-4.5 min-w-4.5 px-1 text-[11px] tabular-nums ${
+                cdcSummary.error > 0
+                  ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                  : ""
+              }`}
+            >
+              {cdcSummary.total}
+            </Badge>
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -1117,13 +1175,17 @@ export function SyncPanel() {
             <button
               type="button"
               onClick={() => setOnlyFailed((v) => !v)}
-              className={`px-4 py-3 text-left transition-colors hover:bg-muted/30 ${
-                onlyFailed ? "bg-amber-500/10" : ""
+              className={`group cursor-pointer px-4 py-3 text-left transition-colors hover:bg-muted/40 ${
+                onlyFailed ? "bg-amber-500/10 ring-1 ring-inset ring-amber-500/35" : ""
               }`}
               title="点击仅看含失败或异常批次的任务（按批次粒度重试恢复）"
             >
-              <div className="text-[12px] text-muted-foreground">
-                异常 / 阻塞批次{onlyFailed ? "（筛选中）" : ""}
+              <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                <span>异常 / 阻塞批次</span>
+                <span className="inline-flex items-center gap-1 text-[11px] opacity-80 group-hover:opacity-100">
+                  <Filter className="h-3 w-3" />
+                  {onlyFailed ? "已筛选" : "筛选"}
+                </span>
               </div>
               <div
                 className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
@@ -1169,11 +1231,11 @@ export function SyncPanel() {
                 <TableHeader className="bg-muted/30">
                   <TableRow className="hover:bg-muted/30">
                     <TableHead>任务名称</TableHead>
-                    <TableHead className="hidden min-[1400px]:table-cell">同步链路</TableHead>
+                    <TableHead className="hidden lg:table-cell">同步链路</TableHead>
                     <TableHead>模式</TableHead>
                     <TableHead>状态</TableHead>
                     <TableHead className="text-right">已同步行数</TableHead>
-                    <TableHead className="text-right">最近耗时</TableHead>
+                    <TableHead className="text-right">耗时 / 上次同步</TableHead>
                     <TableHead className="text-right">操作</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1233,7 +1295,7 @@ export function SyncPanel() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="hidden min-[1400px]:table-cell">
+                        <TableCell className="hidden lg:table-cell">
                           <div className="inline-flex items-center gap-2 rounded-lg border bg-muted/25 px-2.5 py-1 text-[12px]">
                             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                               {src && <DbIcon kind={src.kind} size="xs" />}
@@ -1277,20 +1339,13 @@ export function SyncPanel() {
                           {(j.rowsSynced24h || 0).toLocaleString()}
                         </TableCell>
                         <TableCell className="text-right text-[12px] text-muted-foreground tabular-nums">
-                          {formatDuration(j.lastDurationMs)}
+                          <div className="text-foreground/90">{formatDuration(j.lastDurationMs)}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {j.lastRunAt ? formatShortTime(j.lastRunAt) : "未运行"}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center justify-end gap-1">
-                            <Button
-                              variant="outline"
-                              size="xs"
-                              onClick={() => {
-                                setActiveJobId(j.id);
-                                setDetailTab("runs");
-                              }}
-                            >
-                              详情
-                            </Button>
                             {production && (
                               <Button
                                 variant="outline"
@@ -1322,6 +1377,31 @@ export function SyncPanel() {
                                 同步
                               </Button>
                             )}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon-xs" aria-label={`${j.name} 更多操作`}>
+                                  <MoreHorizontal />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setActiveJobId(j.id);
+                                    setDetailTab("runs");
+                                  }}
+                                >
+                                  详情与批次
+                                </DropdownMenuItem>
+                                {production && (
+                                  <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive"
+                                    onClick={() => void removeJob(j)}
+                                  >
+                                    删除任务
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </TableCell>
                       </TableRow>
