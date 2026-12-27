@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/ducklake"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/ducklake"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 // Manager owns the long-running CDC stream workers. Each stream runs in its

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HTTP-only acceptance walkthrough for Agent Data Studio phase 1.
+"""HTTP-only acceptance walkthrough for LakeRelay phase 1.
 
 Uses only the Python standard library. Run against a fresh workspace on a
 running server; `--phase after-restart` verifies persistence after a restart.
@@ -110,7 +110,7 @@ def call_tool(base, token, name, arguments):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:18080")
-    ap.add_argument("--fixtures", default="/root/agent-data-studio/fixtures")
+    ap.add_argument("--fixtures", default="/root/LakeRelay/fixtures")
     ap.add_argument("--phase", choices=["all", "after-restart", "before-restart"], default="all")
     ap.add_argument("--out", default="")
     args = ap.parse_args()

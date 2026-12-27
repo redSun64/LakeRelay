@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/redSun64/agent-data-studio/internal/dagster"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/dagster"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
 )
 
 func reviewFixture(t *testing.T) (*testEnv, model.Workflow) {

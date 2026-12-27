@@ -1,4 +1,4 @@
-module github.com/redSun64/agent-data-studio
+module github.com/redSun64/LakeRelay
 
 go 1.25.0
 

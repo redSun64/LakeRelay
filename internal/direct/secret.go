@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const encPrefix = "enc:v1:"

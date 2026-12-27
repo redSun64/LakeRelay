@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func (s *Store) ListSavedQueries(ctx context.Context, wsID string) ([]model.SavedQuery, error) {

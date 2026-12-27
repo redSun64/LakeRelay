@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 // tokenRE mirrors web/src/lib/tool-sql.ts. SQL literals, identifiers and

@@ -18,15 +18,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/ducklake"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/models"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	syncpkg "github.com/redSun64/agent-data-studio/internal/sync"
-	"github.com/redSun64/agent-data-studio/internal/syncfilter"
-	"github.com/redSun64/agent-data-studio/internal/wfspec"
+	"github.com/redSun64/LakeRelay/internal/ducklake"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/models"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/store"
+	syncpkg "github.com/redSun64/LakeRelay/internal/sync"
+	"github.com/redSun64/LakeRelay/internal/syncfilter"
+	"github.com/redSun64/LakeRelay/internal/wfspec"
 )
 
 var identSanitizeRE = regexp.MustCompile(`[^a-zA-Z0-9_]+`)

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func TestOIDCLogin(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/syncfilter"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/syncfilter"
 )
 
 func TestDAGAndSyncFilterAPI(t *testing.T) {

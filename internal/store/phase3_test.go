@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func TestPhase3WorkflowRunAndChangeRequestStore(t *testing.T) {

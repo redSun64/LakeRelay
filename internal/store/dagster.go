@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 // DagsterRelease stores an immutable published workspace orchestration snapshot.

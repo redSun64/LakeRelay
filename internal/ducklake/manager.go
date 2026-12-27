@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/runner"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/runner"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 //go:embed ducklake_runner.py

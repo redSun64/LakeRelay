@@ -4,12 +4,12 @@ package api_test
 // The executor records dispatch decisions without running production writes.
 import (
 	"context"
-	"github.com/redSun64/agent-data-studio/internal/api"
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/api"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/store"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"

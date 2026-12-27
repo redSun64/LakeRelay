@@ -219,7 +219,7 @@ print(pk,make_partitions_def('daily','UTC').has_partition_key(pk))""")
 
 if __name__ == "__main__":
     if not (root / "docker-compose.yml").is_file() or not (root / "dagster/factory.py").exists():
-        sys.exit("Run in the Agent Data Studio repository root")
+        sys.exit("Run in the LakeRelay repository root")
     with tempfile.TemporaryDirectory() as tmp:
         raw = (root / "docker-compose.yml").read_text(encoding="utf-8-sig")
         old = '${ADS_PORT:-8080}:8080'

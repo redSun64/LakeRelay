@@ -1,6 +1,6 @@
 > 此页保留首次交付时的数据和限制。后续判定见 [修复与独立复验](reports/phase1-fix/README.md)。
 
-# Agent Data Studio · 一期交付报告（DeepSeek 自测）
+# LakeRelay · 一期交付报告（DeepSeek 自测）
 
 > 实现基线提交：`5a84cc9a91fcd956fa1dd381bf5cdae855431cf0`（后续文档更新提交记录在本文件末尾）  
 > Codex 独立验收状态：**已复验，见第 5 节**。
@@ -36,7 +36,7 @@
 ### 2.1 Docker 多阶段构建（推荐，Linux）
 
 ```bash
-# 代码在 Linux 构建机/VM 上，例如 /root/agent-data-studio
+# 代码在 Linux 构建机/VM 上，例如 /root/LakeRelay
 docker build --build-arg ADS_VERSION=0.1.0 \
   --build-arg ADS_BUILD_COMMIT=$(git rev-parse --short HEAD) \
   -t ads:phase1 .
@@ -83,7 +83,7 @@ docker run -d --name ads \
 ### 3.1 Go 测试（VM Docker，Linux amd64）
 
 ```bash
-docker --context vm run --rm -v /root/agent-data-studio:/src -w /src \
+docker --context vm run --rm -v /root/LakeRelay:/src -w /src \
   -v ads-gomod:/go/pkg/mod -v ads-gobuild:/root/.cache/go-build \
   golang:1.25-bookworm sh -c 'export PATH=/usr/local/go/bin:$PATH; go test ./... -count=1; go vet ./...'
 ```
@@ -109,7 +109,7 @@ node --test tests/tool-sql.test.mjs
 ```bash
 # VM 上（对 127.0.0.1:18080 运行中的 ads:phase1）
 python3 scripts/e2e_http.py --base http://127.0.0.1:18080 \
-  --fixtures /root/agent-data-studio/fixtures --phase all
+  --fixtures /root/LakeRelay/fixtures --phase all
 python3 scripts/e2e_http.py --base http://127.0.0.1:18080 --phase before-restart
 docker restart ads-phase1-test
 python3 scripts/e2e_http.py --base http://127.0.0.1:18080 --phase after-restart

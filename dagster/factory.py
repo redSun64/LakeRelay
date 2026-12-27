@@ -1,4 +1,4 @@
-"""Declarative Dagster OSS asset, partition, schedule, and sensor factory for Agent Data Studio.
+"""Declarative Dagster OSS asset, partition, schedule, and sensor factory for LakeRelay.
 
 Reads immutable published release snapshots (JSON) served by Studio Go API.
 Never executes arbitrary user-supplied Python code.

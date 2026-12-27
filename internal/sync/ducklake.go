@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func sha256String(s string) string {

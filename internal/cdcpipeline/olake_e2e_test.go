@@ -12,11 +12,11 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/redSun64/agent-data-studio/internal/direct"
-	"github.com/redSun64/agent-data-studio/internal/ducklake"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/direct"
+	"github.com/redSun64/LakeRelay/internal/ducklake"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 // TestOLakePostgresEndToEnd exercises the real OLake Go v1.3.2 driver against

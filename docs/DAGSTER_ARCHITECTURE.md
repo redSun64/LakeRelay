@@ -1,4 +1,4 @@
-# Agent Data Studio｜轻量 DAG 调度与数据资产重构说明（Dagster OSS）
+# LakeRelay｜轻量 DAG 调度与数据资产重构说明（Dagster OSS）
 
 当前版本已完成向 **Dagster OSS 作为唯一生产调度引擎** 的轻量化重构：
 

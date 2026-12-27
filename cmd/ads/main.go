@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/api"
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	webembed "github.com/redSun64/agent-data-studio/web"
+	"github.com/redSun64/LakeRelay/internal/api"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/store"
+	webembed "github.com/redSun64/LakeRelay/web"
 )
 
 var (
@@ -79,7 +79,7 @@ func main() {
 		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       120 * time.Second,
 	}
-	logger.Info("agent-data-studio starting", "addr", cfg.Addr, "dataDir", cfg.DataDir, "version", cfg.Version, "commit", cfg.BuildCommit, "localOpenMode", cfg.AdminToken == "")
+	logger.Info("LakeRelay starting", "addr", cfg.Addr, "dataDir", cfg.DataDir, "version", cfg.Version, "commit", cfg.BuildCommit, "localOpenMode", cfg.AdminToken == "")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

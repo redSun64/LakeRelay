@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/api"
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/api"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func TestBundleExportPreviewAndImport(t *testing.T) {

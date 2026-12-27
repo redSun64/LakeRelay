@@ -1,4 +1,4 @@
-"""Hardened end-to-end verification script for Agent Data Studio + Dagster OSS (D14).
+"""Hardened end-to-end verification script for LakeRelay + Dagster OSS (D14).
 
 Verifies:
 - Dynamic dates (never hardcoded), isolated PG source, explicit HTTP assertions on every call
@@ -110,7 +110,7 @@ def exec_pg(sql: str) -> None:
 
 
 def main() -> int:
-    print(f"=== Agent Data Studio + Dagster OSS E2E Verification ({BASE}) ===", flush=True)
+    print(f"=== LakeRelay + Dagster OSS E2E Verification ({BASE}) ===", flush=True)
     now = dt.datetime.now(UTC)
     today = now.strftime("%Y-%m-%d")
     p1 = (now - dt.timedelta(hours=5)).strftime("%Y-%m-%d-%H:00")

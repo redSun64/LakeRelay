@@ -11,10 +11,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	"github.com/redSun64/agent-data-studio/internal/wfspec"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
+	"github.com/redSun64/LakeRelay/internal/wfspec"
 )
 
 func (s *Server) requireManage(w http.ResponseWriter, r *http.Request) bool {

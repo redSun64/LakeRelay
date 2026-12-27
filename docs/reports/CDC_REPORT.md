@@ -99,7 +99,7 @@
 ```bash
 # 代码同步（Windows）：powershell -ExecutionPolicy Bypass -File scripts/sync-vm.ps1
 # VM 上构建
-docker run --rm -v /root/agent-data-studio:/src -w /src \\
+docker run --rm -v /root/LakeRelay:/src -w /src \\
   -v /root/ads-cdc-bench:/data -v ads-gomod:/go/pkg/mod -v ads-gobuild:/root/.cache/go-build \\
   golang:1.25-bookworm sh -c 'export PATH=/usr/local/go/bin:$PATH; CGO_ENABLED=1 go build -o /data/cdcbench ./cmd/cdcbench'
 ```

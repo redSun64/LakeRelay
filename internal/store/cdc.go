@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const cdcJobCols = `id, workspace_id, connection_id, name, description, source_schema, source_table, target_schema, target_table,

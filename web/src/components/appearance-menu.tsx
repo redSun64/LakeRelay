@@ -19,7 +19,7 @@ interface AppearancePrefs {
   smoothing: "auto" | "antialiased";
 }
 
-const STORAGE_KEY = "agent-data-studio:appearance:v2";
+const STORAGE_KEY = "lakerelay:appearance:v2";
 const STYLE_ID = "ads-appearance-runtime";
 
 const DEFAULTS: AppearancePrefs = {

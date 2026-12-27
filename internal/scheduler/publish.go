@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	"github.com/redSun64/agent-data-studio/internal/syncfilter"
-	"github.com/redSun64/agent-data-studio/internal/wfspec"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
+	"github.com/redSun64/LakeRelay/internal/syncfilter"
+	"github.com/redSun64/LakeRelay/internal/wfspec"
 )
 
 // PublishRequest is the single canonical input for both single-task and batch publish.

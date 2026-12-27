@@ -4,7 +4,7 @@ import (
 	"github.com/casbin/casbin/v2"
 	casmodel "github.com/casbin/casbin/v2/model"
 	"github.com/go-chi/chi/v5"
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 	"net/http"
 	"os"
 	"strings"

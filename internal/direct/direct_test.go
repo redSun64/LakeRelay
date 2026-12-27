@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func TestCompileNamedByDialect(t *testing.T) {

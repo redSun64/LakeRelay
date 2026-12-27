@@ -1,13 +1,13 @@
 package api_test
 
 import (
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
 	"testing"
 	"time"
 )
 
-// Copy to internal/api/ in Agent Data Studio. Uses the repository testEnv and temporary databases.
+// Copy to internal/api/ in LakeRelay. Uses the repository testEnv and temporary databases.
 func TestCurrentReview(t *testing.T) {
 	for _, sc := range []string{"single", "future", "reverse", "bothTargets", "downstream", "stale", "rollback"} {
 		t.Run(sc, func(t *testing.T) {

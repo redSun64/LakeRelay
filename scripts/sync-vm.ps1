@@ -9,6 +9,6 @@ Push-Location $root
 tar -czf $tmp @excludes .
 Pop-Location
 scp $tmp "${remote}:/root/ads-sync.tar.gz"
-ssh $remote "mkdir -p /root/agent-data-studio && tar -xzf /root/ads-sync.tar.gz -C /root/agent-data-studio && rm -f /root/ads-sync.tar.gz"
+ssh $remote "mkdir -p /root/LakeRelay && tar -xzf /root/ads-sync.tar.gz -C /root/LakeRelay && rm -f /root/ads-sync.tar.gz"
 Remove-Item $tmp
-Write-Host "synced to /root/agent-data-studio"
+Write-Host "synced to /root/LakeRelay"

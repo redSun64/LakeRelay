@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/redSun64/agent-data-studio/internal/dagster"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/dagster"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func (s *Server) authDagsterInternal(next http.Handler) http.Handler {

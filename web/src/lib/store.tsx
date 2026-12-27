@@ -20,7 +20,7 @@ import type {
   Workspace,
 } from "@/types/studio";
 
-const STORAGE_KEY = "agent-data-studio:prototype:v6";
+const STORAGE_KEY = "lakerelay:prototype:v6";
 
 export interface StudioState {
   focus?: string;

@@ -13,9 +13,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	"github.com/redSun64/agent-data-studio/internal/wfspec"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
+	"github.com/redSun64/LakeRelay/internal/wfspec"
 )
 
 type controlReqCtx struct {
@@ -69,7 +69,7 @@ func (s *Server) controlServerForRequest(r *http.Request) *mcp.Server {
 	if mc == nil {
 		return nil
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "agent-data-studio-control", Version: s.cfg.Version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "LakeRelay-control", Version: s.cfg.Version}, nil)
 	s.registerControlTools(server, mc)
 	return server
 }
@@ -160,7 +160,7 @@ func (s *Server) registerControlTools(srv *mcp.Server, mc *controlReqCtx) {
 	})
 
 	s.addControlTool(srv, mc, "get_guide", "获取 ads.io/v1 资源与工作流编排指南", objSchema(map[string]any{}), func(ctx context.Context, req *mcp.CallToolRequest) (any, error) {
-		guide := `# Agent Data Studio Control MCP 指南
+		guide := `# LakeRelay Control MCP 指南
 
 1. 先调用 get_workspace_context / discover_catalog / describe_table 了解当前工作空间与输入版本。
 2. 资源统一使用 ads.io/v1 声明式语义（WorkspaceBundle / Workflow / Model）。工作流 DAG 节点类型：sync（同步任务）、model（SQL 模型）、ready（就绪）、check（行数阈值）、query（只读 SQL）。

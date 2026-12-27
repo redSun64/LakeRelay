@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func (s *Server) handleDuckLakeStatus(w http.ResponseWriter, r *http.Request) {

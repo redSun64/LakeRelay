@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const syncJobCols = `id, workspace_id, connection_id, name, description, source_schema, source_table, target_table, primary_key, cursor_field, mode, storage_mode, where_clause, where_clause_legacy, filter_rule_json, filter_status, filter_change_policy, column_mappings_json, s3_endpoint, s3_bucket, s3_prefix, s3_region, s3_path_style, s3_access_ref, s3_secret_ref, status, last_run_at, last_error, confirmed_watermark, current_asset_id, confirmed_batch_id, confirmed_batch_key, confirmed_publication_id, revision, created_at, updated_at`

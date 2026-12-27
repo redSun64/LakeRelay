@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const workflowCols = `id, workspace_id, name, description, steps_json, cron_spec, time_label, timezone, biz_date_offset_days, enabled, status, revision, schedule_revision, draft_json, draft_revision, published_json, published_defs_json, published_revision, published_at, created_by, last_run_at, created_at, updated_at`

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/policy"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/policy"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func hashFileHex(path string) (string, error) {

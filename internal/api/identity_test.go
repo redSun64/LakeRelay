@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"github.com/alexedwards/scs/v2"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Controlled DuckLake publication/read executor for Agent Data Studio.
+"""Controlled DuckLake publication/read executor for LakeRelay.
 
 The Go service owns tasks, checkpoints, asset versions and recovery. This
 executor only performs structured DuckDB/DuckLake operations against the
@@ -257,7 +257,7 @@ def resolve_snapshot_id(con, cfg: dict, publication_id: str) -> int | None:
 
 
 def set_commit_message(con, msg: str) -> None:
-    con.execute(f"CALL {LAKE}.set_commit_message('agent-data-studio', {sql_str(msg)})")
+    con.execute(f"CALL {LAKE}.set_commit_message('LakeRelay', {sql_str(msg)})")
 
 
 def describe_query(con, sql: str):

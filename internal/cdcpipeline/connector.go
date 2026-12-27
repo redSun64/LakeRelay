@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/direct"
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/direct"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 // Connector is a source-side CDC adapter. LoadSchema returns the current table

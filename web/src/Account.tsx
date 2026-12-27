@@ -84,7 +84,7 @@ export function Gate({ children }: { children: ReactNode }) {
   return (
     <main className="grid min-h-screen place-items-center bg-muted/40">
       <section className="grid w-full max-w-sm gap-5 rounded-xl border bg-background p-8 shadow-sm">
-        <div className="flex items-center gap-3"><img className="size-10" src={logo} alt="" /><div><h1 className="text-xl font-semibold">LakeRelay</h1><p className="text-xs text-muted-foreground">Agent Data Studio</p></div></div>
+        <div className="flex items-center gap-3"><img className="size-10" src={logo} alt="" /><div><h1 className="text-xl font-semibold">LakeRelay</h1><p className="text-xs text-muted-foreground">Data &amp; MCP</p></div></div>
         {state?.demo && (
           <p className="text-sm text-muted-foreground">
             演示环境 · 可选择管理员、开发者或待加入用户体验不同权限。

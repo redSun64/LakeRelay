@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
 )
 
 func TestP1ScheduleReconcileMissingAndStartFailure(t *testing.T) {

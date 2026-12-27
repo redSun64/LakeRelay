@@ -14,8 +14,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 type mcpReqCtx struct {
@@ -163,7 +163,7 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	if mc == nil {
 		return nil
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "agent-data-studio", Version: s.cfg.Version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "LakeRelay", Version: s.cfg.Version}, nil)
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
 		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params)}

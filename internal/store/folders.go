@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func (s *Store) loadWorkspaceTx(ctx context.Context, tx *sql.Tx, wsID string) (model.Workspace, error) {

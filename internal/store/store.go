@@ -17,7 +17,7 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 //go:embed migrations/*.sql
@@ -105,7 +105,7 @@ func (s *Store) ensureDefaultWorkspace(ctx context.Context) error {
 	now := model.NowISO()
 	catalogID := NewID("dl")
 	_, err := s.db.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'review_required', ?, 1, ?, '', ?, ?)`,
-		"default", "default", "默认工作空间", "Agent Data Studio 本地工作空间", s.Driver(), `[]`, catalogID, now, now)
+		"default", "default", "默认工作空间", "LakeRelay 本地工作空间", s.Driver(), `[]`, catalogID, now, now)
 	return err
 }
 

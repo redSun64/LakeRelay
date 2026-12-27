@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/api"
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/api"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 func newPublishTestServer(t *testing.T) (*testEnv, *scheduler.Engine) {

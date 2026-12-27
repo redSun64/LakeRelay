@@ -16,7 +16,7 @@
 
 ![单机数仓与直连查询两条路径，共用 SQL 工具与 MCP 发布流程](docs/images/architecture.png)
 
-LakeRelay（Agent Data Studio）是面向数据和 AI 研发团队的自托管工作台。以门店销售额为例，你可以在一个工作空间里接入订单、定义已支付金额的计算口径，再发布一个名为 `store_sales` 的工具。智能体只需传入门店编号，研发团队负责管理 SQL、数据库凭据和发布版本。
+LakeRelay是面向数据和 AI 研发团队的自托管工作台。以门店销售额为例，你可以在一个工作空间里接入订单、定义已支付金额的计算口径，再发布一个名为 `store_sales` 的工具。智能体只需传入门店编号，研发团队负责管理 SQL、数据库凭据和发布版本。
 
 ## 一个指标，两条数据路径
 
@@ -36,13 +36,13 @@ LakeRelay（Agent Data Studio）是面向数据和 AI 研发团队的自托管�
 在装有 Docker 的 Linux 主机上运行。下面的单容器示例无需外部数据库、大模型或调度服务。
 
 ```bash
-git clone https://github.com/redSun64/agent-data-studio.git
-cd agent-data-studio
-docker build -t agent-data-studio:local .
+git clone https://github.com/redSun64/LakeRelay.git
+cd LakeRelay
+docker build -t lakerelay:local .
 docker run -d --name ads-demo \
   -p 127.0.0.1:8080:8080 \
   -v ads-demo-data:/data \
-  agent-data-studio:local
+  lakerelay:local
 ```
 
 打开 [工作台](http://127.0.0.1:8080/) · [健康检查](http://127.0.0.1:8080/api/health) · [OpenAPI](http://127.0.0.1:8080/api/openapi.yaml)

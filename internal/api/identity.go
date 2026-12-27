@@ -6,7 +6,7 @@ import (
 	"errors"
 	"github.com/alexedwards/scs/v2"
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/store"
 	"golang.org/x/oauth2"
 	"net/http"
 	"os"

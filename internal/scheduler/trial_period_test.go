@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func TestP1TrialUsesRequestedLogicalPeriod(t *testing.T) {

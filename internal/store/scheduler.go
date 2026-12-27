@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const taskCols = `id, workspace_id, kind, ref_id, name, output_id, output_name, cron_spec, time_label, timezone, biz_date_offset_days, schedule_mode, enabled, depends_on_prev, first_planned_at, max_retries, retry_interval_sec, timeout_sec, max_concurrent, empty_policy, schedule_revision, published_revision, has_unpublished_draft, draft_revision, published_def_json, draft_def_json, published_at, created_at, updated_at`

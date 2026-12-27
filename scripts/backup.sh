@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup the Agent Data Studio data directory (SQLite control plane + immutable
+# Backup the LakeRelay data directory (SQLite control plane + immutable
 # Parquet versions + sync/model run artifacts) into a timestamped tarball.
 #
 # Usage: scripts/backup.sh [DATA_DIR] [OUT_FILE]

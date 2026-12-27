@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/redSun64/agent-data-studio/internal/cdcpipeline"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/cdcpipeline"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 var cdcTargetTypeRe = regexp.MustCompile(`(?i)^(BIGINT|INT|INTEGER|SMALLINT|TINYINT|DOUBLE|FLOAT|REAL|BOOLEAN|BOOL|DATE|TIMESTAMP|VARCHAR|TEXT|STRING|DECIMAL\(\d{1,3},\d{1,3}\))$`)

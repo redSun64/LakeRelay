@@ -4,8 +4,8 @@ package api_test
 // Uses temporary SQLite, the real task API and scheduler, and a recording executor for shadow dispatch.
 import (
 	"context"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
 	"testing"
 	"time"
 )

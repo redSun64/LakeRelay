@@ -261,7 +261,7 @@ function StudioShell() {
             <img src={logo} alt="" className="size-8 shrink-0" />
             <div className="min-w-0 group-data-[collapsible=icon]:hidden">
               <div className="truncate text-[13px] font-semibold tracking-[-0.01em]">LakeRelay</div>
-              <div className="text-[12px] text-muted-foreground">Agent Data Studio</div>
+              <div className="text-[12px] text-muted-foreground">Data &amp; MCP</div>
             </div>
           </div>
 
@@ -483,12 +483,12 @@ function StudioShell() {
                 title="重置原型演示数据"
                 onClick={async () => {
                   if (!(await askConfirm({ title: "重置原型演示数据", description: "清除全部本地原型数据，包括导入文件和工作流？", confirmLabel: "清除并重置", destructive: true }))) return;
-                  localStorage.removeItem("agent-data-studio:prototype:v1");
-                  localStorage.removeItem("agent-data-studio:prototype:v2");
-                  localStorage.removeItem("agent-data-studio:prototype:v3");
-                  localStorage.removeItem("agent-data-studio:prototype:v4");
-                  localStorage.removeItem("agent-data-studio:prototype:v5");
-                  localStorage.removeItem("agent-data-studio:prototype:v6");
+                  localStorage.removeItem("lakerelay:prototype:v1");
+                  localStorage.removeItem("lakerelay:prototype:v2");
+                  localStorage.removeItem("lakerelay:prototype:v3");
+                  localStorage.removeItem("lakerelay:prototype:v4");
+                  localStorage.removeItem("lakerelay:prototype:v5");
+                  localStorage.removeItem("lakerelay:prototype:v6");
                   dispatch({ type: "RESET_DEMO" });
                   toast.success("已重置演示数据");
                 }}
@@ -504,12 +504,12 @@ function StudioShell() {
             <PageErrorBoundary
               resetKey={`${workspace.id}:${state.activePage}`}
               onReset={() => {
-                localStorage.removeItem("agent-data-studio:prototype:v1");
-                localStorage.removeItem("agent-data-studio:prototype:v2");
-                localStorage.removeItem("agent-data-studio:prototype:v3");
-                localStorage.removeItem("agent-data-studio:prototype:v4");
-                localStorage.removeItem("agent-data-studio:prototype:v5");
-                localStorage.removeItem("agent-data-studio:prototype:v6");
+                localStorage.removeItem("lakerelay:prototype:v1");
+                localStorage.removeItem("lakerelay:prototype:v2");
+                localStorage.removeItem("lakerelay:prototype:v3");
+                localStorage.removeItem("lakerelay:prototype:v4");
+                localStorage.removeItem("lakerelay:prototype:v5");
+                localStorage.removeItem("lakerelay:prototype:v6");
                 dispatch({ type: "RESET_DEMO" });
               }}
             >

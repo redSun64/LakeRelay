@@ -16,7 +16,7 @@ English · [简体中文](README.zh-CN.md)
 
 ![Two paths to an MCP endpoint. Load data with dlt or OLake and model it in DuckDB, or query a source directly.](docs/images/architecture.png)
 
-LakeRelay (Agent Data Studio) is a self-hosted workbench for data and AI teams. In one workspace, you can load orders, define what counts as a paid sale, and give an agent a tool called `store_sales`. The agent supplies a store code. Your team owns the SQL, the database credentials and the release.
+LakeRelay is a self-hosted workbench for data and AI teams. In one workspace, you can load orders, define what counts as a paid sale, and give an agent a tool called `store_sales`. The agent supplies a store code. Your team owns the SQL, the database credentials and the release.
 
 ## Two ways to serve the same metric
 
@@ -36,13 +36,13 @@ For scheduled pipelines, **Dagster OSS** coordinates dependencies, retries and b
 Use Docker on a Linux host. The single-container demo runs the example below without a source database, external model provider or scheduler.
 
 ```bash
-git clone https://github.com/redSun64/agent-data-studio.git
-cd agent-data-studio
-docker build -t agent-data-studio:local .
+git clone https://github.com/redSun64/LakeRelay.git
+cd LakeRelay
+docker build -t lakerelay:local .
 docker run -d --name ads-demo \
   -p 127.0.0.1:8080:8080 \
   -v ads-demo-data:/data \
-  agent-data-studio:local
+  lakerelay:local
 ```
 
 Open [localhost:8080](http://127.0.0.1:8080/) · [Health check](http://127.0.0.1:8080/api/health) · [OpenAPI](http://127.0.0.1:8080/api/openapi.yaml)
@@ -138,4 +138,4 @@ Most engineering guides are in Chinese.
 | [Accounts](docs/reports/ACCESS_COMPONENTS.md) · [Configuration](README.zh-CN.md#常用环境变量) | Authentication, roles and deployment settings |
 | [Development](docs/DEVELOPMENT.md) · [Dependencies](docs/LICENSES.md) | Local builds and third-party licenses |
 
-Found a bug or have a connector in mind? [Open an issue](https://github.com/redSun64/agent-data-studio/issues) with the database type, deployment mode and a minimal example. Remove credentials and customer data before sharing.
+Found a bug or have a connector in mind? [Open an issue](https://github.com/redSun64/LakeRelay/issues) with the database type, deployment mode and a minimal example. Remove credentials and customer data before sharing.

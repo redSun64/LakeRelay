@@ -2,9 +2,9 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/redSun64/agent-data-studio/internal/dagster"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/dagster"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"

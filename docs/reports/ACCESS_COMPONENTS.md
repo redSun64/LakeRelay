@@ -1,4 +1,4 @@
-# Agent Data Studio 账号与空间权限选型
+# LakeRelay 账号与空间权限选型
 
 2026 年 12 月 27 日。已在 SQLite 与临时 PostgreSQL 18 上通过模拟身份服务的登录和退出测试。
 

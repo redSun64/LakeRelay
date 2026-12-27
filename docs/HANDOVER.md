@@ -1,6 +1,6 @@
 > 当前开发请先读 [三期开发与验收方案](DEVELOPMENT.md)。本文保留早期架构目标和许可证约束，尚未实现的后端能力不能用作验收依据。当前交互与字体约定以 [工作台设计](WORKBENCH.md) 为准。
 
-# Agent Data Studio · 原型交接与背景文档
+# LakeRelay · 原型交接与背景文档
 
 > 更新时间：2026-12-22
 > 当前状态：`web/` 可交互原型可正常运行与构建（`tsc --noEmit && vite build` 零报错，本地预览 `http://127.0.0.1:5178/`）
@@ -9,7 +9,7 @@
 
 ## 1. 项目定位与核心背景
 
-**Agent Data Studio** 是面向 **数据开发团队** 的 **Agent-First 一体化数据底座（All-in-One Data-for-Agent Workbench）**，用于向 Agent 平台提供数据服务。
+**LakeRelay** 是面向 **数据开发团队** 的 **Agent-First 一体化数据底座（All-in-One Data-for-Agent Workbench）**，用于向 Agent 平台提供数据服务。
 
 它**不是**纯 ETL 中间搬运工，也**不是**重型自研数据库；而是：
 - **自带开箱即用的轻量分析存储**（默认内置 `DuckDB + Parquet`），**不**让普通用户随意新建任意目标端；

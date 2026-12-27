@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/redSun64/agent-data-studio/internal/cdc"
+	"github.com/redSun64/LakeRelay/internal/cdc"
 )
 
 const (

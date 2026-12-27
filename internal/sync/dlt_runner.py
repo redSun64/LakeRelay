@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dlt runner for Agent Data Studio (full + watermark incremental, Parquet).
+"""dlt runner for LakeRelay (full + watermark incremental, Parquet).
 
 Configuration is passed as a JSON file; secrets are only read from environment.
 Source families reuse open-source dlt adapters (Apache-2.0):
@@ -107,7 +107,7 @@ def build_engine(cfg: dict, family: str, password: str):
                 "timeout": timeout,
                 "encryption": mapping[ssl_mode],
                 "read_only": True,
-                "appname": "agent-data-studio",
+                "appname": "LakeRelay",
             },
         )
     if family == "oracle":

@@ -10,11 +10,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/redSun64/agent-data-studio/internal/direct"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
-	"github.com/redSun64/agent-data-studio/internal/sync"
-	"github.com/redSun64/agent-data-studio/internal/syncfilter"
+	"github.com/redSun64/LakeRelay/internal/direct"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
+	"github.com/redSun64/LakeRelay/internal/sync"
+	"github.com/redSun64/LakeRelay/internal/syncfilter"
 )
 
 func validSQLIdent(s string) bool {

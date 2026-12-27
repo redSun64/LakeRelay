@@ -14,7 +14,7 @@ async function newPage() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await context.addInitScript((sentinel) => {
     try {
-      localStorage.setItem("agent-data-studio:prototype:v6", sentinel);
+      localStorage.setItem("lakerelay:prototype:v6", sentinel);
     } catch {}
   }, SENTINEL);
   const page = await context.newPage();
@@ -29,7 +29,7 @@ async function assertNoDemoData(page, label) {
   assert.ok(!text.includes("retail-ops"), `${label}: demo slug leaked`);
   assert.ok(!text.includes("本地原型"), `${label}: prototype marker leaked`);
   assert.ok(!text.includes("导入第一张表"), `${label}: demo/workbench content leaked`);
-  const sentinel = await page.evaluate(() => localStorage.getItem("agent-data-studio:prototype:v6"));
+  const sentinel = await page.evaluate(() => localStorage.getItem("lakerelay:prototype:v6"));
   assert.equal(sentinel, SENTINEL, `${label}: prototype localStorage draft was overwritten`);
 }
 
@@ -58,7 +58,7 @@ async function assertNoDemoData(page, label) {
   const after = await page.locator("body").innerText();
   assert.ok(after.includes("默认工作空间"), "real production workspace not loaded after retry");
   assert.ok(!after.includes("零售运营数据空间"));
-  assert.equal(await page.evaluate(() => localStorage.getItem("agent-data-studio:prototype:v6")), SENTINEL, "503 retry overwrote draft");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lakerelay:prototype:v6")), SENTINEL, "503 retry overwrote draft");
   assert.deepEqual(errors, []);
   await context.close();
   results.service503Retry = true;
@@ -95,7 +95,7 @@ async function assertNoDemoData(page, label) {
   await page.getByText("生产模式").first().waitFor({ timeout: 10000 });
   const after = await page.locator("body").innerText();
   assert.ok(after.includes("默认工作空间"));
-  assert.equal(await page.evaluate(() => localStorage.getItem("agent-data-studio:prototype:v6")), SENTINEL, "401 flow overwrote draft");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lakerelay:prototype:v6")), SENTINEL, "401 flow overwrote draft");
   assert.deepEqual(errors, []);
   await context.close();
   results.auth401Retry = true;
@@ -116,7 +116,7 @@ async function assertNoDemoData(page, label) {
   await page.getByRole("button", { name: "重试" }).click();
   await page.getByText("生产模式").first().waitFor({ timeout: 10000 });
   assert.ok((await page.locator("body").innerText()).includes("默认工作空间"));
-  assert.equal(await page.evaluate(() => localStorage.getItem("agent-data-studio:prototype:v6")), SENTINEL, "network retry overwrote draft");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lakerelay:prototype:v6")), SENTINEL, "network retry overwrote draft");
   assert.deepEqual(errors, []);
   await context.close();
   results.networkRetry = true;

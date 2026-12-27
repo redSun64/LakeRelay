@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 func connFamily(c model.Connection) string {
@@ -98,7 +98,7 @@ func mssqlURL(c model.Connection, password string) (string, error) {
 	u.User = url.UserPassword(c.Username, password)
 	q := u.Query()
 	q.Set("database", c.Database)
-	q.Set("app name", "agent-data-studio")
+	q.Set("app name", "LakeRelay")
 	q.Set("connection timeout", "5")
 	q.Set("dial timeout", "5")
 	ssl := strings.ToLower(strings.TrimSpace(c.SSLMode))

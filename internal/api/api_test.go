@@ -16,10 +16,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/redSun64/agent-data-studio/internal/api"
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/api"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 type testEnv struct {

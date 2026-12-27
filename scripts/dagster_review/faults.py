@@ -803,7 +803,7 @@ if __name__ == "__main__":
     ap.add_argument("--publish-matrix", action="store_true")
     args = ap.parse_args()
     if not (root / "docker-compose.yml").is_file() or not (root / "dagster/factory.py").exists():
-        sys.exit("Run in the Agent Data Studio repository root")
+        sys.exit("Run in the LakeRelay repository root")
     out = args.out
     out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:

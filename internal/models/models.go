@@ -17,12 +17,12 @@ import (
 
 	_ "github.com/marcboeker/go-duckdb/v2"
 
-	"github.com/redSun64/agent-data-studio/internal/ducklake"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/policy"
-	"github.com/redSun64/agent-data-studio/internal/runner"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/ducklake"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/policy"
+	"github.com/redSun64/LakeRelay/internal/runner"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 type Runner struct {

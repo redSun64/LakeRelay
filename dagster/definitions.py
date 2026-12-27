@@ -1,4 +1,4 @@
-"""Dagster gRPC code-location entrypoint for Agent Data Studio.
+"""Dagster gRPC code-location entrypoint for LakeRelay.
 
 Implements Rule 3 two-phase candidate validation:
 1. Fetches activeReleases (all workspaces) and optional candidateRelease from Studio internal API.

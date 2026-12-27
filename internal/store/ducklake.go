@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const publicationCols = `id, workspace_id, catalog_id, kind, owner_id, run_key, job_id, batch_key, build_id, model_id, target_asset_id,

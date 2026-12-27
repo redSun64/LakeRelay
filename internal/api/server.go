@@ -18,14 +18,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/redSun64/agent-data-studio/internal/cdcpipeline"
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/dagster"
-	"github.com/redSun64/agent-data-studio/internal/ducklake"
-	"github.com/redSun64/agent-data-studio/internal/engine"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/scheduler"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/cdcpipeline"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/dagster"
+	"github.com/redSun64/LakeRelay/internal/ducklake"
+	"github.com/redSun64/LakeRelay/internal/engine"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/scheduler"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 type Server struct {
@@ -311,7 +311,7 @@ func (s *Server) routes() http.Handler {
 	} else {
 		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Write([]byte("Agent Data Studio API is running. Web bundle is not embedded in this build; build with -tags embedweb or set ADS_WEB_DIR.\n"))
+			w.Write([]byte("LakeRelay API is running. Web bundle is not embedded in this build; build with -tags embedweb or set ADS_WEB_DIR.\n"))
 		})
 	}
 	return r

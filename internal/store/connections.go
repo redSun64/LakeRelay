@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 )
 
 const connectionCols = `id, workspace_id, name, kind, dialect, purpose, host, port, database, schema_name, username, secret_ref, encrypted_password, ssl_mode, query_timeout_sec, pool_size, status, status_message, last_checked_at, tables_json, revision, created_at, updated_at`

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore an Agent Data Studio backup tarball produced by scripts/backup.sh.
+# Restore a LakeRelay backup tarball produced by scripts/backup.sh.
 #
 # Usage: scripts/restore.sh <BACKUP.tar.gz> <TARGET_DATA_DIR>
 # Stop the service before restoring. The target directory must not exist or be
