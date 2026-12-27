@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pick } from "@/components/workbench";
 import { DbIcon } from "@/components/db-icon";
 import { useStudio } from "@/lib/store";
@@ -442,33 +443,28 @@ export function ConnectionDialog(props: Props) {
               </div>
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="数据源分类">
-              {visibleCategories.map((cat) => {
-                const active = !normalizedQuery && category === cat.id;
-                return (
-                  <button
+            {/* Category Filter Tabs */}
+            <Tabs
+              value={normalizedQuery ? "" : category}
+              onValueChange={(v) => {
+                if (!v) return;
+                setCategory(v as CategoryId);
+                setSearchText("");
+              }}
+            >
+              <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-transparent p-0" aria-label="数据源分类">
+                {visibleCategories.map((cat) => (
+                  <TabsTrigger
                     key={cat.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setCategory(cat.id);
-                      setSearchText("");
-                    }}
-                    className={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] transition-colors",
-                      active
-                        ? "bg-teal-600/12 font-medium text-teal-800 dark:text-teal-300"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
+                    value={cat.id}
+                    className="h-8 shrink-0 gap-1.5 whitespace-nowrap rounded-lg border-transparent px-2.5 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-teal-600/12 data-[state=active]:font-medium data-[state=active]:text-teal-800 data-[state=active]:shadow-none dark:data-[state=active]:text-teal-300"
                   >
                     <span>{cat.label}</span>
                     <span className="text-[12px] opacity-70 tabular-nums">{cat.count}</span>
-                  </button>
-                );
-              })}
-            </div>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
             {/* Grid / List Cards */}
             <div

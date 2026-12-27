@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +119,6 @@ export function AppearanceMenu() {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [prefs, setPrefs] = useState<AppearancePrefs>(loadPrefs);
-  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     applyAppearance(prefs);
@@ -128,24 +128,6 @@ export function AppearanceMenu() {
       // ignore storage errors
     }
   }, [prefs]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    const onClickOutside = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onClickOutside);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onClickOutside);
-    };
-  }, [open]);
 
   const update = (patch: Partial<AppearancePrefs>) => setPrefs((prev) => ({ ...prev, ...patch }));
 
@@ -162,23 +144,19 @@ export function AppearanceMenu() {
   };
 
   return (
-    <div className="relative" ref={panelRef}>
-      <Button
-        variant={open ? "secondary" : "ghost"}
-        size="icon"
-        className="h-7 w-7"
-        title="外观与字体配置"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <SlidersHorizontal className="h-3.5 w-3.5" />
-      </Button>
-
-      {open && (
-        <div
-          className="fixed top-13 right-4 z-50 w-80 space-y-4 rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg"
-          role="dialog"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant={open ? "secondary" : "ghost"}
+          size="icon"
+          className="h-7 w-7"
+          title="外观与字体配置"
           aria-label="外观与字体配置"
         >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={8} className="w-80 space-y-4 rounded-xl p-4 shadow-lg">
           <div className="flex items-center justify-between border-b pb-2.5">
             <div>
               <div className="text-[14px] font-semibold">外观与字体配置</div>
@@ -364,8 +342,7 @@ export function AppearanceMenu() {
               重置
             </Button>
           </div>
-        </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }

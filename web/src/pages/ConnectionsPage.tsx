@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { MoreHorizontal, Plus, Pencil } from "lucide-react";
+import { ArrowRightLeft, Database, MoreHorizontal, Plus, Pencil, Search } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import {
@@ -17,13 +19,23 @@ import { DbIcon } from "@/components/db-icon";
 import { Head, useDesk } from "@/components/workbench";
 import { SpecDrawer, StatusDot } from "@/components/studio-bits";
 import { toConnectionSpec } from "@/lib/spec";
-import { catalog, makeTool, quote } from "@/lib/query";
+import { catalog, makeTool } from "@/lib/query";
 import { defaultSchemaForConnection, quoteIdent } from "@/lib/connections";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
-import { cn } from "@/lib/utils";
 import type { Connection } from "@/types/studio";
+
 type SourceGroup = "analytics" | "sync";
+
+function scopeLabel(c: Connection, group: SourceGroup): string {
+  if (group === "analytics") return c.database || "未指定数据库";
+  if (c.kind === "kafka") return c.database || "按 Topic 采集";
+  if (c.kind === "s3") return c.database || "按 Bucket / 前缀采集";
+  if (c.kind === "http") return c.database || "按接口路径采集";
+  if (c.kind === "mongodb") return c.database || "全部库 / Collection";
+  return c.database || "全部库（未设默认库）";
+}
+
 export function ConnectionsPage() {
   const { w: workspace, go, dispatch, state } = useDesk();
   const { production, refreshWorkspace } = useStudio();
@@ -31,29 +43,33 @@ export function ConnectionsPage() {
   const all = catalog(workspace);
   const analyticsSources = allSources.filter((c) => c.allowDirectQuery === true);
   const syncSources = allSources.filter((c) => c.allowDirectQuery !== true && c.allowSync === true);
-  const [group, setGroup] = useState<SourceGroup>(() => {
-    const target = workspace.connections.find((c) => c.id === state.focus);
-    if (target?.role === "source") return target.allowDirectQuery ? "analytics" : "sync";
-    if (analyticsSources.length === 0 && syncSources.length > 0) return "sync";
-    return "analytics";
-  });
-  const sources = group === "analytics" ? analyticsSources : syncSources;
-  const [editor, edit] = useState<Connection | "new" | null>(state.focus === "new" ? "new" : null);
+  const [editor, setEditor] = useState<{ target: Connection | "new"; usage: SourceGroup } | null>(
+    state.focus === "new" ? { target: "new", usage: "analytics" } : null,
+  );
   const [selected, view] = useState(state.focus),
     [q, search] = useState(""),
     [tableQuery, setTableQuery] = useState(""),
     [spec, inspect] = useState<Connection>();
   const conn = allSources.find((c) => c.id === selected);
+
   useEffect(() => {
-    const target = workspace.connections.find((c) => c.id === state.focus);
-    if (target?.role === "source") setGroup(target.allowDirectQuery ? "analytics" : "sync");
+    if (state.focus === "new") {
+      setEditor({ target: "new", usage: "analytics" });
+    }
   }, [state.focus]);
-  const matches = sources.filter((c) =>
-    [c.name, c.endpointLabel, driverName(c.kind), c.database]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.trim().toLowerCase()),
-  );
+
+  const filterByQuery = (list: Connection[]) => {
+    const kw = q.trim().toLowerCase();
+    if (!kw) return list;
+    return list.filter((c) =>
+      [c.name, c.endpointLabel, driverName(c.kind), c.database]
+        .join(" ")
+        .toLowerCase()
+        .includes(kw),
+    );
+  };
+  const analyticsMatches = filterByQuery(analyticsSources);
+  const syncMatches = filterByQuery(syncSources);
   const quickCreateTool = (conn: Connection, tableName?: string, tableSchema?: string) => {
     const external = all.find(
       (a) => a.connectionId === conn.id && a.name === tableName && a.schema === tableSchema,
@@ -119,227 +135,250 @@ export function ConnectionsPage() {
     if (!production) toast.success(`已基于 ${conn.name}${tableName ? `.${tableName}` : ""} 创建工具草稿`);
   };
 
+  const renderSection = (group: SourceGroup, matches: Connection[], totalCount: number) => {
+    const isAnalytics = group === "analytics";
+    return (
+      <Card className="overflow-hidden py-0 gap-0">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b bg-muted/20 px-5 py-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {isAnalytics ? (
+                <Database className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              ) : (
+                <ArrowRightLeft className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              )}
+              <CardTitle className="text-[14.5px] leading-5">
+                {isAnalytics ? "分析直连数据源（SQL & MCP）" : "同步数据源（数据集成 / CDC）"}
+              </CardTitle>
+              <Badge
+                variant="outline"
+                className={
+                  isAnalytics
+                    ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                }
+              >
+                {isAnalytics ? "直连只读" : "入仓专用"}
+              </Badge>
+              <Badge variant="secondary" className="tabular-nums">
+                {totalCount}
+              </Badge>
+            </div>
+            <CardDescription className="text-[12px] leading-[18px]">
+              {isAnalytics
+                ? "必须指定单个数据库，SQL 固定在该库只读执行；直接供 SQL 编辑器与 MCP 工具调用（仅 SQL 型数据库）。"
+                : "数据库可留空，支持 dlt / OLake CDC 抽取与 Kafka / S3 / MongoDB / HTTP 等接入源；不直接暴露为 MCP 工具。"}
+            </CardDescription>
+          </div>
+          <Button
+            size="sm"
+            variant={isAnalytics ? "default" : "outline"}
+            onClick={() => setEditor({ target: "new", usage: group })}
+          >
+            <Plus />
+            {isAnalytics ? "添加直连数据源" : "添加同步数据源"}
+          </Button>
+        </CardHeader>
+        <CardContent className="p-0">
+          {matches.length > 0 ? (
+            <Table>
+              <TableHeader className="bg-muted/30">
+                <TableRow className="hover:bg-muted/30">
+                  <TableHead>连接</TableHead>
+                  <TableHead>{isAnalytics ? "地址 / 绑定数据库" : "地址 / 采集范围"}</TableHead>
+                  <TableHead>{isAnalytics ? "去向" : "接入能力"}</TableHead>
+                  <TableHead>{isAnalytics ? "下游引用" : "同步任务"}</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {matches.map((c) => {
+                  const syncJobs = (workspace.syncJobs ?? []).filter((j) => j.connectionId === c.id).length;
+                  const pipes = workspace.pipelines.filter((p) => p.sourceId === c.id).length + syncJobs,
+                    tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
+                    queries = workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
+                  const used = pipes || tools || queries;
+                  return (
+                    <TableRow key={c.id}>
+                      <TableCell>
+                        <button onClick={() => view(c.id)} className="flex items-center gap-2.5 text-left">
+                          <DbIcon kind={c.kind} size="md" />
+                          <div>
+                            <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
+                              {c.name}
+                            </div>
+                            <div className="text-[12px] leading-[16px] text-muted-foreground">
+                              {driverName(c.kind)}
+                            </div>
+                          </div>
+                        </button>
+                      </TableCell>
+                      <TableCell>
+                        <div
+                          className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
+                          title={c.endpointLabel}
+                        >
+                          {c.endpointLabel}
+                        </div>
+                        <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
+                          {scopeLabel(c, group)}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {isAnalytics ? (
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className="text-[11px]">SQL</Badge>
+                            <Badge variant="outline" className="text-[11px]">MCP</Badge>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline" className="text-[11px]">批同步</Badge>
+                            {c.cdcSupported && (
+                              <Badge
+                                variant="outline"
+                                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
+                              >
+                                CDC
+                              </Badge>
+                            )}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
+                        {isAnalytics ? `${tools} 工具 · ${queries} 查询` : `${pipes} 同步任务`}
+                      </TableCell>
+                      <TableCell>
+                        <StatusDot status={c.status} label={c.status === "standby" ? "未测试" : undefined} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            onClick={() => setEditor({ target: c, usage: group })}
+                          >
+                            <Pencil />
+                            编辑
+                          </Button>
+                          {!isAnalytics && c.allowSync && (
+                            <Button variant="ghost" size="xs" onClick={() => go("pipelines", "sync/" + c.id)}>
+                              同步
+                            </Button>
+                          )}
+                          {isAnalytics && c.allowDirectQuery && (
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => quickCreateTool(c, c.tables[0]?.name, c.tables[0]?.schema)}
+                            >
+                              建工具
+                            </Button>
+                          )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon-xs" aria-label={c.name + " 更多"}>
+                                <MoreHorizontal />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => view(c.id)}>连接详情</DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  if (production) {
+                                    void (async () => {
+                                      try {
+                                        const res = await api.testSavedConnection(workspace.id, c.id);
+                                        await refreshWorkspace(workspace.id);
+                                        toast.success(res.message || "连接测试通过");
+                                      } catch (e) {
+                                        toast.error(e instanceof Error ? e.message : String(e));
+                                        await refreshWorkspace(workspace.id).catch(() => undefined);
+                                      }
+                                    })();
+                                    return;
+                                  }
+                                  dispatch({
+                                    type: "UPDATE_CONNECTION",
+                                    connection: { ...c, status: "connected", lastCheckedAt: "刚刚" },
+                                  });
+                                  toast.success("模拟测试通过");
+                                }}
+                              >
+                                测试连接
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => inspect(c)}>查看 YAML</DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={async () => {
+                                  if (used) return toast.error("请先移除关联的任务、工具或保存查询");
+                                  if (!(await askConfirm({ title: "删除连接", description: `删除连接「${c.name}」？`, confirmLabel: "删除", destructive: true }))) return;
+                                  if (production) {
+                                    void (async () => {
+                                      try {
+                                        await api.deleteConnection(workspace.id, c.id);
+                                        await refreshWorkspace(workspace.id);
+                                        toast.success("连接已删除");
+                                      } catch (e) {
+                                        toast.error(e instanceof Error ? e.message : String(e));
+                                      }
+                                    })();
+                                    return;
+                                  }
+                                  dispatch({ type: "DELETE_CONNECTION", id: c.id });
+                                }}
+                              >
+                                删除连接
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="px-5 py-6 text-center text-[12.5px] text-muted-foreground">
+              {q.trim()
+                ? `未找到匹配「${q.trim()}」的${isAnalytics ? "分析直连" : "同步"}数据源`
+                : isAnalytics
+                  ? "暂无分析直连数据源，点击右上角「添加直连数据源」创建。"
+                  : "暂无同步数据源，点击右上角「添加同步数据源」创建。"}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
   return (
     <>
       <Head
         title="数据源"
-        description="分析直连数据源用于只读 SQL 与 MCP 工具（必须指定数据库）；同步数据源仅用于数据集成入仓 DuckDB，不暴露为 MCP 工具。"
+        description="两类连接用途互斥，不共用同一条连接记录；同一业务库如需同时直连查询与同步入仓，请分别创建（便于隔离只读查询与同步账号/备库）。"
       >
-        <Button size="sm" onClick={() => edit("new")}>
-          <Plus />
-          {group === "analytics" ? "添加分析数据源" : "添加同步数据源"}
-        </Button>
-      </Head>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3">
-          <div
-            className="inline-flex items-center gap-0.5 rounded-lg border bg-muted/50 p-0.5"
-            role="tablist"
-            aria-label="数据源用途"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={group === "analytics"}
-              onClick={() => {
-                setGroup("analytics");
-                search("");
-              }}
-              className={cn(
-                "inline-flex h-7.5 items-center gap-1.5 rounded-md px-3 text-[12.5px] transition-colors",
-                group === "analytics"
-                  ? "bg-background font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              分析直连 · MCP
-              <span className="rounded bg-muted px-1 text-[11.5px] tabular-nums">
-                {analyticsSources.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={group === "sync"}
-              onClick={() => {
-                setGroup("sync");
-                search("");
-              }}
-              className={cn(
-                "inline-flex h-7.5 items-center gap-1.5 rounded-md px-3 text-[12.5px] transition-colors",
-                group === "sync"
-                  ? "bg-background font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              同步数据源
-              <span className="rounded bg-muted px-1 text-[11.5px] tabular-nums">
-                {syncSources.length}
-              </span>
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              className="w-56 max-w-full"
-              placeholder={group === "analytics" ? "搜索分析数据源" : "搜索同步数据源"}
-              value={q}
-              onChange={(e) => search(e.target.value)}
-            />
-            <span className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
-              {matches.length} 个{group === "analytics" ? "分析直连" : "同步"}数据源
-            </span>
-          </div>
+        <div className="relative w-56 max-w-full">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="h-8 pl-8 text-[12.5px]"
+            placeholder="搜索全部数据源..."
+            value={q}
+            onChange={(e) => search(e.target.value)}
+          />
         </div>
-        <p className="border-b bg-muted/20 px-4 py-2 text-[12px] leading-[18px] text-muted-foreground">
-          {group === "analytics"
-            ? "仅用于只读 SQL 查询与 MCP 工具发布；连接必须指定数据库，SQL 固定在该库执行。"
-            : "仅用于数据集成选表与同步入仓 DuckDB；数据库可留空，按账号权限浏览实例下全部库，不出现在工具与 SQL 控制台中。"}
-        </p>
-        <Table>
-          <TableHeader className="bg-muted/30">
-            <TableRow className="hover:bg-muted/30">
-              <TableHead>连接</TableHead>
-              <TableHead>地址</TableHead>
-              <TableHead>引用</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead className="text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {matches.map((c) => {
-              const syncJobs = (workspace.syncJobs ?? []).filter((j) => j.connectionId === c.id).length;
-              const pipes = workspace.pipelines.filter((p) => p.sourceId === c.id).length + syncJobs,
-                tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
-                queries = workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
-              const used = pipes || tools || queries;
-              return (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <button onClick={() => view(c.id)} className="flex items-center gap-2.5 text-left">
-                      <DbIcon kind={c.kind} size="md" />
-                      <div>
-                        <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
-                          {c.name}
-                        </div>
-                        <div className="text-[12px] leading-[16px] text-muted-foreground">
-                          {driverName(c.kind)}
-                        </div>
-                      </div>
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    <div
-                      className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
-                      title={c.endpointLabel}
-                    >
-                      {c.endpointLabel}
-                    </div>
-                    <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
-                      {group === "analytics" ? c.database || "—" : c.database || "全部库（未设默认库）"}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
-                    {group === "analytics"
-                      ? `${tools} 工具 · ${queries} 查询`
-                      : `${pipes} 同步任务`}
-                  </TableCell>
-                  <TableCell>
-                    <StatusDot status={c.status} label={c.status === "standby" ? "未测试" : undefined} />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex items-center justify-end gap-1">
-                      <Button variant="outline" size="xs" onClick={() => edit(c)}>
-                        <Pencil />
-                        编辑
-                      </Button>
-                      {group === "sync" && c.allowSync && (
-                        <Button variant="ghost" size="xs" onClick={() => go("pipelines", "sync/" + c.id)}>
-                          同步
-                        </Button>
-                      )}
-                      {group === "analytics" && c.allowDirectQuery && (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => quickCreateTool(c, c.tables[0]?.name, c.tables[0]?.schema)}
-                        >
-                          建工具
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-xs" aria-label={c.name + " 更多"}>
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => view(c.id)}>连接详情</DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (production) {
-                                void (async () => {
-                                  try {
-                                    const res = await api.testSavedConnection(workspace.id, c.id);
-                                    await refreshWorkspace(workspace.id);
-                                    toast.success(res.message || "连接测试通过");
-                                  } catch (e) {
-                                    toast.error(e instanceof Error ? e.message : String(e));
-                                    await refreshWorkspace(workspace.id).catch(() => undefined);
-                                  }
-                                })();
-                                return;
-                              }
-                              dispatch({
-                                type: "UPDATE_CONNECTION",
-                                connection: { ...c, status: "connected", lastCheckedAt: "刚刚" },
-                              });
-                              toast.success("模拟测试通过");
-                            }}
-                          >
-                            测试连接
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => inspect(c)}>查看 YAML</DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={async () => {
-                              if (used) return toast.error("请先移除关联的任务、工具或保存查询");
-                              if (!(await askConfirm({ title: "删除连接", description: `删除连接「${c.name}」？`, confirmLabel: "删除", destructive: true }))) return;
-                              if (production) {
-                                void (async () => {
-                                  try {
-                                    await api.deleteConnection(workspace.id, c.id);
-                                    await refreshWorkspace(workspace.id);
-                                    toast.success("连接已删除");
-                                  } catch (e) {
-                                    toast.error(e instanceof Error ? e.message : String(e));
-                                  }
-                                })();
-                                return;
-                              }
-                              dispatch({ type: "DELETE_CONNECTION", id: c.id });
-                            }}
-                          >
-                            删除连接
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-        {!matches.length && (
-          <p className="p-10 sub text-center">
-            {group === "analytics" ? "暂无分析直连数据源" : "暂无同步数据源"}
-          </p>
-        )}
+      </Head>
+
+      <div className="space-y-5">
+        {renderSection("analytics", analyticsMatches, analyticsSources.length)}
+        {renderSection("sync", syncMatches, syncSources.length)}
       </div>
+
       {editor && (
         <ConnectionDialog
-          existing={editor === "new" ? undefined : editor}
-          usage={editor === "new" ? group : editor.allowDirectQuery ? "analytics" : "sync"}
-          onClose={() => edit(null)}
+          existing={editor.target === "new" ? undefined : editor.target}
+          usage={editor.usage}
+          onClose={() => setEditor(null)}
           onSaved={() => search("")}
         />
       )}
