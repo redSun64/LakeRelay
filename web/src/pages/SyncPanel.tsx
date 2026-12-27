@@ -1231,7 +1231,7 @@ export function SyncPanel() {
                 <TableHeader className="bg-muted/30">
                   <TableRow className="hover:bg-muted/30">
                     <TableHead>任务名称</TableHead>
-                    <TableHead className="hidden lg:table-cell">同步链路</TableHead>
+                    <TableHead className="hidden min-[1400px]:table-cell">同步链路</TableHead>
                     <TableHead>模式</TableHead>
                     <TableHead>状态</TableHead>
                     <TableHead className="text-right">已同步行数</TableHead>
@@ -1281,6 +1281,11 @@ export function SyncPanel() {
                               ) : null}
                             </div>
                             <div className="font-mono text-[11.5px] text-muted-foreground">
+                              {src && (
+                                <span className="mr-1 font-sans text-foreground/80 min-[1400px]:hidden">
+                                  {src.name} ·
+                                </span>
+                              )}
                               {j.sourceSchema}.{j.sourceTable} → main.{j.targetTable}
                               {mapCount > 0 ? <span className="font-sans"> · 映射 {mapCount} 列</span> : ""}
                             </div>
@@ -1295,7 +1300,7 @@ export function SyncPanel() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="hidden lg:table-cell">
+                        <TableCell className="hidden min-[1400px]:table-cell">
                           <div className="inline-flex items-center gap-2 rounded-lg border bg-muted/25 px-2.5 py-1 text-[12px]">
                             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                               {src && <DbIcon kind={src.kind} size="xs" />}
