@@ -29,8 +29,9 @@ var (
 )
 
 type Store struct {
-	db *sql.DB
-	mu sync.Mutex
+	postgres bool
+	db       *sql.DB
+	mu       sync.Mutex
 }
 
 func Open(path string) (*Store, error) {
@@ -103,8 +104,8 @@ func (s *Store) ensureDefaultWorkspace(ctx context.Context) error {
 	}
 	now := model.NowISO()
 	catalogID := NewID("dl")
-	_, err := s.db.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at) VALUES (?, ?, ?, ?, 'sqlite', 'review_required', ?, 1, ?, '', ?, ?)`,
-		"default", "default", "默认工作空间", "Agent Data Studio 本地工作空间", `[]`, catalogID, now, now)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'review_required', ?, 1, ?, '', ?, ?)`,
+		"default", "default", "默认工作空间", "Agent Data Studio 本地工作空间", s.Driver(), `[]`, catalogID, now, now)
 	return err
 }
 
@@ -126,7 +127,16 @@ func scanWorkspace(row interface{ Scan(...any) error }) (model.Workspace, error)
 const workspaceCols = `id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at`
 
 func (s *Store) ListWorkspaces(ctx context.Context) ([]model.Workspace, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceCols+` FROM workspaces ORDER BY created_at ASC`)
+	return s.ListMemberWorkspaces(ctx, "")
+}
+func (s *Store) ListMemberWorkspaces(ctx context.Context, userID string) ([]model.Workspace, error) {
+	q := "SELECT " + workspaceCols + " FROM workspaces"
+	var args []any
+	if userID != "" {
+		q += " WHERE id IN (SELECT workspace_id FROM workspace_members WHERE user_id=?)"
+		args = append(args, userID)
+	}
+	rows, err := s.db.QueryContext(ctx, q+" ORDER BY created_at ASC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,12 +162,15 @@ func (s *Store) GetWorkspace(ctx context.Context, idOrSlug string) (model.Worksp
 }
 
 func (s *Store) CreateWorkspace(ctx context.Context, w model.Workspace) (model.Workspace, error) {
+	return s.CreateOwnedWorkspace(ctx, w, "")
+}
+func (s *Store) CreateOwnedWorkspace(ctx context.Context, w model.Workspace, owner string) (model.Workspace, error) {
 	now := model.NowISO()
 	if w.ID == "" {
 		w.ID = NewID("ws")
 	}
 	if w.ControlPlane == "" {
-		w.ControlPlane = "sqlite"
+		w.ControlPlane = s.Driver()
 	}
 	if w.AutonomyPolicy == "" {
 		w.AutonomyPolicy = "review_required"
@@ -173,12 +186,25 @@ func (s *Store) CreateWorkspace(ctx context.Context, w model.Workspace) (model.W
 	if w.DuckLakeEnabled {
 		enabled = 1
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Workspace{}, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO workspaces (id, slug, name, description, control_plane, autonomy_policy, asset_folders_json, ducklake_enabled, ducklake_catalog_id, ducklake_last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		w.ID, w.Slug, w.Name, w.Description, w.ControlPlane, w.AutonomyPolicy, string(folders), enabled, w.DuckLakeCatalogID, w.DuckLakeLastError, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return model.Workspace{}, ErrConflict
 		}
+		return model.Workspace{}, err
+	}
+	if owner != "" {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO workspace_members VALUES(?,?,'admin')", w.ID, owner); err != nil {
+			return model.Workspace{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
 		return model.Workspace{}, err
 	}
 	w.CreatedAt, w.UpdatedAt = now, now

@@ -27,6 +27,10 @@ var (
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.Load()
+	if os.Getenv("ADS_DB_DRIVER") == "postgres" && os.Getenv("ADS_OIDC_ISSUER") == "" {
+		logger.Error("PostgreSQL deployment requires ADS_OIDC_ISSUER")
+		os.Exit(1)
+	}
 	if buildVersion != "" && cfg.Version == "0.1.0" {
 		cfg.Version = buildVersion
 	}
@@ -41,9 +45,9 @@ func main() {
 		logger.Error("create workspace dir", "err", err)
 		os.Exit(1)
 	}
-	st, err := store.Open(cfg.DBPath)
+	st, err := store.OpenConfigured(os.Getenv("ADS_DB_DRIVER"), cfg.DBPath, os.Getenv("ADS_DB_DSN"))
 	if err != nil {
-		logger.Error("open sqlite", "err", err)
+		logger.Error("open control database", "err", err)
 		os.Exit(1)
 	}
 	defer st.Close()

@@ -789,10 +789,14 @@ func (s *Store) FindAssetVersionByRunKey(ctx context.Context, wsID, assetID, run
 		return model.AssetVersion{}, ErrNotFound
 	}
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM asset_versions WHERE workspace_id=? AND asset_id=? AND json_extract(manifest_json, '$.runKey')=? ORDER BY version DESC LIMIT 1`, wsID, assetID, runKey).Scan(&id)
+	run, build := "json_extract(manifest_json, '$.runKey')", "json_extract(manifest_json, '$.buildId')"
+	if s.postgres {
+		run, build = "manifest_json::jsonb->>'runKey'", "manifest_json::jsonb->>'buildId'"
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM asset_versions WHERE workspace_id=? AND asset_id=? AND `+run+`=? ORDER BY version DESC LIMIT 1`, wsID, assetID, runKey).Scan(&id)
 	if err != nil {
 		// Fallback for manifests produced by dbt models that key the field buildId.
-		err = s.db.QueryRowContext(ctx, `SELECT id FROM asset_versions WHERE workspace_id=? AND asset_id=? AND json_extract(manifest_json, '$.buildId')=? ORDER BY version DESC LIMIT 1`, wsID, assetID, runKey).Scan(&id)
+		err = s.db.QueryRowContext(ctx, `SELECT id FROM asset_versions WHERE workspace_id=? AND asset_id=? AND `+build+`=? ORDER BY version DESC LIMIT 1`, wsID, assetID, runKey).Scan(&id)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.AssetVersion{}, ErrNotFound

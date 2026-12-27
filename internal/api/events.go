@@ -95,7 +95,7 @@ func writeSSE(w http.ResponseWriter, flusher http.Flusher, ev Event) {
 	flusher.Flush()
 }
 
-func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request, workspaceID string) {
+func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request, workspaceID string, active func() bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -132,7 +132,7 @@ func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request, workspaceID strin
 		case <-r.Context().Done():
 			return
 		case ev, open := <-ch:
-			if !open {
+			if !open || !active() {
 				return
 			}
 			if ev.ID > 0 && ev.ID <= lastID {
@@ -143,6 +143,9 @@ func (h *Hub) ServeSSE(w http.ResponseWriter, r *http.Request, workspaceID strin
 				lastID = ev.ID
 			}
 		case <-ticker.C:
+			if !active() {
+				return
+			}
 			fmt.Fprint(w, ": heartbeat\n\n")
 			flusher.Flush()
 		}

@@ -1,3 +1,4 @@
+import { accountID } from "@/Account";
 import { toast } from "sonner";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { SEED_WORKSPACES } from "@/data/seed";
@@ -1567,7 +1568,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       if (route.ws && !matched) {
         toast.warning(`未找到工作空间「${route.ws}」，已切换到默认空间`);
       }
-      const target = matched || summaries[0];
+      const last = accountID && localStorage.getItem("ads:last:"+accountID);
+      const target = matched || summaries.find(w=>w.id===last) || summaries[0];
       const firstFull = await api.getWorkspace(target.id);
       if (attempt !== bootAttempt.current) return;
       rememberAccessToken();
@@ -2081,6 +2083,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   if (forcedProduction && boot === "checking") {
     return <div className="flex h-screen items-center justify-center text-[13px] text-muted-foreground">正在连接数据工作台…</div>;
+  }
+  if (forcedProduction && boot === "unauthorized" && accountID) {
+    return <main className="grid min-h-screen place-items-center"><a href="/auth/login">会话已过期，重新登录</a></main>
   }
   if (forcedProduction && boot === "unauthorized") {
     return (

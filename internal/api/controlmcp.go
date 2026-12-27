@@ -43,7 +43,7 @@ func (s *Server) handleControlMCP(w http.ResponseWriter, r *http.Request) {
 	if token == "" {
 		writeError(w, 401, "unauthorized", "Control MCP 需要工作空间 API Key")
 		return
-	} else if s.cfg.AdminToken != "" && token == s.cfg.AdminToken {
+	} else if s.identity == nil && s.cfg.AdminToken != "" && token == s.cfg.AdminToken {
 		mc.actor = "admin"
 	} else {
 		key, kerr := s.store.FindActiveAPIKey(r.Context(), hashToken(token))

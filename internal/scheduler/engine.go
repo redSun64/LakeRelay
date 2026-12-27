@@ -776,21 +776,7 @@ func (e *Engine) RunDAGTrial(ctx context.Context, wsID string, taskIDs []string,
 	defer func() { _ = os.RemoveAll(isoDir) }()
 
 	dbPath := filepath.Join(isoDir, "catalog.db")
-	tmpFile, err := os.CreateTemp(isoDir, "snapshot-*")
-	if err != nil {
-		return nil, err
-	}
-	tmpName := tmpFile.Name()
-	_ = tmpFile.Close()
-	if _, err := e.Store.DB().ExecContext(ctx, "VACUUM INTO ?", tmpName); err != nil {
-		_ = os.Remove(tmpName)
-		return nil, fmt.Errorf("创建试跑隔离库失败: %w", err)
-	}
-	if err := os.Rename(tmpName, dbPath); err != nil {
-		_ = os.Remove(tmpName)
-		return nil, err
-	}
-	isoSt, err := store.Open(dbPath)
+	isoSt, err := e.Store.OpenTrial(ctx, dbPath, wsID)
 	if err != nil {
 		return nil, err
 	}

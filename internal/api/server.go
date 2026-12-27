@@ -34,6 +34,7 @@ type Server struct {
 	engine         *engine.Engine
 	hub            *Hub
 	webFS          fs.FS
+	identity       *identity
 	mux            http.Handler
 	mcpHTTP        http.Handler
 	controlMCPHTTP http.Handler
@@ -92,6 +93,7 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 		MySQLBin:     cfg.OLakeMySQLBin,
 		Bins:         cfg.OLakeBins,
 	}
+	s.identity = newIdentity(st.DB())
 	s.mux = s.routes()
 	s.cdc.StartAll(context.Background())
 	return s
@@ -116,6 +118,11 @@ func (s *Server) routes() http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RealIP)
 	r.Use(s.requestLogger)
+	if s.identity != nil {
+		r.Use(http.NewCrossOriginProtection().Handler)
+		r.Use(s.identity.LoadAndSave)
+	}
+	s.identityRoutes(r)
 	r.Get("/api/health", s.handleHealth)
 	r.Get("/api/openapi.yaml", s.handleOpenAPI)
 	r.Get("/openapi.yaml", s.handleOpenAPI)
@@ -134,12 +141,17 @@ func (s *Server) routes() http.Handler {
 	})
 	r.Route("/api", func(api chi.Router) {
 		api.Use(s.authAPI)
+		api.Get("/users", s.accounts)
+		api.Post("/users", s.accounts)
 		api.Get("/system/info", s.handleSystemInfo)
 		api.Get("/system/backup", s.handleBackup)
 		api.Get("/workspaces", s.handleListWorkspaces)
 		api.Post("/workspaces", s.handleCreateWorkspace)
 		api.Route("/workspaces/{ws}", func(ws chi.Router) {
 			ws.Use(s.workspaceContext)
+			ws.Get("/members", s.accounts)
+			ws.Post("/members", s.accounts)
+			ws.Delete("/members", s.accounts)
 			ws.Get("/", s.handleGetWorkspace)
 			ws.Patch("/", s.handlePatchWorkspace)
 			ws.Post("/folders/rename", s.handleRenameAssetFolder)
@@ -332,6 +344,7 @@ func (s *Server) audit(wsID, category, level, actor, action, target string, dura
 }
 
 type principal struct {
+	UserID      string
 	WorkspaceID string
 	Admin       bool
 	Local       bool
@@ -381,9 +394,24 @@ func (s *Server) authAPI(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		p := principal{Actor: "local-user", Local: true}
-		if token != "" {
+		if s.identity != nil && token == "" {
+			u := s.current(r)
+			if u.ID == "" {
+				writeError(w, 401, "login", "请先登录")
+				return
+			}
+			if r.URL.RawPath != "" || strings.Contains(r.URL.Path, "//") {
+				denied(w)
+				return
+			}
+			if r.Method == "POST" && strings.TrimRight(r.URL.Path, "/") == "/api/workspaces" && u.Platform != 1 {
+				denied(w)
+				return
+			}
+			p = principal{UserID: u.ID, Actor: u.ID}
+		} else if token != "" {
 			p = principal{}
-			if s.cfg.AdminToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AdminToken)) == 1 {
+			if s.identity == nil && s.cfg.AdminToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AdminToken)) == 1 {
 				p = principal{Admin: true, Actor: "admin"}
 			} else {
 				k, err := s.store.FindActiveAPIKey(ctx, hashToken(token))
@@ -402,7 +430,7 @@ func (s *Server) authAPI(next http.Handler) http.Handler {
 		// an operator session. Enforce this on HTTP as well as Control MCP.
 		if p.KeyID != "" {
 			path := strings.TrimSuffix(r.URL.Path, "/")
-			privileged := strings.Contains(path, "/api-keys") || strings.HasSuffix(path, "/approve") || strings.HasSuffix(path, "/reject") || strings.HasPrefix(path, "/api/system/")
+			privileged := path == "/api/workspaces" && r.Method != "GET" || strings.Contains(path, "/api-keys") || strings.HasSuffix(path, "/approve") || strings.HasSuffix(path, "/reject") || strings.HasPrefix(path, "/api/system/")
 			mutating := r.Method != "GET" && r.Method != "HEAD"
 			allowed := !mutating || hasScope(p.Scopes, "write", "manage", "admin", "*")
 			if r.Method == "POST" && strings.HasSuffix(path, "/change-requests") {
@@ -434,6 +462,17 @@ func (s *Server) workspaceContext(next http.Handler) http.Handler {
 			return
 		}
 		p := principalFrom(r)
+		if p.UserID != "" {
+			role := s.role(r, ws.ID, p.UserID)
+			path := strings.TrimPrefix(r.URL.Path, "/api/workspaces/"+wsParam)
+			if !canAccess(role, r.Method, path) {
+				denied(w)
+				return
+			}
+			p.WorkspaceID = ws.ID
+			p.Admin = role == "admin"
+			r = r.WithContext(context.WithValue(r.Context(), principalCtxKey{}, p))
+		}
 		if !p.Local && !p.Admin && p.WorkspaceID != "" && p.WorkspaceID != ws.ID {
 			writeError(w, http.StatusForbidden, "forbidden", "当前令牌无权访问该工作空间")
 			return

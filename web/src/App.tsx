@@ -1,3 +1,4 @@
+import { Account } from "./Account";
 import { lazy, Suspense } from "react";
 const DataStudioPage = lazy(() =>
   import("@/pages/DataStudioPage").then((m) => ({ default: m.DataStudioPage })),
@@ -262,7 +263,7 @@ function StudioShell() {
           </div>
 
           <div className="mt-3 group-data-[collapsible=icon]:hidden">
-            <Select
+            {state.workspaces.length===1 ? <div className="truncate text-sm">{workspace.name}</div> : <Select
               value={workspace.id}
               onValueChange={(id) => {
                 if (id === workspace.id) return;
@@ -279,7 +280,7 @@ function StudioShell() {
                   </SelectItem>
                 ))}
               </SelectContent>
-            </Select>
+            </Select>}
           </div>
         </SidebarHeader>
 
@@ -370,6 +371,7 @@ function StudioShell() {
         </SidebarContent>
 
         <SidebarFooter className="border-t p-2">
+          <Account key={workspace.id} space={workspace.id} />
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton

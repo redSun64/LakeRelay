@@ -58,7 +58,7 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		"commit":        s.cfg.BuildCommit,
 		"goVersion":     runtime.Version(),
 		"os":            runtime.GOOS + "/" + runtime.GOARCH,
-		"controlPlane":  "sqlite",
+		"controlPlane":  s.store.Driver(),
 		"schemaVersion": schemaVersion,
 		"limits": map[string]any{
 			"maxUploadMB":       s.cfg.MaxUploadMB,
@@ -78,6 +78,10 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	if !(p.Local || p.Admin) {
 		writeError(w, http.StatusForbidden, "forbidden", "仅本机或管理员可创建备份")
+		return
+	}
+	if s.store.Driver() == "postgres" {
+		writeError(w, 409, "external_backup", "请通过 PostgreSQL 备份控制库")
 		return
 	}
 	tmpDir, err := os.MkdirTemp("", "ads-backup-*")

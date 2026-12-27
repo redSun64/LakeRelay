@@ -200,8 +200,12 @@ func (s *Store) getVersionByIDTx(ctx context.Context, tx *sql.Tx, id string) (mo
 }
 
 func (s *Store) ListReleases(ctx context.Context, wsID string) ([]model.Release, error) {
+	counts := `(SELECT COUNT(*) FROM json_each(json_extract(r.snapshot_json, '$.toolVersions'))), json_array_length(r.snapshot_json, '$.endpoints')`
+	if s.postgres {
+		counts = `(SELECT COUNT(*) FROM jsonb_object_keys(NULLIF(r.snapshot_json::jsonb->'toolVersions','null'::jsonb))), COALESCE(jsonb_array_length(NULLIF(r.snapshot_json::jsonb->'endpoints','null'::jsonb)),0)`
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.workspace_id, r.version, r.summary, r.author, r.created_at, r.is_current,
-		(SELECT COUNT(*) FROM json_each(json_extract(r.snapshot_json, '$.toolVersions'))), json_array_length(r.snapshot_json, '$.endpoints')
+		`+counts+`
 		FROM releases r WHERE r.workspace_id = ? ORDER BY r.created_at DESC`, wsID)
 	if err != nil {
 		return nil, err

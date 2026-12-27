@@ -72,7 +72,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := "mcp-anonymous"
-	if target.AuthMode != "none" {
+	if s.identity != nil || target.AuthMode != "none" {
 		token := bearerToken(r)
 		if token == "" {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "缺少端点访问令牌")

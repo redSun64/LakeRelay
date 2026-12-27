@@ -205,6 +205,11 @@ func (s *Server) handleDagsterListAttempts(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleDagsterRunLogs(w http.ResponseWriter, r *http.Request) {
 	runID := chi.URLParam(r, "runId")
+	var known int
+	if runID == "" || s.store.DB().QueryRowContext(r.Context(), "SELECT 1 FROM dagster_executions WHERE workspace_id=? AND dagster_run_id=? LIMIT 1", workspaceFrom(r).ID, runID).Scan(&known) != nil {
+		writeError(w, 404, "unknown_run", "当前空间没有此运行记录")
+		return
+	}
 	if !s.dg.Enabled() {
 		writeError(w, http.StatusServiceUnavailable, "dagster_disabled", "Dagster 未配置")
 		return
@@ -235,6 +240,11 @@ func (s *Server) handleDagsterRetryRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID := chi.URLParam(r, "runId")
+	var known int
+	if runID == "" || s.store.DB().QueryRowContext(r.Context(), "SELECT 1 FROM dagster_executions WHERE workspace_id=? AND dagster_run_id=? LIMIT 1", workspaceFrom(r).ID, runID).Scan(&known) != nil {
+		writeError(w, 404, "unknown_run", "当前空间没有此运行记录")
+		return
+	}
 	if !s.dg.Enabled() {
 		writeError(w, http.StatusServiceUnavailable, "dagster_disabled", "Dagster 未配置")
 		return

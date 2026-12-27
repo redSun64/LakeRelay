@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -101,7 +102,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListWorkspaces(r.Context())
+	list, err := s.store.ListMemberWorkspaces(r.Context(), principalFrom(r).UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
@@ -141,7 +142,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		req.Name = req.Slug
 	}
 	ducklakeEnabled := true
-	ws, err := s.store.CreateWorkspace(r.Context(), model.Workspace{Slug: req.Slug, Name: req.Name, Description: req.Description, AutonomyPolicy: "review_required", DuckLakeEnabled: ducklakeEnabled})
+	ws, err := s.store.CreateOwnedWorkspace(r.Context(), model.Workspace{Slug: req.Slug, Name: req.Name, Description: req.Description, AutonomyPolicy: "review_required", DuckLakeEnabled: ducklakeEnabled}, principalFrom(r).UserID)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "conflict", "工作空间标识已存在")
 		return
@@ -150,6 +151,7 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+
 	writeJSON(w, http.StatusCreated, ws)
 }
 
@@ -374,7 +376,18 @@ func (s *Server) handleDeleteAssetFolder(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	ws := workspaceFrom(r)
-	s.hub.ServeSSE(w, r, ws.ID)
+	p := principalFrom(r)
+	s.hub.ServeSSE(w, r, ws.ID, func() bool {
+		if p.UserID == "" {
+			return true
+		}
+		cookie, err := r.Cookie(s.identity.Cookie.Name)
+		if err != nil {
+			return false
+		}
+		var active int
+		return s.store.DB().QueryRowContext(r.Context(), `SELECT 1 FROM workspace_members m JOIN users u ON m.user_id=u.id WHERE u.id=? AND u.disabled=0 AND m.workspace_id=? AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND expiry>?)`, p.UserID, ws.ID, hashToken(cookie.Value), time.Now().Unix()).Scan(&active) == nil
+	})
 }
 
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {

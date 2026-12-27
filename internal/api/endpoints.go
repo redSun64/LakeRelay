@@ -82,7 +82,7 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 	if p.Name == "" {
 		p.Name = p.Slug
 	}
-	if p.AuthMode != "none" {
+	if s.identity != nil || p.AuthMode != "none" {
 		p.AuthMode = "token"
 	}
 	if len(p.PrebuiltToolKeys) > 0 {
@@ -147,6 +147,10 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		ep.Description = *req.Description
 	}
 	if req.AuthMode != nil {
+		if s.identity != nil && *req.AuthMode != "token" {
+			denied(w)
+			return
+		}
 		if *req.AuthMode != "token" && *req.AuthMode != "none" {
 			writeError(w, http.StatusUnprocessableEntity, "validation_error", "鉴权方式仅支持 token 或 none")
 			return
