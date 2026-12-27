@@ -109,7 +109,6 @@ function fmtBytes(n?: number): string {
 export function ImportExportPage() {
   const { workspace, production, refreshWorkspace } = useStudio();
 
-  const [format, setFormat] = useState<"zip" | "yaml" | "toolbox_yaml">("zip");
   const [include, setInclude] = useState<IncludeState>({
     connections: true,
     syncJobs: true,
@@ -203,27 +202,14 @@ export function ImportExportPage() {
         else if (trim === "sample_100k") tableOptions[a.id] = { mode: "sample", rowLimit: 100000 };
         else tableOptions[a.id] = { mode: "all" };
       }
-      const res = await api.exportBundle(workspace.id, {
-        format,
+      await api.exportBundle(workspace.id, {
+        format: "zip",
         include,
         assetIds: chosenAssets.map((a) => a.id),
         tableOptions,
       });
-      if (format === "yaml" || format === "toolbox_yaml") {
-        const content = String(res.content || "");
-        const fileName = String(res.fileName || `${workspace.slug}.yaml`);
-        const blob = new Blob([content], { type: "application/x-yaml;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = fileName;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success(`已导出 ${fileName}`);
-      } else {
-        toast.success("已创建后台导出任务，完成后可直接下载");
-        await loadExports();
-      }
+      toast.success("已创建后台导出任务，完成后可直接下载");
+      await loadExports();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -361,7 +347,7 @@ export function ImportExportPage() {
                 ))}
               </div>
 
-              {format === "zip" && dataAssets.length > 0 && (
+              {dataAssets.length > 0 && (
                 <Collapsible defaultOpen className="rounded-lg border bg-muted/15 p-3">
                   <CollapsibleTrigger className="flex w-full items-center justify-between text-[12.5px] font-medium">
                     <span>
@@ -435,7 +421,7 @@ export function ImportExportPage() {
                 </Collapsible>
               )}
 
-              {format === "zip" && sizeMB >= 200 && (
+              {sizeMB >= 200 && (
                 <div
                   className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px] ${
                     sizeMB >= 2048
@@ -453,22 +439,13 @@ export function ImportExportPage() {
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-[12px] text-muted-foreground">导出格式</span>
-                  <Select value={format} onValueChange={(v) => setFormat(v as "zip" | "yaml" | "toolbox_yaml")}>
-                    <SelectTrigger className="h-8 w-64 text-[12px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="zip">完整迁移包 (.adsbundle.zip)</SelectItem>
-                      <SelectItem value="yaml">工作空间配置 YAML (ads.io/v1)</SelectItem>
-                      <SelectItem value="toolbox_yaml">MCP 工具 YAML (Toolbox 风格)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <span className="text-[12px] text-muted-foreground">
+                  统一打包为 <span className="font-mono">.adsbundle.zip</span>
+                  {chosenAssets.length > 0 ? `（含 ${chosenAssets.length} 张表，预估 ${fmtBytes(estimatedBytes)}）` : "（纯配置包，不含表数据）"}
+                </span>
                 <Button size="sm" disabled={exporting} onClick={() => void handleExport()}>
                   {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                  {format === "zip" ? "创建导出包" : "导出 YAML"}
+                  导出迁移包 (.adsbundle.zip)
                 </Button>
               </div>
 
@@ -543,7 +520,7 @@ export function ImportExportPage() {
                 导入与预览
               </CardTitle>
               <CardDescription>
-                上传 .adsbundle.zip 或 .yaml；导入前自动校验 SHA256 与冲突项，先预览再执行。
+                上传迁移包（.adsbundle.zip）；导入前自动校验 SHA256 与冲突项，先预览再执行。
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -561,7 +538,7 @@ export function ImportExportPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/15 px-4 py-5">
                 <div className="space-y-0.5 text-[12.5px]">
                   <div className="font-medium">
-                    {uploadFile ? `已选择：${uploadFile.name}（${fmtBytes(uploadFile.size)}）` : "选择迁移包（.adsbundle.zip）或配置文件（.yaml）"}
+                    {uploadFile ? `已选择：${uploadFile.name}（${fmtBytes(uploadFile.size)}）` : "选择迁移包（.adsbundle.zip）"}
                   </div>
                   <div className="text-[11.5px] text-muted-foreground">
                     上传后仅做校验与 Diff 预览，不会直接写入数据库。

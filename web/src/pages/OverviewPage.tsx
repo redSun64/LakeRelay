@@ -552,7 +552,7 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: "general
         title="工作空间设置"
         description={
           isProduction()
-            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复、工作空间参数与统一导入导出（迁移包 / YAML）。"
+            ? "管理内置存储引擎（DuckDB + DuckLake）健康状态、发布恢复、工作空间参数与迁移包导入导出。"
             : "默认写入平台内置存储；启用外部存储介质后，可在同步管道、SQL 物化与导入中选取。"
         }
       />
@@ -711,8 +711,8 @@ export function SettingsPage({ initialTab = "general" }: { initialTab?: "general
           >
             <FileCode2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium">导入与导出（迁移包 / YAML）</div>
-              <div className="text-[12px] text-muted-foreground">选择性打包 .adsbundle.zip、表数据与 Toolbox YAML</div>
+              <div className="text-[13px] font-medium">导入与导出</div>
+              <div className="text-[12px] text-muted-foreground">选择性打包与导入 .adsbundle.zip 迁移包</div>
             </div>
           </button>
           <button
