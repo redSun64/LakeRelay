@@ -4,6 +4,8 @@
 
 # LakeRelay
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-007B71.svg)](LICENSE)
+
 **From data pipelines to tools for AI agents.**
 
 Build a lightweight, single-node warehouse with DuckDB and DuckLake, or query a database directly. Publish SQL as MCP tools.
@@ -139,3 +141,7 @@ Most engineering guides are in Chinese.
 | [Development](docs/DEVELOPMENT.md) · [Dependencies](docs/LICENSES.md) | Local builds and third-party licenses |
 
 Found a bug or have a connector in mind? [Open an issue](https://github.com/redSun64/LakeRelay/issues) with the database type, deployment mode and a minimal example. Remove credentials and customer data before sharing.
+
+## License
+
+LakeRelay is licensed under the [Apache License 2.0](LICENSE). Third-party components retain their own [licenses](docs/LICENSES.md).

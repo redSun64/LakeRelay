@@ -4,6 +4,8 @@
 
 # LakeRelay
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-007B71.svg)](LICENSE)
+
 **从数据管道到 AI 智能体可调用的工具。**
 
 用 DuckDB 和 DuckLake 搭建轻量单机数仓，或直连业务库，将 SQL 查询发布为 MCP 工具。
@@ -213,3 +215,7 @@ docs/                 # 技术栈、多数据源、DuckLake 方案、许可清�
 - [依赖与许可清单](docs/LICENSES.md)
 - [阶段收尾状态](docs/TODO.md)
 - [CDC 设计与基准测试](docs/CDC.md) · [CDC 压测报告](docs/reports/CDC_REPORT.md)
+
+## 开源许可
+
+LakeRelay 自有代码采用 [Apache License 2.0](LICENSE)。第三方组件保留[各自的许可](docs/LICENSES.md)。
