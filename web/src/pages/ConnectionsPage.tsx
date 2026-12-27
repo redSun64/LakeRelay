@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Table, TableRow, TableBody, TableCell, TableHead, TableHeader } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionDialog, driverName } from "@/components/connection-dialog";
 import { DbIcon } from "@/components/db-icon";
 import { Head, useDesk } from "@/components/workbench";
@@ -43,6 +44,12 @@ export function ConnectionsPage() {
   const all = catalog(workspace);
   const analyticsSources = allSources.filter((c) => c.allowDirectQuery === true);
   const syncSources = allSources.filter((c) => c.allowDirectQuery !== true && c.allowSync === true);
+  const [activeGroup, setActiveGroup] = useState<SourceGroup>(() => {
+    const target = workspace.connections.find((c) => c.id === state.focus);
+    if (target?.role === "source") return target.allowDirectQuery ? "analytics" : "sync";
+    if (analyticsSources.length === 0 && syncSources.length > 0) return "sync";
+    return "analytics";
+  });
   const [editor, setEditor] = useState<{ target: Connection | "new"; usage: SourceGroup } | null>(
     state.focus === "new" ? { target: "new", usage: "analytics" } : null,
   );
@@ -53,8 +60,10 @@ export function ConnectionsPage() {
   const conn = allSources.find((c) => c.id === selected);
 
   useEffect(() => {
+    const target = workspace.connections.find((c) => c.id === state.focus);
+    if (target?.role === "source") setActiveGroup(target.allowDirectQuery ? "analytics" : "sync");
     if (state.focus === "new") {
-      setEditor({ target: "new", usage: "analytics" });
+      setEditor({ target: "new", usage: activeGroup });
     }
   }, [state.focus]);
 
@@ -170,14 +179,17 @@ export function ConnectionsPage() {
                 : "数据库可留空，支持 dlt / OLake CDC 抽取与 Kafka / S3 / MongoDB / HTTP 等接入源；不直接暴露为 MCP 工具。"}
             </CardDescription>
           </div>
-          <Button
-            size="sm"
-            variant={isAnalytics ? "default" : "outline"}
-            onClick={() => setEditor({ target: "new", usage: group })}
-          >
-            <Plus />
-            {isAnalytics ? "添加直连数据源" : "添加同步数据源"}
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="relative w-56 max-w-full">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-8 pl-8 text-[12.5px]"
+                placeholder={isAnalytics ? "搜索直连数据源..." : "搜索同步数据源..."}
+                value={q}
+                onChange={(e) => search(e.target.value)}
+              />
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {matches.length > 0 ? (
@@ -358,20 +370,88 @@ export function ConnectionsPage() {
         title="数据源"
         description="两类连接用途互斥，不共用同一条连接记录；同一业务库如需同时直连查询与同步入仓，请分别创建（便于隔离只读查询与同步账号/备库）。"
       >
-        <div className="relative w-56 max-w-full">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="h-8 pl-8 text-[12.5px]"
-            placeholder="搜索全部数据源..."
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-        </div>
+        <Button size="sm" onClick={() => setEditor({ target: "new", usage: activeGroup })}>
+          <Plus />
+          {activeGroup === "analytics" ? "添加直连数据源" : "添加同步数据源"}
+        </Button>
       </Head>
 
-      <div className="space-y-5">
-        {renderSection("analytics", analyticsMatches, analyticsSources.length)}
-        {renderSection("sync", syncMatches, syncSources.length)}
+      <div className="space-y-4">
+        <Tabs
+          value={activeGroup}
+          onValueChange={(v) => {
+            setActiveGroup(v as SourceGroup);
+            search("");
+          }}
+        >
+          <TabsList className="grid h-auto w-full grid-cols-1 gap-3 bg-transparent p-0 sm:grid-cols-2" aria-label="数据源用途">
+            <TabsTrigger
+              value="analytics"
+              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:bg-muted/30 data-[state=active]:border-sky-500/60 data-[state=active]:bg-sky-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-sky-500/10"
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:text-sky-300">
+                    <Database className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[13.5px] font-semibold text-foreground">分析直连数据源</span>
+                      <Badge
+                        variant="outline"
+                        className="border-sky-500/30 bg-sky-500/10 text-[11px] text-sky-700 dark:text-sky-300"
+                      >
+                        SQL &amp; MCP
+                      </Badge>
+                    </div>
+                    <div className="text-[11.5px] font-normal text-muted-foreground">
+                      必选单库 · 只读查询 · 仅 SQL 型数据库
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+                  {analyticsSources.length}
+                </span>
+              </div>
+            </TabsTrigger>
+
+            <TabsTrigger
+              value="sync"
+              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:bg-muted/30 data-[state=active]:border-emerald-500/60 data-[state=active]:bg-emerald-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-emerald-500/10"
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                    <ArrowRightLeft className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[13.5px] font-semibold text-foreground">同步数据源</span>
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
+                      >
+                        数据集成 / CDC
+                      </Badge>
+                    </div>
+                    <div className="text-[11.5px] font-normal text-muted-foreground">
+                      库可留空 · 支持 14 种源 · 不暴露为 MCP
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+                  {syncSources.length}
+                </span>
+              </div>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {renderSection(
+          activeGroup,
+          activeGroup === "analytics" ? analyticsMatches : syncMatches,
+          activeGroup === "analytics" ? analyticsSources.length : syncSources.length,
+        )}
       </div>
 
       {editor && (
