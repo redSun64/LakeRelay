@@ -20,6 +20,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { askConfirm } from "@/components/confirm-dialog";
+import { notifyExportTasksChanged } from "@/components/export-tasks-drawer";
 import { api, bundleDownloadUrl } from "@/lib/api";
 import { useStudio } from "@/lib/store";
 
@@ -210,6 +211,7 @@ export function ImportExportPage() {
         tableOptions,
       });
       toast.success("已创建后台导出任务，完成后可直接下载");
+      notifyExportTasksChanged();
       await loadExports();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

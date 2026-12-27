@@ -56,6 +56,7 @@ import { ConfirmHost, askConfirm } from "@/components/confirm-dialog";
 import { AppearanceMenu } from "@/components/appearance-menu";
 import { CommandPalette } from "@/components/command-palette";
 import { ChangeRequestsDrawer } from "@/components/change-requests-drawer";
+import { ExportTasksDrawer } from "@/components/export-tasks-drawer";
 const PipelineWizard = lazy(() =>
   import("@/components/pipeline-wizard").then((m) => ({ default: m.PipelineWizard })),
 );
@@ -449,6 +450,7 @@ function StudioShell() {
             >
               <Search className="h-3.5 w-3.5" />
             </Button>
+            <ExportTasksDrawer />
             <Button
               variant={pendingCrCount > 0 ? "default" : "outline"}
               size="sm"

@@ -45,6 +45,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { DbIcon } from "@/components/db-icon";
 import { ImpactDialog, type ImpactResponse } from "@/components/impact-dialog";
 import { AssetProvenanceBar } from "@/components/asset-provenance-bar";
+import { notifyExportTasksChanged, openExportTasksDrawer } from "@/components/export-tasks-drawer";
 import { TaskScheduleDialog } from "@/components/task-schedule-dialog";
 import { Grid, Head, ListItem, Pick, useDesk } from "@/components/workbench";
 import {
@@ -1566,6 +1567,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                               try {
                                 const job = await api.exportTable(w.id, activeAsset.id, format);
                                 setExportJob(job);
+                                notifyExportTasksChanged();
                                 toast.success(`已创建后台导出任务：${job.fileName}`);
                               } catch (err) {
                                 toast.error(err instanceof Error ? err.message : String(err));
@@ -1631,7 +1633,7 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                           </a>
                         </Button>
                       )}
-                      <Button size="xs" variant="ghost" onClick={() => go("import")}>
+                      <Button size="xs" variant="ghost" onClick={openExportTasksDrawer}>
                         查看全部任务
                       </Button>
                     </div>
