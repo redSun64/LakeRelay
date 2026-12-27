@@ -153,7 +153,7 @@ PLAYWRIGHT_CORE=file:///…/playwright-core/index.mjs node scripts/browser_e2e.m
 }
 ```
 
-覆盖：空生产空间与未接通按钮禁用 → 上传 CSV 预览（类型提示/类型修正控件）→ 确认导入 → Monaco SQL 预览 150 → 工具新建/实时调试 3 行 → 新建端点/工具授权/签发令牌/发布 v1.1.0 → 用浏览器签发的令牌真实调用 MCP 成功（3 行）且无令牌 401 → 清空 localStorage 并刷新后从后端恢复资产/工具/端点/版本。截图见 `docs/reports/screenshots/01-asset.png`、`02-endpoints.png`。
+覆盖：空生产空间与未接通按钮禁用 → 上传 CSV 预览（类型提示/类型修正控件）→ 确认导入 → Monaco SQL 预览 150 → 工具新建/实时调试 3 行 → 新建端点/工具授权/签发令牌/发布 v1.1.0 → 用浏览器签发的令牌真实调用 MCP 成功（3 行）且无令牌 401 → 清空 localStorage 并刷新后从后端恢复资产/工具/端点/版本。资产截图见 [01-asset.png](reports/screenshots/01-asset.png)。[端点界面](reports/screenshots/02-endpoints.png) 已替换为新版样例环境截图，未展示凭据。
 
 ### 3.5 性能与依赖验证
 
