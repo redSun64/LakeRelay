@@ -118,7 +118,17 @@ docker run -d --name agent-data-studio \
 - 健康检查：`GET /api/health`
 - 系统信息与许可清单：`GET /api/system/info`
 - OpenAPI 3.1 文档：`GET /api/openapi.yaml`
-- 数据一致性备份：`GET /api/system/backup`（配合 `scripts/backup.sh` / `scripts/restore.sh`）
+- SQLite 开发实例备份可用 `GET /api/system/backup`。启用账号登录后请从部署侧备份，PostgreSQL 使用数据库备份工具，并单独备份数据目录。
+
+### 账号与工作空间
+
+工作空间隔离数据源、数据目录、任务和 MCP 端点。平台管理员负责账号和空间分配，空间内分为管理员与开发者。平台管理权限不会自动授予客户数据访问权。
+
+- 内部部署可设置 `ADS_LOCAL_LOGIN=1`。首次仅使用本地登录时，通过部署 Secret 提供 `ADS_ADMIN_USERNAME` 和 `ADS_ADMIN_PASSWORD`，初始化后移除。平台管理员在「用户管理」创建账号并分配空间。
+- 企业统一登录使用 OIDC，可与本地登录并用。正式环境使用 HTTPS。未配置任何认证的 SQLite 开发实例只应在可信本机使用。
+- PostgreSQL 控制库首次启动时自动建表，不会导入 SQLite 历史数据。切换控制库不会迁移 DuckLake 文件或修改 Dagster 存储配置。
+
+部署参数、密码管理和跨空间验收见[账号与空间权限说明](docs/reports/ACCESS_COMPONENTS.md)。
 
 ### 常用环境变量
 
@@ -126,7 +136,10 @@ docker run -d --name agent-data-studio \
 | --- | --- | --- |
 | `ADS_ADDR` | `:8080` | HTTP 监听地址 |
 | `ADS_DATA_DIR` | `./data` | 持久化数据目录（SQLite、DuckLake catalog、Parquet、密钥文件） |
-| `ADS_ADMIN_TOKEN` | 空（本地开放） | 设置后强制控制 API 鉴权 |
+| `ADS_DB_DRIVER` | `sqlite` | 控制库可选 `postgres`，需开启本地登录或 OIDC |
+| `ADS_DB_DSN` | 空 | PostgreSQL 连接串，通过部署 Secret 注入 |
+| `ADS_LOCAL_LOGIN` | `0` | 设为 `1` 开启用户名密码登录 |
+| `ADS_ADMIN_TOKEN` | 空 | 仅未启用账号登录时可用的旧版共享令牌 |
 | `ADS_MASTER_KEY` | 自动生成 `.master.key` | 用于 AES-256-GCM 加密保存数据源连接密码 |
 | `ADS_MAX_CONCURRENT_RUNS` | `2` | 工作流与同步任务最大并发槽位 |
 | `ADS_DUCKDB_MEMORY_LIMIT` | `512MB` | 单次 DuckDB 只读查询沙箱内存上限 |
@@ -175,7 +188,7 @@ internal/
   models/             # dbt-duckdb 隔离构建、测试与闭包发布
   policy/             # 鉴权、Token / API Key 隔离与 scope 校验
   runner/             # 子进程组管理、流式输出回调、进程树取消与脱敏
-  store/              # SQLite 存储层与 goose 迁移（0001..0020）
+  store/              # SQLite / PostgreSQL 控制库与 Goose 迁移
   sync/               # dlt 流式抽取、字段映射、阶段进度与暂存清理
   wfspec/             # ads.io/v1 YAML 校验与拓扑排序
 web/                  # React 19 + TypeScript + Tailwind v4 + shadcn/ui 前端
@@ -208,7 +221,7 @@ docs/                 # 技术栈、多数据源、DuckLake 方案、许可清�
 - Oracle、达梦、HTTP 分页同步与 Redis 工具适配；Kingbase / OceanBase 实库复核
 - MCP Apps（`交互视图`）生产化接入与预置工具包
 - 已有 dbt 项目导入、SQL 格式化 / 执行计划与字段级血缘影响分析
-- PostgreSQL 控制面（`docker-compose.pg.yml` 已补齐全服务覆盖）与多实例水平扩展
+- PostgreSQL 控制面多实例水平扩展与故障恢复演练
 
 ---
 
