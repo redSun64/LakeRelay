@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="web/src/studio-icon.svg" width="62" alt="">
+<img src="web/src/studio-icon.svg" width="80" alt="">
 
-# Agent Data Studio
+# LakeRelay
 
-**Build a single-node warehouse with DuckDB. Publish its metrics as MCP tools for AI agents.**
+**From data pipelines to tools for AI agents.**
+
+Build a lightweight, single-node warehouse with DuckDB and DuckLake, or query a database directly. Publish SQL as MCP tools.
 
 English · [简体中文](README.zh-CN.md)
 
@@ -12,9 +14,9 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-![Two paths to an MCP endpoint. Load data with dlt or OLake and model it in DuckDB, or query a source directly.](docs/images/architecture.svg)
+![Two paths to an MCP endpoint. Load data with dlt or OLake and model it in DuckDB, or query a source directly.](docs/images/architecture.png)
 
-Agent Data Studio is a self-hosted workbench for data and AI teams. In one workspace, you can load orders, define what counts as a paid sale, and give an agent a tool called `store_sales`. The agent supplies a store code. Your team owns the SQL, the database credentials and the release.
+LakeRelay (Agent Data Studio) is a self-hosted workbench for data and AI teams. In one workspace, you can load orders, define what counts as a paid sale, and give an agent a tool called `store_sales`. The agent supplies a store code. Your team owns the SQL, the database credentials and the release.
 
 ## Two ways to serve the same metric
 

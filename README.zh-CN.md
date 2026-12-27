@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="web/src/studio-icon.svg" width="62" alt="">
+<img src="web/src/studio-icon.svg" width="80" alt="">
 
-# Agent Data Studio
+# LakeRelay
 
-**用 DuckDB 在一台机器上搭建轻量数仓，把分析指标发布成 AI 智能体可以调用的 MCP 工具。**
+**从数据管道到 AI 智能体可调用的工具。**
+
+用 DuckDB 和 DuckLake 搭建轻量单机数仓，或直连业务库，将 SQL 查询发布为 MCP 工具。
 
 [English](README.md) · 简体中文
 
@@ -12,9 +14,9 @@
 
 </div>
 
-![单机数仓与直连查询两条路径，共用 SQL 工具与 MCP 发布流程](docs/images/architecture.svg)
+![单机数仓与直连查询两条路径，共用 SQL 工具与 MCP 发布流程](docs/images/architecture.png)
 
-Agent Data Studio 是面向数据和 AI 研发团队的自托管工作台。以门店销售额为例，你可以在一个工作空间里接入订单、定义已支付金额的计算口径，再发布一个名为 `store_sales` 的工具。智能体只需传入门店编号，研发团队负责管理 SQL、数据库凭据和发布版本。
+LakeRelay（Agent Data Studio）是面向数据和 AI 研发团队的自托管工作台。以门店销售额为例，你可以在一个工作空间里接入订单、定义已支付金额的计算口径，再发布一个名为 `store_sales` 的工具。智能体只需传入门店编号，研发团队负责管理 SQL、数据库凭据和发布版本。
 
 ## 一个指标，两条数据路径
 

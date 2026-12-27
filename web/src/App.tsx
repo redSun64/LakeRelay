@@ -1,3 +1,4 @@
+import logo from "./studio-icon.svg";
 import { Profile, Switcher, Members, useAccess } from "./Members";
 import { UsersRound } from "lucide-react";
 import { lazy, Suspense } from "react";
@@ -257,12 +258,10 @@ function StudioShell() {
       <Sidebar collapsible="icon">
         <SidebarHeader className="border-b px-3 py-3">
           <div className="flex items-center gap-2.5 group-data-[collapsible=icon]:justify-center">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <Database className="h-3.5 w-3.5" />
-            </div>
+            <img src={logo} alt="" className="size-8 shrink-0" />
             <div className="min-w-0 group-data-[collapsible=icon]:hidden">
-              <div className="truncate text-[13px] font-semibold tracking-[-0.01em]">Agent Data Studio</div>
-              <div className="text-[12px] text-muted-foreground">数据与 MCP 工作台</div>
+              <div className="truncate text-[13px] font-semibold tracking-[-0.01em]">LakeRelay</div>
+              <div className="text-[12px] text-muted-foreground">Agent Data Studio</div>
             </div>
           </div>
 
