@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Plus, Rocket, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Pause, Play, Plus, Rocket, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -57,6 +58,34 @@ function buildCron(preset: Preset, time: string, weekday: string, monthDay: stri
   if (preset === "weekly") return `${mm} ${hh} * * ${weekday || "1"}`;
   if (preset === "monthly") return `${mm} ${hh} ${monthDay || "1"} * *`;
   return customCron.trim();
+}
+
+const WEEKDAY_LABEL: Record<string, string> = {
+  "0": "周日",
+  "1": "周一",
+  "2": "周二",
+  "3": "周三",
+  "4": "周四",
+  "5": "周五",
+  "6": "周六",
+};
+
+function describeSchedule(
+  mode: "cron" | "manual",
+  preset: Preset,
+  time: string,
+  weekday: string,
+  monthDay: string,
+  cron: string,
+  timezone: string,
+): string {
+  if (mode === "manual") return "仅手动触发，不会自动创建调度实例";
+  const tz = timezone || "UTC";
+  if (preset === "hourly") return `每小时整点执行（${tz}）`;
+  if (preset === "daily") return `每天 ${time || "03:00"} 执行（${tz}）`;
+  if (preset === "weekly") return `每${WEEKDAY_LABEL[weekday] || "周一"} ${time || "03:00"} 执行（${tz}）`;
+  if (preset === "monthly") return `每月 ${monthDay || "1"} 号 ${time || "03:00"} 执行（${tz}）`;
+  return `自定义 Cron：${cron || "未填写"}（${tz}）`;
 }
 
 export function TaskScheduleDialog({
@@ -457,7 +486,7 @@ export function TaskScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[86dvh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[86dvh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="shrink-0 border-b px-6 pt-5 pb-3.5">
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <span className="whitespace-nowrap">{taskId ? "编辑节点调度" : "配置独立节点调度"}</span>
@@ -475,8 +504,8 @@ export function TaskScheduleDialog({
               </Badge>
             )}
           </DialogTitle>
-          <DialogDescription>
-            一表一任务，与 DAG 编排共用同一份配置。触发规则：到点且同周期上游正式完成后执行（上游晚到 24h 内自动补触发；手动跑不解锁正式下游）。保存草稿不会影响线上，点击「发布并启用」后生效。
+          <DialogDescription className="text-[12.5px]">
+            一表一任务，与 DAG 编排共用同一份配置。先点「发布预览」预检，通过后确认发布生效；保存草稿不影响线上运行。
           </DialogDescription>
         </DialogHeader>
 
@@ -576,13 +605,14 @@ export function TaskScheduleDialog({
               </div>
             )}
 
+            {/* 1. Basic */}
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <Label className="text-[12px]">任务名称</Label>
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 orders_hourly" />
               </div>
-              <div className="space-y-1">
-                <Label className="text-[12px]">输出名（工作空间内唯一）</Label>
+              <div className="space-y-1.5">
+                <Label className="text-[12px]">输出表名（工作空间内唯一）</Label>
                 <Input
                   className="font-mono text-[12px]"
                   value={outputName}
@@ -592,197 +622,114 @@ export function TaskScheduleDialog({
               </div>
             </div>
 
-            <div className="grid gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-3">
-              <div className="space-y-1">
-                <Label className="text-[12px]">调度模式</Label>
-                <Select value={scheduleMode} onValueChange={(v) => setScheduleMode(v as "cron" | "manual")}>
-                  <SelectTrigger className="h-8 text-[12px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cron">定时调度</SelectItem>
-                    <SelectItem value="manual">仅手动触发</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {scheduleMode === "cron" && (
-                <>
-                  <div className="space-y-1">
-                    <Label className="text-[12px]">频率</Label>
-                    <Select value={preset} onValueChange={(v) => setPreset(v as Preset)}>
-                      <SelectTrigger className="h-8 text-[12px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="hourly">每小时</SelectItem>
-                        <SelectItem value="daily">每天</SelectItem>
-                        <SelectItem value="weekly">每周</SelectItem>
-                        <SelectItem value="monthly">每月</SelectItem>
-                        <SelectItem value="custom">自定义 Cron</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {(preset === "daily" || preset === "weekly" || preset === "monthly") && (
-                    <div className="space-y-1">
-                      <Label className="text-[12px]">执行时间</Label>
-                      <TimePicker
-                        className="h-8 text-[12px]"
-                        value={time}
-                        onChange={setTime}
-                        aria-label="执行时间"
-                      />
-                    </div>
-                  )}
-                  {preset === "weekly" && (
-                    <div className="space-y-1">
-                      <Label className="text-[12px]">星期</Label>
-                      <Select value={weekday} onValueChange={setWeekday}>
-                        <SelectTrigger className="h-8 text-[12px]">
+            {/* 2. Schedule */}
+            <div className="space-y-3 rounded-lg border bg-muted/20 p-3.5">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="space-y-1.5">
+                  <Label className="text-[12px]">触发方式</Label>
+                  <Select value={scheduleMode} onValueChange={(v) => setScheduleMode(v as "cron" | "manual")}>
+                    <SelectTrigger className="h-8 w-full text-[12px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cron">定时调度</SelectItem>
+                      <SelectItem value="manual">仅手动触发</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {scheduleMode === "cron" && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className="text-[12px]">频率</Label>
+                      <Select value={preset} onValueChange={(v) => setPreset(v as Preset)}>
+                        <SelectTrigger className="h-8 w-full text-[12px]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">周一</SelectItem>
-                          <SelectItem value="2">周二</SelectItem>
-                          <SelectItem value="3">周三</SelectItem>
-                          <SelectItem value="4">周四</SelectItem>
-                          <SelectItem value="5">周五</SelectItem>
-                          <SelectItem value="6">周六</SelectItem>
-                          <SelectItem value="0">周日</SelectItem>
+                          <SelectItem value="hourly">每小时</SelectItem>
+                          <SelectItem value="daily">每天</SelectItem>
+                          <SelectItem value="weekly">每周</SelectItem>
+                          <SelectItem value="monthly">每月</SelectItem>
+                          <SelectItem value="custom">自定义 Cron</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
-                  )}
-                  {preset === "monthly" && (
-                    <div className="space-y-1">
-                      <Label className="text-[12px]">每月几号</Label>
-                      <Input
-                        className="h-8 font-mono text-[12px]"
-                        value={monthDay}
-                        onChange={(e) => setMonthDay(e.target.value)}
-                        placeholder="1"
-                      />
-                    </div>
-                  )}
-                  {preset === "custom" && (
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label className="text-[12px]">Cron 表达式（5 段）</Label>
-                      <Input
-                        className="h-8 font-mono text-[12px]"
-                        value={customCron}
-                        onChange={(e) => setCustomCron(e.target.value)}
-                        placeholder="0 3 * * *"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-              <div className="space-y-1">
-                <Label className="text-[12px]">时区</Label>
-                <Input
-                  className="h-8 font-mono text-[12px]"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  placeholder="Asia/Shanghai"
-                />
+                    {(preset === "daily" || preset === "weekly" || preset === "monthly") && (
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">执行时间</Label>
+                        <TimePicker
+                          className="h-8 text-[12px]"
+                          value={time}
+                          onChange={setTime}
+                          aria-label="执行时间"
+                        />
+                      </div>
+                    )}
+                    {preset === "weekly" && (
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">星期</Label>
+                        <Select value={weekday} onValueChange={setWeekday}>
+                          <SelectTrigger className="h-8 w-full text-[12px]">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="1">周一</SelectItem>
+                            <SelectItem value="2">周二</SelectItem>
+                            <SelectItem value="3">周三</SelectItem>
+                            <SelectItem value="4">周四</SelectItem>
+                            <SelectItem value="5">周五</SelectItem>
+                            <SelectItem value="6">周六</SelectItem>
+                            <SelectItem value="0">周日</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                    {preset === "monthly" && (
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">每月几号</Label>
+                        <Input
+                          className="h-8 font-mono text-[12px]"
+                          value={monthDay}
+                          onChange={(e) => setMonthDay(e.target.value)}
+                          placeholder="1"
+                        />
+                      </div>
+                    )}
+                    {preset === "custom" && (
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label className="text-[12px]">Cron 表达式（5 段）</Label>
+                        <Input
+                          className="h-8 font-mono text-[12px]"
+                          value={customCron}
+                          onChange={(e) => setCustomCron(e.target.value)}
+                          placeholder="0 3 * * *"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-              <div className="space-y-1">
-                <Label className="text-[12px]">业务日偏移</Label>
-                <Select value={String(bizDateOffsetDays)} onValueChange={(v) => setBizDateOffsetDays(Number(v))}>
-                  <SelectTrigger className="h-8 text-[12px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="-1">T-1（前一日）</SelectItem>
-                    <SelectItem value="0">T（当日）</SelectItem>
-                    <SelectItem value="-2">T-2</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1 sm:col-span-2">
-                <Label className="text-[12px]">首周期时间（可选，UTC RFC3339）</Label>
-                <Input
-                  className="h-8 font-mono text-[11.5px]"
-                  value={firstPlannedAt}
-                  onChange={(e) => setFirstPlannedAt(e.target.value)}
-                  placeholder="如 2026-12-25T01:00:00Z"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-4">
-              <div className="min-w-0 space-y-1 sm:col-span-2">
-                <Label className="text-[12px]">空产出策略</Label>
-                <Select value={emptyPolicy} onValueChange={(v) => setEmptyPolicy(v as "block" | "allow_existing" | "allow_empty")}>
-                  <SelectTrigger className="h-8 w-full min-w-0 text-[12px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="block">阻断下游（默认）</SelectItem>
-                    <SelectItem value="allow_existing">沿用旧版本</SelectItem>
-                    <SelectItem value="allow_empty">允许空产出</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-[12px] whitespace-nowrap">重试次数</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={10}
-                  className="h-8 w-full font-mono text-[12px] tabular-nums"
-                  value={maxRetries}
-                  onChange={(e) => setMaxRetries(Number(e.target.value) || 0)}
-                />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-[12px] whitespace-nowrap">重试间隔（秒）</Label>
-                <Input
-                  type="number"
-                  min={5}
-                  className="h-8 w-full font-mono text-[12px] tabular-nums"
-                  value={retryIntervalSec}
-                  onChange={(e) => setRetryIntervalSec(Number(e.target.value) || 60)}
-                />
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="min-w-0 space-y-1">
-                <Label className="text-[12px]">执行超时（秒）</Label>
-                <Input
-                  type="number"
-                  min={10}
-                  className="h-8 w-full font-mono text-[12px] tabular-nums"
-                  value={timeoutSec}
-                  onChange={(e) => setTimeoutSec(Number(e.target.value) || 300)}
-                />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <Label className="text-[12px]">单任务并发上限</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={10}
-                  className="h-8 w-full font-mono text-[12px] tabular-nums"
-                  value={maxConcurrent}
-                  onChange={(e) => setMaxConcurrent(Number(e.target.value) || 1)}
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-[11.5px] text-muted-foreground">
+                <span>{describeSchedule(scheduleMode, preset, time, weekday, monthDay, effectiveCron, timezone)}</span>
+                {scheduleMode === "cron" && (
+                  <span className="font-mono">Cron: {effectiveCron}</span>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2">
-              <label className="flex cursor-pointer items-center gap-2 text-[12px]">
-                <Checkbox checked={dependsOnPrev} onCheckedChange={(v) => setDependsOnPrev(v === true)} />
-                <span>依赖上一周期（自依赖）</span>
-              </label>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                {scheduleMode === "cron" ? `Cron: ${effectiveCron}` : "手动模式"}
-              </span>
-            </div>
-
-            <div className="space-y-2 rounded-lg border p-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-[12px] font-semibold">上游依赖（可跨工作流引用同空间产出）</Label>
-                <span className="font-mono text-[11px] text-muted-foreground">{effectiveCron || "manual"}</span>
+            {/* 3. Dependencies */}
+            <div className="space-y-2.5 rounded-lg border p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label className="text-[12px] font-semibold">上游依赖</Label>
+                  <p className="text-[11.5px] text-muted-foreground">
+                    到点且同周期上游正式完成后执行（上游晚到 24h 内自动补触发；手动跑不解锁正式下游）。
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1 text-[11.5px]">
+                  <Checkbox checked={dependsOnPrev} onCheckedChange={(v) => setDependsOnPrev(v === true)} />
+                  <span>依赖上一周期</span>
+                </label>
               </div>
               {deps.length > 0 && (
                 <div className="space-y-1.5">
@@ -836,38 +783,164 @@ export function TaskScheduleDialog({
                   onChange={(e) => setDepQuery(e.target.value)}
                 />
               </div>
-              <div className="max-h-32 space-y-1 overflow-y-auto">
-                {depCandidates
-                  .filter((c) => c.outputName !== outputName && !deps.some((d) => d.upstreamOutputName === c.outputName))
-                  .slice(0, 8)
-                  .map((c) => (
+              <div className="max-h-36 space-y-1 overflow-y-auto">
+                {(() => {
+                  // Deduplicate by outputName, preferring scheduled task entries over raw asset entries.
+                  const seen = new Set<string>();
+                  const sorted = [...depCandidates].sort((a, b) =>
+                    a.source === b.source ? 0 : a.source === "task" ? -1 : 1,
+                  );
+                  const unique = sorted.filter((c) => {
+                    if (c.outputName === outputName || deps.some((d) => d.upstreamOutputName === c.outputName)) {
+                      return false;
+                    }
+                    if (seen.has(c.outputName)) return false;
+                    seen.add(c.outputName);
+                    return true;
+                  });
+                  if (unique.length === 0) {
+                    return (
+                      <div className="py-2 text-center text-[11.5px] text-muted-foreground">
+                        暂无可添加的其他上游产出
+                      </div>
+                    );
+                  }
+                  return unique.slice(0, 10).map((c) => (
                     <button
                       key={`${c.source}:${c.taskId || c.assetId || c.outputName}`}
                       type="button"
                       onClick={() => addDependency(c)}
-                      className="flex w-full items-center justify-between rounded border border-transparent px-2 py-1 text-left text-[11.5px] hover:border-border hover:bg-muted/40"
+                      className="flex w-full items-center justify-between rounded border border-transparent px-2.5 py-1.5 text-left text-[11.5px] hover:border-border hover:bg-muted/40"
                     >
                       <span className="truncate font-mono">{c.outputName}</span>
                       <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
                         <Badge variant="outline" className="text-[10px]">
-                          {c.source === "task" ? (c.enabled ? "任务" : "任务·暂停") : "资产"}
+                          {c.source === "task" ? (c.enabled ? "调度任务 · 等待同周期" : "调度任务 · 已暂停") : "数据资产 · 读取已有"}
                         </Badge>
                         <Plus className="h-3 w-3" />
                       </span>
                     </button>
-                  ))}
+                  ));
+                })()}
               </div>
             </div>
+
+            {/* 4. Advanced parameters (collapsed by default) */}
+            <Collapsible className="rounded-lg border px-3.5 py-2.5">
+              <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 text-left text-[12px]">
+                <span className="font-medium text-foreground">高级运行参数</span>
+                <span className="flex min-w-0 items-center gap-2 text-[11.5px] text-muted-foreground">
+                  <span className="truncate">
+                    {timezone || "UTC"} · 业务日 {bizDateOffsetDays === 0 ? "T" : `T${bizDateOffsetDays}`} · 重试 {maxRetries} 次 · 超时 {timeoutSec}s · 并发 {maxConcurrent}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform [[data-state=open]>&]:rotate-180" />
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="mt-3 space-y-3 border-t pt-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label className="text-[12px]">时区</Label>
+                    <Input
+                      className="h-8 font-mono text-[12px]"
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      placeholder="Asia/Shanghai"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[12px]">业务日偏移</Label>
+                    <Select value={String(bizDateOffsetDays)} onValueChange={(v) => setBizDateOffsetDays(Number(v))}>
+                      <SelectTrigger className="h-8 w-full text-[12px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="-1">T-1（前一日）</SelectItem>
+                        <SelectItem value="0">T（当日）</SelectItem>
+                        <SelectItem value="-2">T-2</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[12px]">生效开始时间（可选）</Label>
+                    <Input
+                      className="h-8 font-mono text-[11.5px]"
+                      value={firstPlannedAt}
+                      onChange={(e) => setFirstPlannedAt(e.target.value)}
+                      placeholder="留空立即生效"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-5">
+                  <div className="min-w-0 space-y-1 sm:col-span-2">
+                    <Label className="text-[12px]">空产出策略</Label>
+                    <Select value={emptyPolicy} onValueChange={(v) => setEmptyPolicy(v as "block" | "allow_existing" | "allow_empty")}>
+                      <SelectTrigger className="h-8 w-full min-w-0 text-[12px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="block">阻断下游（默认）</SelectItem>
+                        <SelectItem value="allow_existing">沿用旧版本</SelectItem>
+                        <SelectItem value="allow_empty">允许空产出</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[12px] whitespace-nowrap">重试次数</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10}
+                      className="h-8 w-full font-mono text-[12px] tabular-nums"
+                      value={maxRetries}
+                      onChange={(e) => setMaxRetries(Number(e.target.value) || 0)}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[12px] whitespace-nowrap">重试间隔（秒）</Label>
+                    <Input
+                      type="number"
+                      min={5}
+                      className="h-8 w-full font-mono text-[12px] tabular-nums"
+                      value={retryIntervalSec}
+                      onChange={(e) => setRetryIntervalSec(Number(e.target.value) || 60)}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[12px] whitespace-nowrap">超时（秒）</Label>
+                    <Input
+                      type="number"
+                      min={10}
+                      className="h-8 w-full font-mono text-[12px] tabular-nums"
+                      value={timeoutSec}
+                      onChange={(e) => setTimeoutSec(Number(e.target.value) || 300)}
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[12px] whitespace-nowrap">单任务并发上限</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="h-8 w-full font-mono text-[12px] tabular-nums"
+                      value={maxConcurrent}
+                      onChange={(e) => setMaxConcurrent(Number(e.target.value) || 1)}
+                    />
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
         )}
 
         </div>
 
-        <DialogFooter className="shrink-0 flex-wrap justify-between gap-2 border-t bg-muted/10 px-6 py-3 sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+        <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t bg-muted/10 px-6 py-3 sm:flex-nowrap sm:justify-between">
+          <div className="flex items-center gap-2">
             {taskId && (
-              <Button variant="outline" size="sm" disabled={saving} onClick={() => void handleTrial()}>
-                <Play className="h-3.5 w-3.5" /> 隔离试跑
+              <Button variant="outline" size="sm" disabled={saving} title="隔离试跑，不影响线上资产与水位" onClick={() => void handleTrial()}>
+                <Play className="h-3.5 w-3.5" /> 试跑
               </Button>
             )}
             {taskId && enabled && (
