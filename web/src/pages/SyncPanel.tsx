@@ -2116,16 +2116,6 @@ export function SyncPanel() {
                         ))}
                       </SelectContent>
                     </Select>
-                    {wizardConn && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={wizardTestingConn}
-                        onClick={() => void refreshWizardMetadata(wizardConn.id)}
-                      >
-                        <RefreshCw className={wizardTestingConn ? "animate-spin" : ""} /> 刷新表元数据
-                      </Button>
-                    )}
                   </div>
                   {(wizardScenario === "cdc" ? cdcConns : syncConns).length === 0 && (
                     <p className="text-[12px] text-amber-700 dark:text-amber-300">
@@ -2167,10 +2157,20 @@ export function SyncPanel() {
                           仅看已选 ({selectedWizardStreams.length})
                         </Button>
                       </div>
-                      <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
                         <span className="tabular-nums">
                           显示 {filteredWizardEntries.length} / {wizardTables.length} 张表
                         </span>
+                        {wizardConn && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={wizardTestingConn}
+                            onClick={() => void refreshWizardMetadata(wizardConn.id)}
+                          >
+                            <RefreshCw className={wizardTestingConn ? "animate-spin" : ""} /> 刷新表元数据
+                          </Button>
+                        )}
                         <Button
                           size="xs"
                           variant="ghost"
@@ -2385,7 +2385,19 @@ export function SyncPanel() {
                   </>
                 ) : (
                   <div className="space-y-3 rounded-lg border p-4">
-                    <div className="text-[12.5px] font-medium">手动填写源表（未拉取到元数据时使用）</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[12.5px] font-medium">手动填写源表（未拉取到元数据时使用）</div>
+                      {wizardConn && (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={wizardTestingConn}
+                          onClick={() => void refreshWizardMetadata(wizardConn.id)}
+                        >
+                          <RefreshCw className={wizardTestingConn ? "animate-spin" : ""} /> 刷新表元数据
+                        </Button>
+                      )}
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="space-y-1 text-[12px]">
                         源 Schema / 数据库名
@@ -2448,9 +2460,21 @@ export function SyncPanel() {
                           onChange={(e) => setWizardTableQuery(e.target.value)}
                         />
                       </div>
-                      <span className="text-[12px] text-muted-foreground tabular-nums">
-                        显示 {filteredCdcTables.length} / {wizardTables.length} 张表 · 单选
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[12px] text-muted-foreground tabular-nums">
+                          显示 {filteredCdcTables.length} / {wizardTables.length} 张表 · 单选
+                        </span>
+                        {wizardConn && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={wizardTestingConn}
+                            onClick={() => void refreshWizardMetadata(wizardConn.id)}
+                          >
+                            <RefreshCw className={wizardTestingConn ? "animate-spin" : ""} /> 刷新表元数据
+                          </Button>
+                        )}
+                      </div>
                     </div>
                     <RadioGroup
                       value={cdcSourceKey}
