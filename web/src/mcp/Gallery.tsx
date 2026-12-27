@@ -48,7 +48,7 @@ const colors = ["#129989", "#f0a04d", "#678dd9", "#a684c9", "#dc7081"];
 function Thumb({ kind: k }: { kind: Kind }) {
   const vs = [26, 43, 32, 55, 48, 62];
   return (
-    <svg viewBox="0 0 128 76" className="h-[75px] w-full" aria-hidden>
+    <svg viewBox="0 0 128 76" className="h-[75px]! w-full!" aria-hidden>
       {k === "line" &&
         [0, 1].map((j) => (
           <polyline
@@ -184,13 +184,15 @@ export function Gallery({
           {(Object.keys(types) as Kind[]).map((k, i) => {
             const disabled = !mapping(k, rows).y.length && k !== "table";
             return (
-              <button
+              <Button
+                variant="outline"
+                size="fit"
                 type="button"
                 key={k}
                 disabled={disabled}
                 aria-pressed={selected === k}
                 onClick={() => set(k)}
-                className="relative grid justify-items-center border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
+                className="relative grid justify-items-center  border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
               >
                 {selected === k && (
                   <Check className="absolute right-2 top-2 size-4 text-teal-600" />
@@ -210,7 +212,7 @@ export function Gallery({
                         "明细数据",
                       ][i]}
                 </span>
-              </button>
+              </Button>
             );
           })}
         </div>

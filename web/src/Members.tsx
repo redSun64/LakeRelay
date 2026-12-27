@@ -110,9 +110,9 @@ export function Switcher({
         <PopoverContent className="w-72 p-1.5">
           <div className="flex items-center gap-2 border-b px-2">
             <Search className="size-4 text-muted-foreground" />
-            <input
+            <Input
               aria-label="搜索工作空间"
-              className="h-10 w-full text-sm outline-none"
+              className="h-10 w-full border-0 px-0 text-sm focus-visible:ring-0"
               placeholder="搜索工作空间"
               value={query}
               onChange={(e) => search(e.target.value)}

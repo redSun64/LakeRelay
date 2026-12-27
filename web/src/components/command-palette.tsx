@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -217,7 +218,7 @@ export function CommandPalette({
         </DialogDescription>
         <div className="flex items-center gap-2.5 border-b px-3.5 py-3">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <input
+          <Input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}

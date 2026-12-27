@@ -11,6 +11,14 @@ import {
   Table2,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,8 +35,44 @@ import { Gallery, handoff, transfer, mapping } from "./Gallery";
 import { issue, fields, types, single, type Chart, type Row } from "./schema";
 import { paint } from "./chart";
 
-const select =
-  "border bg-background px-2 h-9 text-xs rounded-lg min-w-0 w-full";
+import {
+  Select,
+  SelectTrigger,
+  SelectContent,
+  SelectValue,
+  SelectItem,
+} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+function FieldSelect({
+  value,
+  options,
+  label,
+  change,
+}: {
+  value: string;
+  options: string[];
+  label: string;
+  change: (v: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={change}>
+      <SelectTrigger aria-label={label} className="min-w-0 w-full">
+        <SelectValue placeholder={label} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.filter(Boolean).map((k) => (
+          <SelectItem key={k} value={k}>
+            {k}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 const box = "rounded-xl border bg-card p-4 space-y-3 min-w-0";
 const muted = "text-xs text-muted-foreground";
 function Plot({
@@ -41,7 +85,35 @@ function Plot({
   raw?: boolean;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  useEffect(() => paint(el.current!, c, rows, raw), [c, rows, raw]);
+  const table = raw || c.kind === "table";
+  useEffect(() => {
+    if (!table && el.current) return paint(el.current, c, rows);
+  }, [c, rows, table]);
+  if (table) {
+    const keys = raw ? Object.keys(rows[0] ?? {}) : [c.x, ...c.y];
+    return (
+      <div className="max-h-[330px] overflow-auto">
+        <Table className="text-xs">
+          <TableHeader>
+            <TableRow>
+              {keys.map((k) => (
+                <TableHead key={k}>{k}</TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r, i) => (
+              <TableRow key={i}>
+                {keys.map((k) => (
+                  <TableCell key={k}>{String(r[k] ?? "—")}</TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    );
+  }
   return (
     <div
       ref={el}
@@ -130,22 +202,22 @@ export default function Apps() {
   const controls = (
     <div className="space-y-2">
       {tool && tool.params.length > 0 && (
-        <label className="grid gap-1">
+        <Label className="grid gap-1">
           运行参数 · JSON{" "}
           <span className={muted}>
             {tool.params
               .map((p) => p.name + (p.required ? " *" : ""))
               .join("、")}
           </span>
-          <textarea
-            className="min-h-20 border rounded-lg p-2 font-mono text-xs bg-background"
+          <Textarea
+            className="min-h-20 font-mono text-xs"
             value={params}
             onChange={(e) => {
               input(e.target.value);
               data([]);
             }}
           />
-        </label>
+        </Label>
       )}
       <Button
         size="sm"
@@ -346,21 +418,21 @@ export default function Apps() {
           </div>
           {!c ? (
             <div className={box + " max-w-xl"}>
-              <label className="grid gap-2">
+              <Label className="grid gap-2">
                 关联工具
-                <select
-                  value={tid}
-                  className={select}
-                  disabled={busy}
-                  onChange={(e) => choose(e.target.value)}
-                >
-                  {tools.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Select value={tid} disabled={busy} onValueChange={choose}>
+                  <SelectTrigger className="w-full" aria-label="关联工具">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {tools.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Label>
               {controls}
               {rows.length > 0 && (
                 <>
@@ -378,22 +450,21 @@ export default function Apps() {
                   <span className="font-mono mr-auto">
                     {tool?.name} · {rows.length} 行
                   </span>
-                  <Button
-                    size="sm"
-                    variant={!raw ? "secondary" : "ghost"}
-                    onClick={() => show(false)}
+                  <Tabs
+                    value={raw ? "data" : "chart"}
+                    onValueChange={(v) => show(v === "data")}
                   >
-                    <ChartColumn />
-                    图表
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={raw ? "secondary" : "ghost"}
-                    onClick={() => show(true)}
-                  >
-                    <Table2 />
-                    数据
-                  </Button>
+                    <TabsList>
+                      <TabsTrigger value="chart">
+                        <ChartColumn />
+                        图表
+                      </TabsTrigger>
+                      <TabsTrigger value="data">
+                        <Table2 />
+                        数据
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
                 </div>
                 {rows.length ? (
                   plot
@@ -416,14 +487,14 @@ export default function Apps() {
                 </div>
               </div>
               <div className={box}>
-                <label className="grid gap-1">
+                <Label className="grid gap-1">
                   应用名称
                   <Input
                     value={c.name}
                     maxLength={64}
                     onChange={(e) => patch({ name: e.target.value })}
                   />
-                </label>
+                </Label>
                 <div className="flex justify-between items-center">
                   <b>{types[c.kind]}</b>
                   <Button
@@ -436,20 +507,15 @@ export default function Apps() {
                   </Button>
                 </div>
                 <div className="flex gap-1 border-t pt-3">
-                  <Button
-                    size="sm"
-                    variant={style ? "ghost" : "secondary"}
-                    onClick={() => format(false)}
+                  <Tabs
+                    value={style ? "style" : "fields"}
+                    onValueChange={(v) => format(v === "style")}
                   >
-                    字段映射
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={style ? "secondary" : "ghost"}
-                    onClick={() => format(true)}
-                  >
-                    样式
-                  </Button>
+                    <TabsList>
+                      <TabsTrigger value="fields">字段映射</TabsTrigger>
+                      <TabsTrigger value="style">样式</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
                 </div>
                 {style ? (
                   <>
@@ -457,37 +523,31 @@ export default function Apps() {
                       <div className={muted}>表格按字段顺序展示原始值。</div>
                     ) : (
                       <>
-                        <label className="grid gap-1">
+                        <Label className="grid gap-1">
                           单位
                           <Input
                             value={c.unit}
                             maxLength={16}
                             onChange={(e) => patch({ unit: e.target.value })}
                           />
-                        </label>
+                        </Label>
                         {c.kind === "line" && (
-                          <label className="flex gap-2">
-                            <input
-                              type="checkbox"
+                          <Label className="flex gap-2">
+                            <Switch
                               checked={c.smooth}
-                              onChange={(e) =>
-                                patch({ smooth: e.target.checked })
-                              }
+                              onCheckedChange={(v) => patch({ smooth: v })}
                             />
                             平滑曲线
-                          </label>
+                          </Label>
                         )}
                         {c.kind !== "number" && (
-                          <label className="flex gap-2">
-                            <input
-                              type="checkbox"
+                          <Label className="flex gap-2">
+                            <Switch
                               checked={c.labels}
-                              onChange={(e) =>
-                                patch({ labels: e.target.checked })
-                              }
+                              onCheckedChange={(v) => patch({ labels: v })}
                             />
                             显示数值标签
-                          </label>
+                          </Label>
                         )}
                       </>
                     )}
@@ -495,7 +555,7 @@ export default function Apps() {
                 ) : (
                   <>
                     {c.kind !== "number" && (
-                      <label className="grid gap-1">
+                      <Label className="grid gap-1">
                         {c.kind === "table"
                           ? "首列"
                           : c.kind === "row"
@@ -503,24 +563,15 @@ export default function Apps() {
                             : c.kind === "line" || c.kind === "bar"
                               ? "X 轴 · 维度"
                               : "分类字段"}
-                        <select
-                          className={select}
+                        <FieldSelect
+                          label="选择维度"
                           value={c.x}
-                          onChange={(e) =>
-                            patch({
-                              x: e.target.value,
-                              y: c.y.filter((y) => y !== e.target.value),
-                            })
+                          options={Array.from(new Set([c.x, ...keys]))}
+                          change={(x) =>
+                            patch({ x, y: c.y.filter((y) => y !== x) })
                           }
-                        >
-                          {!keys.includes(c.x) && (
-                            <option value={c.x}>{c.x || "请选择"}</option>
-                          )}
-                          {keys.map((k) => (
-                            <option key={k}>{k}</option>
-                          ))}
-                        </select>
-                      </label>
+                        />
+                      </Label>
                     )}
                     <div>
                       {c.kind === "table"
@@ -535,22 +586,16 @@ export default function Apps() {
                     </div>
                     {c.y.map((y, i) => (
                       <div key={i} className="flex gap-1 items-center">
-                        <select
-                          aria-label={"字段 " + (i + 1)}
-                          className={select}
+                        <FieldSelect
+                          label={"字段 " + (i + 1)}
                           value={y}
-                          onChange={(e) =>
+                          options={[y, ...remaining]}
+                          change={(field) =>
                             patch({
-                              y: c.y.map((v, j) =>
-                                j === i ? e.target.value : v,
-                              ),
+                              y: c.y.map((v, j) => (j === i ? field : v)),
                             })
                           }
-                        >
-                          {[y, ...remaining].map((k) => (
-                            <option key={k}>{k}</option>
-                          ))}
-                        </select>
+                        />
                         {(c.y.length > 1 || c.kind === "table") && (
                           <Button
                             variant="ghost"
@@ -567,19 +612,12 @@ export default function Apps() {
                     ))}
                     {remaining.length > 0 &&
                       (!single(c.kind) || !c.y.length) && (
-                        <select
-                          aria-label="添加字段"
-                          className={select}
+                        <FieldSelect
+                          label="＋ 添加字段"
                           value=""
-                          onChange={(e) =>
-                            patch({ y: [...c.y, e.target.value] })
-                          }
-                        >
-                          <option value="">＋ 添加字段</option>
-                          {remaining.map((k) => (
-                            <option key={k}>{k}</option>
-                          ))}
-                        </select>
+                          options={remaining}
+                          change={(field) => patch({ y: [...c.y, field] })}
+                        />
                       )}
                     <p className={muted}>
                       按 SQL 返回顺序展示，不进行二次聚合。

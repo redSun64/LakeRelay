@@ -296,20 +296,20 @@ export function EndpointsPage() {
         <aside className="flex flex-col overflow-hidden rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b px-3.5 py-2.5">
             <span className="text-[12px] font-semibold">端点分组 ({workspace.endpoints.length})</span>
-            <button
+            <Button variant="surface" size="fit"
               onClick={() => setCreateOpen(true)}
               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
               title="新建端点"
             >
               <Plus className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
           <div className="flex-1 space-y-1 overflow-y-auto p-2">
             {workspace.endpoints.map((item) => {
               const selected = ep?.id === item.id;
               const count = item.toolIds.length + item.prebuiltToolKeys.length;
               return (
-                <button
+                <Button variant="surface" size="fit"
                   key={item.id}
                   onClick={() => setActiveId(item.id)}
                   className={cn(
@@ -332,7 +332,7 @@ export function EndpointsPage() {
                     <span className="truncate">{item.slug}</span>
                     <span className="shrink-0">{count} 工具</span>
                   </div>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -490,11 +490,14 @@ export function EndpointsPage() {
                     const choices=(workspace.charts??[]).filter(c=>c.toolId===id)
                     if(!choices.length)return null
                     const others=ep.appIds.filter(a=>!choices.some(c=>c.id===a))
-                    return <label key={id} className="grid gap-1 text-xs"><span className="truncate font-mono">{workspace.tools.find(t=>t.id===id)?.name}</span>
-                    <select className="w-full min-w-0 border rounded-lg p-2 bg-background" value={choices.find(c=>ep.appIds.includes(c.id))?.id??""} onChange={async e=>{
-                      const value=e.target.value
-                      try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value?[...others,value]:others});await refreshWorkspace(workspace.id);toast.success("已更新应用绑定，发布后生效")}catch(err){toast.error(String(err))}
-                    }}><option value="">仅数据</option>{choices.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                    return <div key={id} className="grid gap-1">
+<Label htmlFor={"app-"+id} className="truncate font-mono text-xs">{workspace.tools.find(t=>t.id===id)?.name}</Label>
+<Select value={choices.find(c=>ep.appIds.includes(c.id))?.id??"__data__"} onValueChange={async value=>{
+try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?others:[...others,value]});await refreshWorkspace(workspace.id);toast.success("已更新应用绑定，发布后生效")}catch(err){toast.error(String(err))}
+}}>
+<SelectTrigger id={"app-"+id} className="min-w-0 w-full"><SelectValue/></SelectTrigger>
+<SelectContent><SelectItem value="__data__">仅数据</SelectItem>{choices.map(c=><SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
+</Select></div>
                   })}
                   {ep.toolIds.length>0 && <p className="text-xs text-muted-foreground">每个工具可选一个应用。未配置时仅返回数据。</p>}
                   </div>
@@ -536,7 +539,7 @@ export function EndpointsPage() {
                         const selectedCount = selectedInGroup(g);
                         const total = g.customTools.length + g.prebuilt.length;
                         return (
-                          <button
+                          <Button variant="surface" size="fit"
                             key={g.conn.id}
                             type="button"
                             onClick={() => {
@@ -566,7 +569,7 @@ export function EndpointsPage() {
                             >
                               {selectedCount}/{total}
                             </Badge>
-                          </button>
+                          </Button>
                         );
                       })}
                       {!visibleGroups.length && (
@@ -858,13 +861,13 @@ export function EndpointsPage() {
               <div className="text-[13px] font-semibold">接入信息</div>
               <div className="flex items-center gap-1.5 rounded-lg border bg-muted/30 px-2.5 py-1.5">
                 <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{url}</code>
-                <button
+                <Button variant="surface" size="fit"
                   onClick={() => copyText(url, "端点地址")}
                   className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="复制地址"
                 >
                   <Copy className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               </div>
 
               <Tabs value={clientTab} onValueChange={(v) => setClientTab(v as typeof clientTab)}>
@@ -892,14 +895,14 @@ export function EndpointsPage() {
                       return (
                         <Badge key={tid} variant="secondary" className="gap-1 pr-1 font-normal">
                           <span className="max-w-36 truncate">{t.name}</span>
-                          <button
+                          <Button variant="surface" size="fit"
                             onClick={() =>
                               dispatch({ type: "TOGGLE_ENDPOINT_TOOL", endpointId: ep.id, toolId: tid })
                             }
                             aria-label={`移除 ${t.name}`}
                           >
                             <X className="h-2.5 w-2.5" />
-                          </button>
+                          </Button>
                         </Badge>
                       );
                     })}
@@ -915,14 +918,14 @@ export function EndpointsPage() {
                       return (
                         <Badge key={pkey} variant="outline" className="gap-1 pr-1 font-normal">
                           <span className="max-w-64 truncate" title={label}>{label}</span>
-                          <button
+                          <Button variant="surface" size="fit"
                             onClick={() =>
                               dispatch({ type: "TOGGLE_ENDPOINT_PREBUILT", endpointId: ep.id, key: pkey })
                             }
                             aria-label={`移除 ${p.name}`}
                           >
                             <X className="h-2.5 w-2.5" />
-                          </button>
+                          </Button>
                         </Badge>
                       );
                     })}

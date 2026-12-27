@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -524,7 +525,7 @@ export function ImportExportPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <input
+              <Input
                 ref={fileRef}
                 type="file"
                 accept=".zip,.yaml,.yml"

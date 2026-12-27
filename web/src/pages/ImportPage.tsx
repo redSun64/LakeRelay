@@ -239,7 +239,7 @@ export function ImportPage() {
               ? "服务端解析并发布至 DuckLake · 最多 20 MB · 请使用非敏感样本"
               : "仅在本浏览器保存 · 最多 2 MB / 1000 行 · 请使用非敏感样本"}
           </span>
-          <input
+          <Input
             type="file"
             className="sr-only"
             accept=".xlsx,.csv"

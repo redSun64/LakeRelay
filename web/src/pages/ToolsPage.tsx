@@ -192,7 +192,6 @@ export function ToolsPage() {
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState("");
   const serial = useRef(0);
-  const [schemaOpen, setSchemaOpen] = useState(false);
   const [paramJsonMode, setParamJsonMode] = useState(false);
   const [paramJsonText, setParamJsonText] = useState("{}");
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
@@ -230,7 +229,6 @@ export function ToolsPage() {
 
   useEffect(() => {
     setPanel("query");
-    setSchemaOpen(false);
     showGallery(false);
     setResultTab("table");
     setDraft(activeTool);
@@ -414,7 +412,6 @@ export function ToolsPage() {
         await refreshWorkspace(workspace.id);
         dispatch({ type: "SELECT_TOOL", id: saved.id });
         setDraft(saved);
-        setSchemaOpen(true);
         toast.success(`已基于 ${targetConn.name} 新建工具草稿`);
       } catch (e) {
         toast.error(e instanceof Error ? e.message : String(e));
@@ -424,7 +421,6 @@ export function ToolsPage() {
     dispatch({ type: "UPSERT_TOOL", tool: newTool });
     dispatch({ type: "SELECT_TOOL", id: newTool.id });
     setDraft(newTool);
-    if (!isRedis && !isHttp) setSchemaOpen(true);
     toast.success(`已基于 ${targetConn.name} 新建工具草稿`);
   };
 
@@ -433,7 +429,6 @@ export function ToolsPage() {
     (c) => c.role === "destination",
   );
 
-  const wrapCondition = useRef<((name: string) => void) | null>(null);
   const parsed = useMemo(() => {
     if (draft?.kind !== "sql") return;
     try {
@@ -900,7 +895,7 @@ export function ToolsPage() {
               (c) => c.id === tool.connectionId,
             );
             return (
-              <button
+              <Button variant="surface" size="fit"
                 key={tool.id}
                 onClick={() => dispatch({ type: "SELECT_TOOL", id: tool.id })}
                 className={`w-full rounded-md px-2.5 py-2 text-left transition-colors ${
@@ -926,7 +921,7 @@ export function ToolsPage() {
                   </span>
                   <StatusDot status={tool.status} label="" />
                 </div>
-              </button>
+              </Button>
             );
           })}
           {filteredTools.length === 0 && (
@@ -1027,7 +1022,6 @@ export function ToolsPage() {
                                 ? "direct"
                                 : "warehouse",
                       });
-                      setSchemaOpen(false);
                     }}
                   >
                     <SelectTrigger className="h-8 max-w-[260px] text-xs">
@@ -1049,77 +1043,7 @@ export function ToolsPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  {linkedTables.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 gap-1.5 text-2xs"
-                      onClick={() => setSchemaOpen((v) => !v)}
-                    >
-                      <Table2 className="h-3.5 w-3.5" />
-                      表结构 ({linkedTables.length})
-                    </Button>
-                  )}
                   <div className="ml-auto flex flex-wrap items-center gap-2">
-                    {draft.kind === "sql" ? (
-                      <div className="flex items-center gap-2">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 gap-1 text-xs"
-                            >
-                              <Filter className="size-3" />
-                              插入条件
-                              <ChevronDown className="size-3" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            className="w-[352px] max-w-[90vw]"
-                          >
-                            <DropdownMenuLabel>
-                              选中 SQL 后包裹条件，或在光标处插入筛选
-                            </DropdownMenuLabel>
-                            {draft.params.length === 0 && (
-                              <DropdownMenuItem disabled>
-                                请先添加参数
-                              </DropdownMenuItem>
-                            )}
-                            {draft.params.map((p, i) => (
-                              <DropdownMenuItem
-                                key={i}
-                                disabled={!/^[A-Za-z_]\w*$/.test(p.name)}
-                                onSelect={() => wrapCondition.current?.(p.name)}
-                              >
-                                <code>{"{{if ." + p.name + "}}"}</code>
-                                <span className="ml-auto text-muted-foreground">
-                                  {p.type === "boolean"
-                                    ? "为真"
-                                    : p.type === "number"
-                                      ? "非零"
-                                      : "非空"}
-                                </span>
-                              </DropdownMenuItem>
-                            ))}
-                            <DropdownMenuSeparator />
-                            <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                              也可手写比较条件和分支
-                            </div>
-                            <pre className="whitespace-pre-wrap px-2 pb-2 text-xs">
-                              {
-                                '{{if eq .sort "sales"}} ORDER BY sales DESC\n{{else}} ORDER BY id {{end}}'
-                              }
-                            </pre>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        使用 {"{{param}}"} 模板变量
-                      </span>
-                    )}
                     <Button
                       size="sm"
                       disabled={running || !!preview?.error || !!templateError}
@@ -1130,63 +1054,9 @@ export function ToolsPage() {
                     </Button>
                   </div>
                 </div>
-                {/* Collapsible Linked Schema Explorer (click to insert!) */}
-                {schemaOpen && linkedTables.length > 0 && (
-                  <div className="rounded-md border bg-muted/25 p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-2xs font-medium">
-                        联动表结构 ·{" "}
-                        <span className="font-mono">{selectedConn?.name}</span>
-                        （点击表名或字段直接插入 SQL）
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        onClick={() => setSchemaOpen(false)}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                    <div className="grid gap-2 md:grid-cols-2">
-                      {linkedTables.map((t) => (
-                        <div
-                          key={t.label}
-                          className="rounded border bg-background p-2.5 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              onClick={() => handleInsertIntoSql(t.label)}
-                              className="font-mono text-2xs font-semibold text-foreground hover:underline"
-                            >
-                              {t.label}
-                            </button>
-                            <span className="text-3xs text-muted-foreground tabular-nums">
-                              {t.rowCount.toLocaleString()} 行
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {t.columns.map((col) => (
-                              <button
-                                key={col}
-                                onClick={() => handleInsertIntoSql(col)}
-                                className="rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                              >
-                                {col}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
                 <div className="space-y-2">
                   <CodeEditor
-                    onWrapReady={(wrap) => {
-                      wrapCondition.current = wrap;
-                    }}
                     value={draft.content}
                     onChange={(val) => setDraft({ ...draft, content: val })}
                     language={draft.kind === "sql" ? "sql" : "plaintext"}
@@ -1237,7 +1107,7 @@ export function ToolsPage() {
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium">运行参数</span>
-                        <button
+                        <Button variant="surface" size="fit"
                           onClick={() => {
                             if (!paramJsonMode) {
                               setParamJsonText(
@@ -1279,7 +1149,7 @@ export function ToolsPage() {
                           className="text-2xs font-medium text-muted-foreground hover:text-foreground"
                         >
                           {paramJsonMode ? "表单模式" : "JSON 模式"}
-                        </button>
+                        </Button>
                       </div>
 
                       {paramJsonMode ? (
@@ -1462,7 +1332,7 @@ export function ToolsPage() {
                         <TabsContent value="app" className="mt-2 space-y-2">
                           <div className="flex flex-wrap items-center gap-1">
                             {BUILTIN_UI_OPTIONS.map((opt) => (
-                              <button
+                              <Button variant="surface" size="fit"
                                 key={opt.id}
                                 onClick={() =>
                                   updateUiConfig({ chartType: opt.id })
@@ -1476,7 +1346,7 @@ export function ToolsPage() {
                               >
                                 <opt.icon className="h-3 w-3" />
                                 {opt.label}
-                              </button>
+                              </Button>
                             ))}
                           </div>
                           <div className="overflow-hidden rounded-lg border bg-white">
@@ -1499,14 +1369,14 @@ export function ToolsPage() {
                     onOpenChange={setOutputColsOpen}
                   >
                     <CollapsibleTrigger asChild>
-                      <button className="flex w-full items-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-medium hover:bg-muted/35">
+                      <Button variant="surface" size="fit" className="flex w-full items-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-medium hover:bg-muted/35">
                         {outputColsOpen ? (
                           <ChevronDown className="h-3.5 w-3.5" />
                         ) : (
                           <ChevronRight className="h-3.5 w-3.5" />
                         )}
                         输出字段推断 ({allResultColumns.length})
-                      </button>
+                      </Button>
                     </CollapsibleTrigger>
                     <CollapsibleContent className="mt-1.5 rounded-md border px-3 py-1.5">
                       <dl className="divide-y font-mono text-[12px]">
@@ -1812,21 +1682,21 @@ export function ToolsPage() {
                           /{allResultColumns.length}）
                         </span>
                         {outputConfig.selectedFields && (
-                          <button
+                          <Button variant="surface" size="fit"
                             onClick={() =>
                               updateOutputConfig({ selectedFields: undefined })
                             }
                             className="text-teal-700 hover:underline dark:text-teal-300"
                           >
                             全部保留
-                          </button>
+                          </Button>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {allResultColumns.map((col) => {
                           const checked = effectiveFields.includes(col.name);
                           return (
-                            <button
+                            <Button variant="surface" size="fit"
                               key={col.name}
                               onClick={() => toggleOutputField(col.name)}
                               className={cn(
@@ -1840,7 +1710,7 @@ export function ToolsPage() {
                               <span className="text-[10.5px] opacity-70">
                                 {col.type}
                               </span>
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
@@ -1861,14 +1731,14 @@ export function ToolsPage() {
                     className="text-xs"
                   />
                 </div>
-                <button
+                <Button variant="surface" size="fit"
                   onClick={() =>
                     dispatch({ type: "SET_PAGE", page: "connections" })
                   }
                   className="inline-flex items-center gap-1 text-3xs text-muted-foreground hover:text-foreground"
                 >
                   管理数据源 <ExternalLink className="h-2.5 w-2.5" />
-                </button>
+                </Button>
                 {/* Collapsible Advanced Options */}
                 <Collapsible>
                   <CollapsibleTrigger asChild>
@@ -1943,14 +1813,14 @@ export function ToolsPage() {
                           内置交互视图（MCP App · 可选）
                         </Label>
                         {!production && (
-                          <button
+                          <Button variant="surface" size="fit"
                             onClick={() =>
                               dispatch({ type: "SET_PAGE", page: "apps" })
                             }
                             className="inline-flex items-center gap-1 text-3xs text-muted-foreground hover:text-foreground"
                           >
                             内置组件库 <ExternalLink className="h-2.5 w-2.5" />
-                          </button>
+                          </Button>
                         )}
                       </div>
                       <div className="flex min-w-0 items-center gap-2">
