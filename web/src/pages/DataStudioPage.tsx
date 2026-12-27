@@ -812,6 +812,19 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
 
   const assetModel = w.models.find((x) => x.id === activeAsset?.modelId);
   const assetPipeline = w.pipelines.find((x) => x.id === activeAsset?.pipelineId);
+  const assetSyncJob = activeAsset
+    ? (w.syncJobs ?? []).find(
+        (j) =>
+          (activeAsset.pipelineId && j.id === activeAsset.pipelineId) ||
+          j.currentAssetId === activeAsset.id,
+      )
+    : undefined;
+  const assetSyncConn = assetSyncJob
+    ? w.connections.find((c) => c.id === assetSyncJob.connectionId)
+    : undefined;
+  const assetSyncSource = assetSyncJob
+    ? [assetSyncJob.sourceSchema, assetSyncJob.sourceTable].filter(Boolean).join(".")
+    : "";
   const assetTools = activeAsset
     ? w.tools.filter((t) => t.connectionId === activeAsset.connectionId && t.content.includes(activeAsset.name))
     : [];
@@ -1666,14 +1679,47 @@ export function DataStudioPage({ mode }: { mode: StudioMode }) {
                             管道 · {assetPipeline.name}
                           </ListItem>
                         )}
+                        {assetSyncJob && (
+                          <ListItem
+                            className="h-auto flex-col items-start gap-0.5 py-1.5 text-left"
+                            onClick={() => go("pipelines", "sync/" + assetSyncJob.id)}
+                          >
+                            <span
+                              className="w-full truncate font-medium"
+                              title={
+                                (assetSyncConn?.name ? assetSyncConn.name + " · " : "") +
+                                (assetSyncSource || assetSyncJob.targetTable)
+                              }
+                            >
+                              {(assetSyncConn?.name ? assetSyncConn.name + " · " : "") +
+                                (assetSyncSource || assetSyncJob.targetTable)}
+                            </span>
+                            <span
+                              className="w-full truncate text-[11px] text-muted-foreground"
+                              title={
+                                "同步任务 · " +
+                                (assetSyncJob.name || assetSyncJob.id) +
+                                " · " +
+                                (assetSyncJob.mode === "full" ? "全量" : "增量")
+                              }
+                            >
+                              同步任务 · {assetSyncJob.name || assetSyncJob.id} ·{" "}
+                              {assetSyncJob.mode === "full" ? "全量" : "增量"}
+                            </span>
+                          </ListItem>
+                        )}
                         {assetModel?.upstreamAssetIds.map((k) => (
                           <ListItem key={k} onClick={() => openCatalogAsset(k)}>
                             {allAssets.find((x) => x.id === k)?.name ?? "缺失上游"}
                           </ListItem>
                         ))}
-                        {!assetPipeline && !assetModel?.upstreamAssetIds.length && (
+                        {!assetPipeline && !assetSyncJob && !assetModel?.upstreamAssetIds.length && (
                           <div className="text-[12px] text-muted-foreground">
-                            {isDirectAsset ? "外部只读表（未入仓）" : "本地导入或根节点"}
+                            {isDirectAsset
+                              ? "外部只读表（未入仓）"
+                              : activeAsset.origin === "pipeline"
+                                ? "同步任务已移除"
+                                : "本地导入或根节点"}
                           </div>
                         )}
                       </div>
