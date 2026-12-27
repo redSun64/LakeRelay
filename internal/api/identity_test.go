@@ -48,6 +48,8 @@ func TestMembershipBoundary(t *testing.T) {
 		t.Fatal(e)
 	}
 	check(dev, "GET", "default/tools", 200)
+	check(dev, "GET", "default/members", 403)
+	check(dev, "POST", "default/members", 403)
 	check(dev, "POST", "default/releases", 403)
 	check(dev, "POST", "default/endpoints", 403)
 	check(dev, "POST", "default/connections", 403)

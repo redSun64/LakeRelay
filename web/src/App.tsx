@@ -1,4 +1,5 @@
-import { Account } from "./Account";
+import { Profile, Switcher, Members, useAccess } from "./Members";
+import { UsersRound } from "lucide-react";
 import { lazy, Suspense } from "react";
 const DataStudioPage = lazy(() =>
   import("@/pages/DataStudioPage").then((m) => ({ default: m.DataStudioPage })),
@@ -32,7 +33,7 @@ import { useTheme } from "@/lib/theme";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
 import {
   Sidebar,
   SidebarContent,
@@ -174,7 +175,9 @@ function StudioShell() {
   const [wizardScenario, setWizardScenario] = useState<PipelineScenario>("cdc_database");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  const {manage}=useAccess(workspace.id);
   const activeNavMeta = (() => {
+    if(state.activePage==="members")return {group:"",title:"用户管理"};
     if (state.activePage === "overview") return { group: "", title: "工作台" };
     if (state.activePage === "catalog" || state.activePage === "assets") return { group: "", title: "数据目录" };
     if (state.activePage === "agent") return { group: "", title: "AI 协同与审核" };
@@ -211,6 +214,7 @@ function StudioShell() {
       return <ProductionPlaceholder title={NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === state.activePage)?.title ?? "该模块"} />;
     }
     switch (state.activePage) {
+      case "members": return <Members key={workspace.id} space={workspace}/>;
       case "overview":
         return <OverviewPage />;
       case "catalog":
@@ -262,26 +266,7 @@ function StudioShell() {
             </div>
           </div>
 
-          <div className="mt-3 group-data-[collapsible=icon]:hidden">
-            {state.workspaces.length===1 ? <div className="truncate text-sm">{workspace.name}</div> : <Select
-              value={workspace.id}
-              onValueChange={(id) => {
-                if (id === workspace.id) return;
-                dispatch({ type: "SET_WORKSPACE", workspaceId: id });
-              }}
-            >
-              <SelectTrigger className="h-8 w-full text-[12px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {state.workspaces.map((ws) => (
-                  <SelectItem key={ws.id} value={ws.id} className="text-[12px]">
-                    {ws.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>}
-          </div>
+          <Switcher space={workspace} spaces={state.workspaces} change={workspaceId=>dispatch({type:"SET_WORKSPACE",workspaceId})}/>
         </SidebarHeader>
 
         <SidebarContent className="gap-1 pt-2">
@@ -371,7 +356,7 @@ function StudioShell() {
         </SidebarContent>
 
         <SidebarFooter className="border-t p-2">
-          <Account key={workspace.id} space={workspace.id} />
+
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -404,6 +389,8 @@ function StudioShell() {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          {manage&&<SidebarMenuButton tooltip="用户管理" isActive={state.activePage==="members"} onClick={()=>dispatch({type:"SET_PAGE",page:"members"})}><UsersRound/><span>用户管理</span></SidebarMenuButton>}
+          <Profile space={workspace.id}/>
         </SidebarFooter>
       </Sidebar>
 

@@ -100,6 +100,11 @@ func TestOIDCLogin(t *testing.T) {
 		t.Fatal("insecure session")
 	}
 	call("GET", "/api/workspaces/default/members", session, 200)
+	call("GET", "/api/users", session, 200)
+	var profile struct{ Roles map[string]string }
+	if json.NewDecoder(call("GET", "/auth/me", session, 200).Body).Decode(&profile) != nil || profile.Roles["default"] != "admin" {
+		t.Fatal("missing workspace role")
+	}
 	call("POST", "/auth/logout", session, 303)
 	call("GET", "/api/workspaces/default/members", session, 401)
 }

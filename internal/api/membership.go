@@ -6,6 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/redSun64/agent-data-studio/internal/model"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -121,7 +122,29 @@ func (s *Server) accounts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) identityRoutes(r chi.Router) {
 	r.Get("/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, map[string]any{"enabled": s.identity != nil, "user": s.current(r)})
+		user := s.current(r)
+		roles := map[string]string{}
+		if user.ID != "" {
+			rows, err := s.store.DB().QueryContext(r.Context(), "SELECT workspace_id,role FROM workspace_members WHERE user_id=?", user.ID)
+			if err != nil {
+				http.Error(w, "读取空间失败", 500)
+				return
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id, role string
+				if rows.Scan(&id, &role) != nil {
+					http.Error(w, "读取空间失败", 500)
+					return
+				}
+				roles[id] = role
+			}
+			if rows.Err() != nil {
+				http.Error(w, "读取空间失败", 500)
+				return
+			}
+		}
+		writeJSON(w, 200, map[string]any{"enabled": s.identity != nil, "demo": os.Getenv("ADS_DEMO_LOGIN") == "1", "user": user, "roles": roles})
 	})
 	if s.identity == nil {
 		return

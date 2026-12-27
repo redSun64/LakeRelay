@@ -690,6 +690,7 @@ export type NavPageId =
   | "flows"
   | "runs"
   | "schedule"
+  | "members"
   | "settings"
   | "import"
   | "overview"

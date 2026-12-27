@@ -1191,7 +1191,7 @@ export interface IssuedToken {
 
 const VALID_PAGES = new Set<NavPageId>([
   "overview", "connections", "sql", "assets", "catalog", "models", "pipelines", "import", "flows",
-  "schedule", "runs", "tools", "apps", "endpoints", "yaml", "agent", "logs", "settings",
+  "schedule", "runs", "tools", "apps", "endpoints", "yaml", "agent", "logs", "settings", "members",
 ]);
 
 function readRouteFromUrl(): { ws?: string; page?: NavPageId; focus?: string } {
