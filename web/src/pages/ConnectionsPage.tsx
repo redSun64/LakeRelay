@@ -61,7 +61,10 @@ export function ConnectionsPage() {
 
   useEffect(() => {
     const target = workspace.connections.find((c) => c.id === state.focus);
-    if (target?.role === "source") setActiveGroup(target.allowDirectQuery ? "analytics" : "sync");
+    if (target?.role === "source") {
+      setActiveGroup(target.allowDirectQuery ? "analytics" : "sync");
+      view(target.id);
+    }
     if (state.focus === "new") {
       setEditor({ target: "new", usage: activeGroup });
     }

@@ -525,7 +525,7 @@ function StudioShell() {
                 dispatch({ type: "RESET_DEMO" });
               }}
             >
-              <div key={workspace.id + state.activePage + (state.focus ?? "")} className="ads-page-enter">
+              <div key={workspace.id + ":" + state.activePage} className="ads-page-enter">
                 <Suspense fallback={<div className="sub">正在打开…</div>}>{renderPage()}</Suspense>
               </div>
             </PageErrorBoundary>
