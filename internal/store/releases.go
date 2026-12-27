@@ -66,8 +66,16 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 	toolVersions := map[string]string{}
 	toolCount := 0
 	now := model.NowISO()
+	charts, err := readCharts(ctx, tx, in.WorkspaceID)
+	if err != nil {
+		return model.Release{}, err
+	}
 	for _, ep := range endpoints {
 		re := model.ReleaseEndpoint{ID: ep.ID, Slug: ep.Slug, Name: ep.Name, AuthMode: ep.AuthMode, ToolIDs: append([]string{}, ep.ToolIDs...), PrebuiltToolKeys: append([]string{}, ep.PrebuiltToolKeys...)}
+		re.Apps, err = ChartBindings(charts, ep)
+		if err != nil {
+			return model.Release{}, err
+		}
 		snapshot.Endpoints = append(snapshot.Endpoints, re)
 		for _, toolID := range ep.ToolIDs {
 			if _, ok := toolVersions[toolID]; ok {

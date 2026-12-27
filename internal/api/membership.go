@@ -42,7 +42,7 @@ func canAccess(role, method, path string) bool {
 	}
 	if method != "GET" {
 		switch resource {
-		case "query", "saved-queries", "tools", "models", "folders", "assets", "change-requests", "yaml", "workflows", "tasks", "sync-jobs", "cdc-jobs":
+		case "query", "saved-queries", "apps", "tools", "models", "folders", "assets", "change-requests", "yaml", "workflows", "tasks", "sync-jobs", "cdc-jobs":
 			action = "develop"
 			for _, suffix := range []string{"/approve", "/reject", "/apply", "/publish", "/batch-publish", "/schedule", "/cutover", "/pause", "/resume", "/run", "/batch-run", "/backfill", "/start", "/stop", "/reset", "/reset-state"} {
 				if strings.HasSuffix(strings.TrimRight(path, "/"), suffix) {

@@ -358,11 +358,12 @@ export function EndpointsPage() {
               </div>
             </div>
 
-            <Tabs key={ep.id} defaultValue="tools" className="flex min-w-0 flex-1 flex-col">
+            <Tabs key={ep.id} defaultValue={state.focus==="apps"?"apps":"tools"} className="flex min-w-0 flex-1 flex-col">
               <div className="border-b px-4">
                 <TabsList variant="line" className="h-10 gap-4">
                   <TabsTrigger value="config">基本配置</TabsTrigger>
                   <TabsTrigger value="tools">工具授权 ({totalToolCount})</TabsTrigger>
+                  {production&&<TabsTrigger value="apps">MCP Apps ({ep.appIds.length})</TabsTrigger>}
                   <TabsTrigger value="tokens">访问凭据 ({ep.tokens.length})</TabsTrigger>
                 </TabsList>
               </div>
@@ -431,12 +432,7 @@ export function EndpointsPage() {
                   />
                 </div>
 
-                {/* MCP Apps */}
-                {production ? (
-                  <div className="rounded-lg border bg-muted/20 px-3 py-2.5 text-[12px] text-muted-foreground">
-                    MCP Apps 交互视图尚未接入生产 API，当前已禁用。
-                  </div>
-                ) : (
+                {!production && (
                 <div className="space-y-2 border-t pt-4">
                   <div className="flex items-center justify-between">
                     <Label className="text-[12px]">关联 MCP Apps ({ep.appIds.length})</Label>
@@ -487,6 +483,22 @@ export function EndpointsPage() {
                 )}
               </TabsContent>
 
+              {production&&<TabsContent value="apps" className="p-4"><div className="space-y-2 border-t pt-4">
+                  <div className="flex justify-between items-center"><Label>MCP Apps · {ep.appIds.length}</Label><Button size="sm" variant="ghost" onClick={()=>dispatch({type:"SET_PAGE",page:"apps"})}>管理应用</Button></div>
+                  {!ep.toolIds.length && <p className="text-xs text-muted-foreground">先授权工具，再选择随端点发布的应用。</p>}
+                  {ep.toolIds.map(id=>{
+                    const choices=(workspace.charts??[]).filter(c=>c.toolId===id)
+                    if(!choices.length)return null
+                    const others=ep.appIds.filter(a=>!choices.some(c=>c.id===a))
+                    return <label key={id} className="grid gap-1 text-xs"><span className="truncate font-mono">{workspace.tools.find(t=>t.id===id)?.name}</span>
+                    <select className="w-full min-w-0 border rounded-lg p-2 bg-background" value={choices.find(c=>ep.appIds.includes(c.id))?.id??""} onChange={async e=>{
+                      const value=e.target.value
+                      try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value?[...others,value]:others});await refreshWorkspace(workspace.id);toast.success("已更新应用绑定，发布后生效")}catch(err){toast.error(String(err))}
+                    }}><option value="">仅数据</option>{choices.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                  })}
+                  {ep.toolIds.length>0 && <p className="text-xs text-muted-foreground">每个工具可选一个应用。未配置时仅返回数据。</p>}
+                  </div>
+                </TabsContent>}
               {/* Tab 2: 先选数据源，再授权该数据源下的工具 */}
               <TabsContent value="tools" className="space-y-4 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">

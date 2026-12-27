@@ -89,8 +89,8 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", "预置工具包将在二期开放")
 		return
 	}
-	if len(p.AppIDs) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "MCP Apps 将在后续版本开放")
+	if err := s.checkApps(r, ws.ID, model.Endpoint{ToolIDs: p.ToolIDs, AppIDs: p.AppIDs}); err != nil {
+		writeError(w, 422, "validation_error", err.Error())
 		return
 	}
 	if err := s.validateEndpointTools(r, ws.ID, p.ToolIDs); err != nil {
@@ -98,7 +98,7 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ep, err := s.store.CreateEndpoint(r.Context(), model.Endpoint{
-		ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs,
+		ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs, AppIDs: p.AppIDs,
 	})
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "conflict", "端点标识已存在")
@@ -168,12 +168,15 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", "预置工具包将在二期开放")
 		return
 	}
-	if req.AppIDs != nil && len(*req.AppIDs) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "MCP Apps 将在后续版本开放")
+	if req.AppIDs != nil {
+		ep.AppIDs = *req.AppIDs
+	}
+	if err := s.checkApps(r, ws.ID, ep); err != nil {
+		writeError(w, 422, "validation_error", err.Error())
 		return
 	}
 	ep.PrebuiltToolKeys = []string{}
-	ep.AppIDs = []string{}
+
 	updated, err := s.store.UpdateEndpoint(r.Context(), ep)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())

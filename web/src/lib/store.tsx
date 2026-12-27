@@ -1475,6 +1475,8 @@ function mapBackendWorkspace(raw: Record<string, unknown>): Workspace {
     runInstances,
     tools,
     apps: [],
+    charts: r.apps ?? [],
+    publishedApps: r.publishedApps ?? {},
     endpoints,
     releases: Array.isArray(r.releases) ? r.releases.map((x: any) => ({ ...x, snapshot: undefined })) : [],
     changeRequests,
@@ -1855,7 +1857,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
                 authMode: action.endpoint.authMode,
                 toolIds: action.endpoint.toolIds,
                 prebuiltToolKeys: [],
-                appIds: [],
+                appIds: action.endpoint.appIds,
               });
             } else {
               await api.createEndpoint(ws.id, {
@@ -1882,7 +1884,11 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
             if (!ep) return;
             const has = ep.toolIds.includes(action.toolId);
             const toolIds = has ? ep.toolIds.filter((id) => id !== action.toolId) : [...ep.toolIds, action.toolId];
-            await api.updateEndpoint(ws.id, ep.id, { toolIds });
+            const charts = ws.charts ?? [];
+            const appIds = ep.appIds.filter(id=>charts.some(c=>c.id===id && toolIds.includes(c.toolId)));
+            const options = charts.filter(c=>c.toolId===action.toolId);
+            if(!has && options.length===1) appIds.push(options[0].id);
+            await api.updateEndpoint(ws.id, ep.id, { toolIds, appIds });
             await refreshWorkspace(ws.id);
           } catch (e) {
             fail(e);
@@ -2004,7 +2010,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       case "TOGGLE_ENDPOINT_APP":
       case "UPSERT_APP":
       case "DELETE_APP":
-        toast.error("预置工具包与 MCP Apps 将在后续版本开放");
+        toast.error("此操作仅供演示模式使用");
         return;
       case "RESET_DEMO":
         toast.error("生产模式数据由后端持久化，不能重置演示数据");

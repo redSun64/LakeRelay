@@ -167,6 +167,9 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
 		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params)}
+		if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
+			s.attachChart(server, tool, chart, mc.release.ID)
+		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, mc, tv, req)
 		})

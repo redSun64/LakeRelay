@@ -60,7 +60,8 @@ type workspaceState struct {
 	DLQRecords      []any               `json:"dlqRecords"`
 	RunInstances    []model.Run         `json:"runInstances"`
 	Tools           []model.Tool        `json:"tools"`
-	Apps            []any               `json:"apps"`
+	PublishedApps   map[string]int      `json:"publishedApps"`
+	Apps            []model.Chart       `json:"apps"`
 	Endpoints       []model.Endpoint    `json:"endpoints"`
 	Releases        []model.Release     `json:"releases"`
 	ChangeRequests  []any               `json:"changeRequests"`
@@ -165,6 +166,22 @@ func (s *Server) buildWorkspaceState(r *http.Request, ws model.Workspace) (works
 	if err != nil {
 		return workspaceState{}, err
 	}
+	apps, err := s.store.Charts(ctx, ws.ID)
+	if err != nil {
+		return workspaceState{}, err
+	}
+	publishedApps := map[string]int{}
+	if len(apps) > 0 {
+		_, snap, e := s.store.GetCurrentRelease(ctx, ws.ID)
+		if e != nil && !errors.Is(e, store.ErrNotFound) {
+			return workspaceState{}, e
+		}
+		for _, ep := range snap.Endpoints {
+			for _, a := range ep.Apps {
+				publishedApps[a.ID] = a.Revision
+			}
+		}
+	}
 	endpoints, err := s.store.ListEndpoints(ctx, ws.ID)
 	if err != nil {
 		return workspaceState{}, err
@@ -251,7 +268,7 @@ func (s *Server) buildWorkspaceState(r *http.Request, ws model.Workspace) (works
 	}
 	return workspaceState{
 		Workspace: ws, Connections: connections, Assets: assets, Models: modelsAny, Pipelines: []any{},
-		DLQRecords: []any{}, RunInstances: runs, Tools: tools, Apps: []any{}, Endpoints: endpoints, Releases: releases,
+		DLQRecords: []any{}, RunInstances: runs, Tools: tools, Apps: apps, PublishedApps: publishedApps, Endpoints: endpoints, Releases: releases,
 		ChangeRequests: changeRequestsAny, AuditEvents: audit, APIKeys: keys, SyncJobs: syncJobs, Queries: queriesAny, Flows: workflowsAny,
 		Schedules: schedules, ExternalEngines: []any{},
 	}, nil

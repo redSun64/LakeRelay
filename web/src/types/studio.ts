@@ -654,6 +654,8 @@ export interface DuckdbStorageConfig {
 }
 
 export interface Workspace {
+  publishedApps?: Record<string,number>;
+  charts?: import("@/mcp/schema").Chart[];
   flows?: Flow[];
   queries?: { id?: string; name: string; sql: string; connectionId: string }[];
   schedules?: Record<string, { time: string; enabled: boolean }>;

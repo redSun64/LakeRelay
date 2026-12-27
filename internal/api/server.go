@@ -212,6 +212,8 @@ func (s *Server) routes() http.Handler {
 			ws.Post("/import/preview", s.handleImportPreview)
 			ws.Post("/import", s.handleImport)
 			ws.Post("/query", s.handleQuery)
+			ws.Post("/apps", s.handleSaveChart)
+			ws.Delete("/apps/{appId}", s.handleDeleteChart)
 			ws.Get("/tools", s.handleListTools)
 			ws.Post("/tools", s.handleCreateTool)
 			ws.Post("/tools/debug", s.handleDebugToolGeneric)

@@ -119,7 +119,9 @@ function defaultToolUiConfig(
   };
 }
 
+import { Gallery, mapping, transfer } from "@/mcp/Gallery";
 export function ToolsPage() {
+  const [gallery,showGallery]=useState(false);
   const { state, workspace, dispatch, production, refreshWorkspace } = useStudio();
   const [search, setSearch] = useState("");
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
@@ -891,7 +893,7 @@ export function ToolsPage() {
                   </div>
                   {production ? (
                     <div className="flex h-9 items-center rounded-lg border bg-muted/30 px-3 text-[12px] text-muted-foreground">
-                      交互视图 / MCP App 尚未接入生产 API（当前已禁用）
+                      运行实时调试后，可从结果创建 MCP App
                     </div>
                   ) : (
                   <div className="flex min-w-0 items-center gap-2">
@@ -1568,6 +1570,7 @@ export function ToolsPage() {
                     >
                       200 OK · {debugResult.latencyMs} ms
                     </Badge>
+                    {production && draft && <Button size="sm" disabled={!debugResult.rows.length} onClick={()=>showGallery(true)}>＋ 创建 MCP App</Button>}
                     <TabsList className="h-7">
                       <TabsTrigger value="table" className="text-[12px]">
                         表格
@@ -1703,6 +1706,14 @@ export function ToolsPage() {
               <CodeEditor value={yamlSnippet} language="yaml" height={180} readOnly wordWrap="off" />
             </div>
           </div>
+        {gallery && draft && debugResult && (() => {
+  const dirty=JSON.stringify(draft)!==JSON.stringify(activeTool)
+  return <Gallery rows={debugResult.rows} name={draft.name} dirty={dirty} close={()=>showGallery(false)} choose={async k=>{
+    if(dirty && !await handleSave())return
+    transfer({workspace:workspace.id,rows:debugResult.rows,input:paramJsonMode?JSON.parse(paramJsonText):paramValues,chart:{...mapping(k,debugResult.rows),id:"",name:draft.name+" · 图表",toolId:draft.id,unit:"",revision:0,smooth:true,labels:false}})
+    showGallery(false);setPlaygroundOpen(false);dispatch({type:"SET_PAGE",page:"apps"})
+  }}/>
+})()}
         </SheetContent>
       </Sheet>
     </div>

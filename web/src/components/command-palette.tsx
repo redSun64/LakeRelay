@@ -156,11 +156,11 @@ export function CommandPalette({
       });
     }
 
-    if (!production) {
+    {
       list.push({
         id: "nav-apps",
         group: "页面",
-        label: "交互视图",
+        label: "MCP Apps",
         icon: Layers,
         onSelect: () => jump("apps"),
       });

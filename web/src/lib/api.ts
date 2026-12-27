@@ -220,6 +220,10 @@ export const api = {
       body: JSON.stringify({ tool, input }),
     }),
 
+  saveChart: (ws:string,chart:import("@/mcp/schema").Chart) =>
+    request<import("@/mcp/schema").Chart>(`/workspaces/${encodeURIComponent(ws)}/apps`,{method:"POST",body:JSON.stringify(chart)}),
+  deleteChart: (ws:string,id:string) =>
+    request(`/workspaces/${encodeURIComponent(ws)}/apps/${encodeURIComponent(id)}`,{method:"DELETE"}),
   createEndpoint: (ws: string, endpoint: unknown) =>
     request<Record<string, unknown>>(`/workspaces/${encodeURIComponent(ws)}/endpoints`, {
       method: "POST",

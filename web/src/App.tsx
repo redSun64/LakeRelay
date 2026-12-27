@@ -63,6 +63,7 @@ import { StudioProvider, useStudio } from "@/lib/store";
 const AgentControlPage = lazy(() =>
   import("@/pages/AgentControlPage").then((m) => ({ default: m.AgentControlPage })),
 );
+const ChartsPage = lazy(()=>import("@/mcp/Apps"));
 const AppsPage = lazy(() => import("@/pages/AppsPage").then((m) => ({ default: m.AppsPage })));
 const ConnectionsPage = lazy(() =>
   import("@/pages/ConnectionsPage").then((m) => ({ default: m.ConnectionsPage })),
@@ -116,13 +117,13 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "MCP 服务",
     items: [
       { id: "tools", title: "工具开发", icon: Wrench },
-      { id: "apps", title: "交互视图", phase: "后续", icon: AppWindow },
+      { id: "apps", title: "MCP Apps", icon: AppWindow },
       { id: "endpoints", title: "端点与发布", icon: Radio },
     ],
   },
 ];
 
-const PHASE_PAGES = new Set<NavPageId>(["apps"]);
+const PHASE_PAGES = new Set<NavPageId>();
 
 function ProductionPlaceholder({ title }: { title: string }) {
   return (
@@ -243,7 +244,7 @@ function StudioShell() {
       case "tools":
         return <ToolsPage />;
       case "apps":
-        return <AppsPage />;
+        return production ? <ChartsPage key={workspace.id}/> : <AppsPage />;
       case "endpoints":
         return <EndpointsPage />;
       case "agent":

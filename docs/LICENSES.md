@@ -25,6 +25,8 @@
 | Lucide | 0.545.x | ISC / MIT | 图标 |
 | Monaco Editor | 项目锁定 | MIT | SQL/YAML 编辑器 |
 | React Flow | 13.x | MIT | DAG 画布 |
+| Apache ECharts | 6.1.0 | Apache-2.0 | MCP Apps 图表渲染 |
+| @modelcontextprotocol/ext-apps | 2.2.0 | MIT | MCP Apps 客户端通信 |
 | Recharts | 3.x | MIT | 图表 |
 | dbt-duckdb | 1.12.0（requirements-runtime.txt） | Apache-2.0 | 模型构建与测试 |
 | dlt | 1.34.0（requirements-runtime.txt） | Apache-2.0 | 全量/增量同步 |
