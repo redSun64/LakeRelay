@@ -1,15 +1,40 @@
-# Pre-production PostgreSQL override for Dagster OSS (Segment B).
-# Studio and Dagster use separate databases and accounts on the same PostgreSQL instance.
+# Production single-database, multi-schema PostgreSQL + optional S3 override.
+# One PostgreSQL database (`lakerelay`) hosts:
+#   - schema `lakerelay`    -> Studio control-plane metadata (via search_path)
+#   - schema `dl_<catalog>` -> DuckLake catalog metadata (auto-created per workspace)
+#   - schema `dagster`      -> Dagster OSS orchestration metadata (via DAGSTER_PG_OPTIONS)
+#
+# Pre-create schemas once (as DBA / owner):
+#   CREATE SCHEMA IF NOT EXISTS lakerelay;
+#   CREATE SCHEMA IF NOT EXISTS dagster;
+#
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.pg.yml up -d
 services:
+  studio:
+    environment:
+      ADS_DB_DRIVER: "postgres"
+      ADS_DB_DSN: "${ADS_DB_DSN:?set ADS_DB_DSN (include search_path=lakerelay)}"
+      ADS_DUCKLAKE_CATALOG_DRIVER: "${ADS_DUCKLAKE_CATALOG_DRIVER:-postgres}"
+      # Leave empty to reuse ADS_DB_DSN (each workspace uses its own dl_<catalog> schema).
+      ADS_DUCKLAKE_CATALOG_DSN: "${ADS_DUCKLAKE_CATALOG_DSN:-}"
+      ADS_STORAGE_MODE: "${ADS_STORAGE_MODE:-local}"
+      ADS_S3_ENDPOINT: "${ADS_S3_ENDPOINT:-}"
+      ADS_S3_BUCKET: "${ADS_S3_BUCKET:-}"
+      ADS_S3_PREFIX: "${ADS_S3_PREFIX:-}"
+      ADS_S3_REGION: "${ADS_S3_REGION:-us-east-1}"
+      ADS_S3_PATH_STYLE: "${ADS_S3_PATH_STYLE:-true}"
+      ADS_S3_ACCESS_KEY: "${ADS_S3_ACCESS_KEY:-}"
+      ADS_S3_SECRET_KEY: "${ADS_S3_SECRET_KEY:-}"
+
   dagster-init:
     environment:
       DAGSTER_PG_HOST: "${DAGSTER_PG_HOST:-postgres}"
       DAGSTER_PG_PORT: "${DAGSTER_PG_PORT:-5432}"
-      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-dagster}"
-      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-dagster}"
+      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-lakerelay}"
+      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-lakerelay}"
       DAGSTER_PG_PASSWORD: "${DAGSTER_PG_PASSWORD:?set DAGSTER_PG_PASSWORD}"
+      DAGSTER_PG_OPTIONS: "${DAGSTER_PG_OPTIONS:--csearch_path=dagster}"
     volumes:
       - dagster_home:/opt/dagster/dagster_home
       - ./dagster/dagster.postgres.yaml:/opt/dagster/dagster_home/dagster.yaml:ro
@@ -18,9 +43,10 @@ services:
     environment:
       DAGSTER_PG_HOST: "${DAGSTER_PG_HOST:-postgres}"
       DAGSTER_PG_PORT: "${DAGSTER_PG_PORT:-5432}"
-      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-dagster}"
-      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-dagster}"
+      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-lakerelay}"
+      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-lakerelay}"
       DAGSTER_PG_PASSWORD: "${DAGSTER_PG_PASSWORD:?set DAGSTER_PG_PASSWORD}"
+      DAGSTER_PG_OPTIONS: "${DAGSTER_PG_OPTIONS:--csearch_path=dagster}"
     volumes:
       - dagster_home:/opt/dagster/dagster_home
       - dagster_cache:/var/lib/ads-dagster-cache
@@ -30,9 +56,10 @@ services:
     environment:
       DAGSTER_PG_HOST: "${DAGSTER_PG_HOST:-postgres}"
       DAGSTER_PG_PORT: "${DAGSTER_PG_PORT:-5432}"
-      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-dagster}"
-      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-dagster}"
+      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-lakerelay}"
+      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-lakerelay}"
       DAGSTER_PG_PASSWORD: "${DAGSTER_PG_PASSWORD:?set DAGSTER_PG_PASSWORD}"
+      DAGSTER_PG_OPTIONS: "${DAGSTER_PG_OPTIONS:--csearch_path=dagster}"
     volumes:
       - dagster_home:/opt/dagster/dagster_home
       - ./dagster/dagster.postgres.yaml:/opt/dagster/dagster_home/dagster.yaml:ro
@@ -41,9 +68,10 @@ services:
     environment:
       DAGSTER_PG_HOST: "${DAGSTER_PG_HOST:-postgres}"
       DAGSTER_PG_PORT: "${DAGSTER_PG_PORT:-5432}"
-      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-dagster}"
-      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-dagster}"
+      DAGSTER_PG_DB: "${DAGSTER_PG_DB:-lakerelay}"
+      DAGSTER_PG_USER: "${DAGSTER_PG_USER:-lakerelay}"
       DAGSTER_PG_PASSWORD: "${DAGSTER_PG_PASSWORD:?set DAGSTER_PG_PASSWORD}"
+      DAGSTER_PG_OPTIONS: "${DAGSTER_PG_OPTIONS:--csearch_path=dagster}"
     volumes:
       - dagster_home:/opt/dagster/dagster_home
       - ./dagster/dagster.postgres.yaml:/opt/dagster/dagster_home/dagster.yaml:ro

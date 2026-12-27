@@ -55,6 +55,20 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	}
 	s := &Server{cfg: cfg, store: st, engine: eng, hub: NewHub(), webFS: webFS, syncSem: make(chan struct{}, maxConcurrent), bundles: newBundleManager(cfg.DataDir)}
 	dl := ducklake.NewManager(st, cfg.DataDir)
+	dl.Catalog = ducklake.CatalogConfig{
+		Driver: cfg.DuckLakeCatalogDriver,
+		DSN:    cfg.DuckLakeCatalogDSN,
+		Storage: ducklake.StorageConfig{
+			Mode:      cfg.StorageMode,
+			Endpoint:  cfg.S3Endpoint,
+			Bucket:    cfg.S3Bucket,
+			Prefix:    cfg.S3Prefix,
+			Region:    cfg.S3Region,
+			PathStyle: cfg.S3PathStyle,
+			AccessKey: cfg.S3AccessKey,
+			SecretKey: cfg.S3SecretKey,
+		},
+	}
 	eng.PinResolver = dl
 	s.duckLake = dl
 	s.initMCPHandler()

@@ -61,7 +61,7 @@ RUN apt-get update \
  && /opt/ads-venv/bin/pip install --no-cache-dir --default-timeout=180 --retries=5 -r /tmp/requirements-runtime.txt \
  && rm -f /tmp/requirements-runtime.txt \
  && mkdir -p /opt/ads-duckdb-ext \
- && /opt/ads-venv/bin/python3 -c "import duckdb; c=duckdb.connect(config={'extension_directory':'/opt/ads-duckdb-ext'}); c.execute('INSTALL ducklake'); c.execute('INSTALL sqlite'); c.execute('LOAD ducklake'); c.execute('LOAD sqlite'); c.close()" \
+ && /opt/ads-venv/bin/python3 -c "import duckdb; c=duckdb.connect(config={'extension_directory':'/opt/ads-duckdb-ext'}); c.execute('INSTALL ducklake'); c.execute('INSTALL sqlite'); c.execute('INSTALL postgres'); c.execute('INSTALL httpfs'); c.execute('LOAD ducklake'); c.execute('LOAD sqlite'); c.execute('LOAD postgres'); c.execute('LOAD httpfs'); c.close()" \
  && chmod -R a+rX /opt/ads-duckdb-ext \
  && useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin ads \
  && mkdir -p /data \

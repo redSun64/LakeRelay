@@ -1,6 +1,6 @@
-# Pre-production / production PostgreSQL configuration template for Dagster OSS.
+# Production PostgreSQL configuration template for Dagster OSS.
 # Mount as $DAGSTER_HOME/dagster.yaml and set the environment variables below.
-# Uses a dedicated database and account separate from Studio's PostgreSQL database.
+# Uses a dedicated schema (e.g. `dagster`) inside the shared LakeRelay PostgreSQL database.
 storage:
   postgres:
     postgres_db:
@@ -14,6 +14,9 @@ storage:
         env: DAGSTER_PG_USER
       password:
         env: DAGSTER_PG_PASSWORD
+      params:
+        options:
+          env: DAGSTER_PG_OPTIONS
 
 run_coordinator:
   module: dagster._core.run_coordinator

@@ -133,21 +133,67 @@ func sanitizeName(s string) string {
 	return b.String()
 }
 
+func (r *Runner) effectiveS3(job model.SyncJob) (endpoint, bucket, prefix, region string, pathStyle bool, access, secret string, err error) {
+	endpoint = strings.TrimSpace(job.S3Endpoint)
+	bucket = strings.TrimSpace(job.S3Bucket)
+	prefix = strings.Trim(job.S3Prefix, "/")
+	region = strings.TrimSpace(job.S3Region)
+	pathStyle = job.S3PathStyle
+	if r.DuckLake != nil && r.DuckLake.Catalog.Storage.Mode == "s3" {
+		gs := r.DuckLake.Catalog.Storage
+		if endpoint == "" {
+			endpoint = strings.TrimSpace(gs.Endpoint)
+			pathStyle = gs.PathStyle
+		}
+		if bucket == "" {
+			bucket = strings.TrimSpace(gs.Bucket)
+		}
+		if prefix == "" {
+			prefix = strings.Trim(gs.Prefix, "/")
+		}
+		if region == "" {
+			region = strings.TrimSpace(gs.Region)
+		}
+		if job.S3AccessRef == "" {
+			access = gs.AccessKey
+		}
+		if job.S3SecretRef == "" {
+			secret = gs.SecretKey
+		}
+	}
+	if bucket == "" {
+		err = fmt.Errorf("S3 存储需要填写桶名")
+		return
+	}
+	if job.S3AccessRef != "" {
+		access, err = direct.ResolveSecret(job.S3AccessRef, r.secrets(), "")
+		if err != nil {
+			return
+		}
+	}
+	if job.S3SecretRef != "" {
+		secret, err = direct.ResolveSecret(job.S3SecretRef, r.secrets(), "")
+		if err != nil {
+			return
+		}
+	}
+	if access == "" || secret == "" {
+		err = fmt.Errorf("S3 存储缺少访问凭据")
+	}
+	return
+}
+
 func (r *Runner) resolveS3(ctx context.Context, job model.SyncJob) (*storage.S3Store, error) {
 	if job.StorageMode != "s3" {
 		return nil, nil
 	}
-	access, err := direct.ResolveSecret(job.S3AccessRef, r.secrets(), "")
-	if err != nil {
-		return nil, err
-	}
-	secret, err := direct.ResolveSecret(job.S3SecretRef, r.secrets(), "")
+	endpoint, bucket, _, region, pathStyle, access, secret, err := r.effectiveS3(job)
 	if err != nil {
 		return nil, err
 	}
 	return storage.NewS3(ctx, storage.S3Config{
-		Endpoint: job.S3Endpoint, Region: job.S3Region, Bucket: job.S3Bucket,
-		PathStyle: job.S3PathStyle, AccessKey: access, SecretKey: secret,
+		Endpoint: endpoint, Region: region, Bucket: bucket,
+		PathStyle: pathStyle, AccessKey: access, SecretKey: secret,
 	})
 }
 
@@ -217,8 +263,8 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	if err != nil {
 		return RunOutcome{}, err
 	}
-	if ws.DuckLakeEnabled && job.StorageMode != "local" {
-		return RunOutcome{}, fmt.Errorf("DuckLake 当前仅支持本地 Parquet 存储，请切换为本地 Parquet 或先关闭 DuckLake")
+	if ws.DuckLakeEnabled && job.StorageMode != "local" && (r.DuckLake == nil || r.DuckLake.Catalog.Storage.Mode != "s3" || r.DuckLake.Catalog.Storage.Bucket == "") {
+		return RunOutcome{}, fmt.Errorf("DuckLake 当前仅支持本地 Parquet 存储，请配置全局 S3 存储或切换为本地 Parquet")
 	}
 	conn, err := r.Store.GetConnection(ctx, wsID, job.ConnectionID)
 	if err != nil {
@@ -320,34 +366,27 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	bucketURL := "file://" + filepath.ToSlash(localStagingDir)
 	env := map[string]string{"ADS_SOURCE_PASSWORD": password, "PYTHONUNBUFFERED": "1"}
 	if job.StorageMode == "s3" {
-		if job.S3Bucket == "" {
-			err := fmt.Errorf("S3 存储需要填写桶名")
-			r.failBatch(ctx, job, batch, "failed", err.Error(), "")
-			return RunOutcome{}, err
-		}
-		access, err := direct.ResolveSecret(job.S3AccessRef, r.secrets(), "")
+		endpoint, bucket, effPrefix, region, _, access, secret, err := r.effectiveS3(job)
 		if err != nil {
 			r.failBatch(ctx, job, batch, "failed", err.Error(), "")
 			return RunOutcome{}, err
 		}
-		secret, err := direct.ResolveSecret(job.S3SecretRef, r.secrets(), "")
-		if err != nil {
-			r.failBatch(ctx, job, batch, "failed", err.Error(), "")
-			return RunOutcome{}, err
+		if s3Prefix == "" {
+			s3Prefix = effPrefix
 		}
-		bucketURL = "s3://" + job.S3Bucket
+		bucketURL = "s3://" + bucket
 		if s3Prefix != "" {
 			bucketURL += "/" + s3Prefix
 		}
 		env["AWS_ACCESS_KEY_ID"] = access
 		env["AWS_SECRET_ACCESS_KEY"] = secret
-		if job.S3Region != "" {
-			env["AWS_DEFAULT_REGION"] = job.S3Region
-			env["AWS_REGION"] = job.S3Region
+		if region != "" {
+			env["AWS_DEFAULT_REGION"] = region
+			env["AWS_REGION"] = region
 		}
-		if job.S3Endpoint != "" {
-			env["AWS_ENDPOINT_URL"] = job.S3Endpoint
-			env["AWS_ENDPOINT_URL_S3"] = job.S3Endpoint
+		if endpoint != "" {
+			env["AWS_ENDPOINT_URL"] = endpoint
+			env["AWS_ENDPOINT_URL_S3"] = endpoint
 		}
 	}
 

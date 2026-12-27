@@ -37,6 +37,23 @@ const (
 	exitConflict     = 60
 )
 
+type StorageConfig struct {
+	Mode      string
+	Endpoint  string
+	Bucket    string
+	Prefix    string
+	Region    string
+	PathStyle bool
+	AccessKey string
+	SecretKey string
+}
+
+type CatalogConfig struct {
+	Driver  string // "sqlite" | "postgres"
+	DSN     string
+	Storage StorageConfig
+}
+
 type Manager struct {
 	Store          *store.Store
 	DataDir        string
@@ -44,7 +61,67 @@ type Manager struct {
 	Isolated       bool
 	PythonBin      string
 	AllowTestFault bool
+	Catalog        CatalogConfig
 	locks          sync.Map // path -> *sync.Mutex
+}
+
+func (m *Manager) isPostgresCatalog() bool {
+	return strings.EqualFold(m.Catalog.Driver, "postgres") && strings.TrimSpace(m.Catalog.DSN) != ""
+}
+
+func (m *Manager) isS3Storage() bool {
+	return strings.EqualFold(m.Catalog.Storage.Mode, "s3") && strings.TrimSpace(m.Catalog.Storage.Bucket) != ""
+}
+
+func (m *Manager) metadataSchema(catalogID string) string {
+	var b strings.Builder
+	b.WriteString("dl_")
+	for _, r := range strings.ToLower(catalogID) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	out := b.String()
+	if len(out) > 63 {
+		sum := sha256.Sum256([]byte(catalogID))
+		out = out[:54] + "_" + hex.EncodeToString(sum[:4])
+	}
+	return out
+}
+
+func (m *Manager) s3DataPath(wsID, catalogID string) string {
+	st := m.Catalog.Storage
+	parts := []string{strings.Trim(st.Prefix, "/"), "workspaces", safeComponent(wsID), "ducklake", safeComponent(catalogID)}
+	clean := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			clean = append(clean, p)
+		}
+	}
+	return "s3://" + strings.TrimSpace(st.Bucket) + "/" + strings.Join(clean, "/")
+}
+
+func (m *Manager) applyCatalogConfig(cfg map[string]any, catalogID string) {
+	if m.isPostgresCatalog() {
+		cfg["catalog_driver"] = "postgres"
+		cfg["catalog_dsn"] = m.Catalog.DSN
+		cfg["metadata_schema"] = m.metadataSchema(catalogID)
+	}
+	if m.isS3Storage() {
+		st := m.Catalog.Storage
+		cfg["storage"] = map[string]any{
+			"mode":       "s3",
+			"endpoint":   st.Endpoint,
+			"bucket":     st.Bucket,
+			"prefix":     st.Prefix,
+			"region":     st.Region,
+			"path_style": st.PathStyle,
+			"access_key": st.AccessKey,
+			"secret_key": st.SecretKey,
+		}
+	}
 }
 
 func NewManager(st *store.Store, dataDir string) *Manager {
@@ -110,10 +187,22 @@ func (m *Manager) CatalogID(ws model.Workspace) string {
 func (m *Manager) writeCatalogPaths(wsID, catalogID string) (string, string) {
 	wsDir := filepath.Join(m.DataDir, "workspaces", safeComponent(wsID), "ducklake")
 	dir := filepath.Join(wsDir, safeComponent(catalogID))
-	return filepath.Join(dir, "catalog.sqlite"), filepath.Join(dir, "data")
+	catalogPath := filepath.Join(dir, "catalog.sqlite")
+	dataPath := filepath.Join(dir, "data")
+	if m.isPostgresCatalog() {
+		catalogPath = "postgres:" + m.metadataSchema(catalogID)
+	}
+	if m.isS3Storage() {
+		dataPath = m.s3DataPath(wsID, catalogID)
+	}
+	return catalogPath, dataPath
 }
 
 func (m *Manager) findCatalogPaths(wsID, catalogID string) (string, string, bool) {
+	if m.isPostgresCatalog() {
+		c, d := m.writeCatalogPaths(wsID, catalogID)
+		return c, d, true
+	}
 	roots := []string{m.DataDir}
 	if m.ReadDataDir != "" && m.ReadDataDir != m.DataDir {
 		roots = append(roots, m.ReadDataDir)
@@ -122,7 +211,11 @@ func (m *Manager) findCatalogPaths(wsID, catalogID string) (string, string, bool
 		dir := filepath.Join(root, "workspaces", safeComponent(wsID), "ducklake", safeComponent(catalogID))
 		catalog := filepath.Join(dir, "catalog.sqlite")
 		if st, err := os.Stat(catalog); err == nil && !st.IsDir() {
-			return catalog, filepath.Join(dir, "data"), true
+			dataPath := filepath.Join(dir, "data")
+			if m.isS3Storage() {
+				dataPath = m.s3DataPath(wsID, catalogID)
+			}
+			return catalog, dataPath, true
 		}
 	}
 	return "", "", false
@@ -451,6 +544,7 @@ func (m *Manager) resolvePublicationLocked(ctx context.Context, ws model.Workspa
 		"publication_id": pub.ID,
 		"entry_keys":     entryKeyList(pub.Entries),
 	}
+	m.applyCatalogConfig(cfg, catalogID)
 	if withTables {
 		cfg["tables"] = tableList(pub.Entries)
 	}
@@ -589,8 +683,10 @@ func (m *Manager) publishLocked(ctx context.Context, ws model.Workspace, pub mod
 		catalogID = m.CatalogID(ws)
 	}
 	catalogPath, dataDir := m.writeCatalogPaths(ws.ID, catalogID)
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return out, err
+	if !strings.HasPrefix(dataDir, "s3://") {
+		if err := os.MkdirAll(dataDir, 0o755); err != nil {
+			return out, err
+		}
 	}
 	command := "publish_sync"
 	if pub.Kind == "model" {
@@ -599,6 +695,7 @@ func (m *Manager) publishLocked(ctx context.Context, ws model.Workspace, pub mod
 		command = "publish_cdc"
 	}
 	cfg := buildPublishConfig(ctx, command, ws, pub, catalogPath, dataDir, crashPoint, m.AllowTestFault)
+	m.applyCatalogConfig(cfg, catalogID)
 	res, err := m.runExecutor(ctx, ws.ID, cfg)
 	if err != nil {
 		return out, err
@@ -808,7 +905,7 @@ func (m *Manager) PublishModelPublication(ctx context.Context, ws model.Workspac
 
 // ---------------- export/read path ----------------
 
-func (m *Manager) exportSnapshotLocked(ctx context.Context, wsID, catalogPath, dataDir, schema, table string, snapshotID int64, targetPath string) error {
+func (m *Manager) exportSnapshotLocked(ctx context.Context, wsID, catalogID, catalogPath, dataDir, schema, table string, snapshotID int64, targetPath string) error {
 	if st, err := os.Stat(targetPath); err == nil && !st.IsDir() && st.Size() > 0 {
 		return nil
 	}
@@ -827,6 +924,7 @@ func (m *Manager) exportSnapshotLocked(ctx context.Context, wsID, catalogPath, d
 		"snapshot_id":  snapshotID,
 		"target_path":  tmp,
 	}
+	m.applyCatalogConfig(cfg, catalogID)
 	if _, err := m.runExecutor(ctx, wsID, cfg); err != nil {
 		return err
 	}
@@ -867,7 +965,7 @@ func (m *Manager) ExportPin(ctx context.Context, pin model.AssetPin, targetPath 
 	if schema == "" {
 		schema = "main"
 	}
-	return m.exportSnapshotLocked(ctx, wsID, catalogPath, dataDir, schema, ref.Table, ref.SnapshotID, targetPath)
+	return m.exportSnapshotLocked(ctx, wsID, catalogID, catalogPath, dataDir, schema, ref.Table, ref.SnapshotID, targetPath)
 }
 
 func (m *Manager) cachePath(wsID string, ref *model.DuckLakeRef) string {

@@ -12,6 +12,18 @@ type Config struct {
 	Addr                 string
 	DataDir              string
 	DBPath               string
+	DBDriver             string
+	DBDSN                string
+	DuckLakeCatalogDriver string
+	DuckLakeCatalogDSN    string
+	StorageMode          string
+	S3Endpoint           string
+	S3Bucket             string
+	S3Prefix             string
+	S3Region             string
+	S3PathStyle          bool
+	S3AccessKey          string
+	S3SecretKey          string
 	DuckDBPath           string
 	WebDir               string
 	AdminToken           string
@@ -77,11 +89,50 @@ func Load() Config {
 			olakeBins[fam] = v
 		}
 	}
+	dbDriver := strings.ToLower(env("ADS_DB_DRIVER", "sqlite"))
+	if dbDriver != "postgres" {
+		dbDriver = "sqlite"
+	}
+	dbDSN := env("ADS_DB_DSN", "")
+	dlDriver := strings.ToLower(env("ADS_DUCKLAKE_CATALOG_DRIVER", "sqlite"))
+	if dlDriver != "postgres" {
+		dlDriver = "sqlite"
+	}
+	dlDSN := env("ADS_DUCKLAKE_CATALOG_DSN", "")
+	if dlDriver == "postgres" && dlDSN == "" {
+		dlDSN = dbDSN
+	}
+	storageMode := strings.ToLower(env("ADS_STORAGE_MODE", "local"))
+	if storageMode != "s3" {
+		storageMode = "local"
+	}
+	s3Endpoint := env("ADS_S3_ENDPOINT", "")
+	s3PathStyleRaw := strings.ToLower(env("ADS_S3_PATH_STYLE", ""))
+	s3PathStyle := s3Endpoint != ""
+	if s3PathStyleRaw == "false" || s3PathStyleRaw == "0" {
+		s3PathStyle = false
+	} else if s3PathStyleRaw == "true" || s3PathStyleRaw == "1" {
+		s3PathStyle = true
+	}
+	s3Access := env("ADS_S3_ACCESS_KEY", env("AWS_ACCESS_KEY_ID", ""))
+	s3Secret := env("ADS_S3_SECRET_KEY", env("AWS_SECRET_ACCESS_KEY", ""))
 	return Config{
-		Addr:                 env("ADS_ADDR", ":8080"),
-		DataDir:              dataDir,
-		DBPath:               env("ADS_DB_PATH", filepath.Join(dataDir, "ads.db")),
-		DuckDBPath:           env("ADS_DUCKDB_PATH", filepath.Join(dataDir, "warehouse.duckdb")),
+		Addr:                  env("ADS_ADDR", ":8080"),
+		DataDir:               dataDir,
+		DBPath:                env("ADS_DB_PATH", filepath.Join(dataDir, "ads.db")),
+		DBDriver:              dbDriver,
+		DBDSN:                 dbDSN,
+		DuckLakeCatalogDriver: dlDriver,
+		DuckLakeCatalogDSN:    dlDSN,
+		StorageMode:           storageMode,
+		S3Endpoint:            s3Endpoint,
+		S3Bucket:              env("ADS_S3_BUCKET", ""),
+		S3Prefix:              strings.Trim(env("ADS_S3_PREFIX", ""), "/"),
+		S3Region:              env("ADS_S3_REGION", "us-east-1"),
+		S3PathStyle:           s3PathStyle,
+		S3AccessKey:           s3Access,
+		S3SecretKey:           s3Secret,
+		DuckDBPath:            env("ADS_DUCKDB_PATH", filepath.Join(dataDir, "warehouse.duckdb")),
 		WebDir:               env("ADS_WEB_DIR", ""),
 		AdminToken:           os.Getenv("ADS_ADMIN_TOKEN"),
 		MaxUploadMB:          maxMB,

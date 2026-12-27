@@ -260,6 +260,30 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 	if j.Mode == "" {
 		j.Mode = "incremental"
 	}
+	if j.StorageMode == "" && s.cfg.StorageMode == "s3" {
+		j.StorageMode = "s3"
+	}
+	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
+		if strings.TrimSpace(j.S3Bucket) == "" {
+			j.S3Bucket = s.cfg.S3Bucket
+		}
+		if strings.TrimSpace(j.S3Endpoint) == "" {
+			j.S3Endpoint = s.cfg.S3Endpoint
+			j.S3PathStyle = s.cfg.S3PathStyle
+		}
+		if strings.TrimSpace(j.S3Region) == "" {
+			j.S3Region = s.cfg.S3Region
+		}
+		if strings.TrimSpace(j.S3Prefix) == "" {
+			j.S3Prefix = s.cfg.S3Prefix
+		}
+		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
+			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
+		}
+		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
+			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
+		}
+	}
 	if j.TargetTable == "" {
 		j.TargetTable = j.SourceTable
 	}
@@ -284,6 +308,27 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applySyncSchemaDefault(&j, conn)
+	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
+		if strings.TrimSpace(j.S3Bucket) == "" {
+			j.S3Bucket = s.cfg.S3Bucket
+		}
+		if strings.TrimSpace(j.S3Endpoint) == "" {
+			j.S3Endpoint = s.cfg.S3Endpoint
+			j.S3PathStyle = s.cfg.S3PathStyle
+		}
+		if strings.TrimSpace(j.S3Region) == "" {
+			j.S3Region = s.cfg.S3Region
+		}
+		if strings.TrimSpace(j.S3Prefix) == "" {
+			j.S3Prefix = s.cfg.S3Prefix
+		}
+		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
+			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
+		}
+		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
+			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
+		}
+	}
 	if err := validateSyncJob(j, conn); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
@@ -292,8 +337,8 @@ func (s *Server) handleCreateSyncJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "过滤条件非法: "+err.Error())
 		return
 	}
-	if ws.DuckLakeEnabled && j.StorageMode != "local" {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "DuckLake 当前仅支持本地 Parquet 存储，请切换为本地 Parquet 或先关闭 DuckLake")
+	if ws.DuckLakeEnabled && j.StorageMode != "local" && !(s.cfg.StorageMode == "s3" && s.cfg.S3Bucket != "") {
+		writeError(w, http.StatusUnprocessableEntity, "unsupported", "DuckLake 当前仅支持本地 Parquet 存储，请配置全局 S3 存储或切换为本地 Parquet")
 		return
 	}
 	saved, err := s.store.CreateSyncJob(r.Context(), j)
@@ -393,6 +438,27 @@ func (s *Server) handleUpdateSyncJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	applySyncSchemaDefault(&j, conn)
+	if j.StorageMode == "s3" && s.cfg.StorageMode == "s3" {
+		if strings.TrimSpace(j.S3Bucket) == "" {
+			j.S3Bucket = s.cfg.S3Bucket
+		}
+		if strings.TrimSpace(j.S3Endpoint) == "" {
+			j.S3Endpoint = s.cfg.S3Endpoint
+			j.S3PathStyle = s.cfg.S3PathStyle
+		}
+		if strings.TrimSpace(j.S3Region) == "" {
+			j.S3Region = s.cfg.S3Region
+		}
+		if strings.TrimSpace(j.S3Prefix) == "" {
+			j.S3Prefix = s.cfg.S3Prefix
+		}
+		if j.S3AccessRef == "" && s.cfg.S3AccessKey != "" {
+			j.S3AccessRef = "env:ADS_S3_ACCESS_KEY"
+		}
+		if j.S3SecretRef == "" && s.cfg.S3SecretKey != "" {
+			j.S3SecretRef = "env:ADS_S3_SECRET_KEY"
+		}
+	}
 	if err := validateSyncJob(j, conn); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
@@ -432,8 +498,8 @@ func (s *Server) handleUpdateSyncJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if ws.DuckLakeEnabled && j.StorageMode != "local" {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "DuckLake 当前仅支持本地 Parquet 存储，请切换为本地 Parquet 或先关闭 DuckLake")
+	if ws.DuckLakeEnabled && j.StorageMode != "local" && !(s.cfg.StorageMode == "s3" && s.cfg.S3Bucket != "") {
+		writeError(w, http.StatusUnprocessableEntity, "unsupported", "DuckLake 当前仅支持本地 Parquet 存储，请配置全局 S3 存储或切换为本地 Parquet")
 		return
 	}
 	j.Status, j.LastRunAt, j.LastError = existing.Status, existing.LastRunAt, existing.LastError

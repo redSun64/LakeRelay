@@ -26,6 +26,7 @@ import time as time_module
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 EXIT_BEFORE_COMMIT = 85
 EXIT_AFTER_COMMIT = 86
@@ -102,6 +103,49 @@ def parquet_expr(files: list[str]) -> str:
     return f"read_parquet([{', '.join(quoted)}], union_by_name=true)"
 
 
+def strip_search_path(dsn: str) -> str:
+    parsed = urlparse(dsn)
+    if parsed.scheme not in ("postgres", "postgresql"):
+        return dsn
+    q = [(k, v) for (k, v) in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() != "search_path"]
+    cleaned_q = []
+    for k, v in q:
+        if k.lower() == "options" and "search_path" in v:
+            continue
+        cleaned_q.append((k, v))
+    return urlunparse(parsed._replace(query=urlencode(cleaned_q)))
+
+
+def configure_s3(con, storage: dict) -> None:
+    if not storage or storage.get("mode") != "s3":
+        return
+    con.execute("LOAD httpfs")
+    endpoint = str(storage.get("endpoint") or "").strip()
+    use_ssl = True
+    host_port = ""
+    if endpoint:
+        ep = endpoint if "://" in endpoint else ("https://" + endpoint)
+        parsed = urlparse(ep)
+        use_ssl = parsed.scheme.lower() != "http"
+        host_port = parsed.netloc + (parsed.path.rstrip("/") if parsed.path and parsed.path != "/" else "")
+    region = str(storage.get("region") or "us-east-1").strip()
+    url_style = "path" if storage.get("path_style", bool(host_port)) else "vhost"
+    parts = [
+        "TYPE s3",
+        f"REGION {sql_str(region)}",
+        f"URL_STYLE {sql_str(url_style)}",
+        f"USE_SSL {'true' if use_ssl else 'false'}",
+    ]
+    if host_port:
+        parts.append(f"ENDPOINT {sql_str(host_port)}")
+    access_key = str(storage.get("access_key") or "").strip()
+    secret_key = str(storage.get("secret_key") or "").strip()
+    if access_key and secret_key:
+        parts.append(f"KEY_ID {sql_str(access_key)}")
+        parts.append(f"SECRET {sql_str(secret_key)}")
+    con.execute(f"CREATE OR REPLACE SECRET ads_s3 ({', '.join(parts)})")
+
+
 def connect_lake(cfg: dict):
     import duckdb
 
@@ -111,16 +155,43 @@ def connect_lake(cfg: dict):
         dconf["extension_directory"] = ext_dir
     con = duckdb.connect(config=dconf) if dconf else duckdb.connect()
     con.execute("LOAD ducklake")
-    try:
-        con.execute("LOAD sqlite")
-    except Exception:
-        pass
-    conn_str = "ducklake:sqlite:" + str(cfg["catalog_path"])
-    data_path = sql_str(str(Path(cfg["data_dir"])).rstrip("/") + "/")
-    con.execute(
-        f"ATTACH {sql_str(conn_str)} AS {LAKE} "
-        f"(DATA_PATH {data_path}, DATA_INLINING_ROW_LIMIT 0)"
-    )
+    configure_s3(con, cfg.get("storage") or {})
+
+    catalog_driver = str(cfg.get("catalog_driver") or "sqlite").lower()
+    raw_data_dir = str(cfg["data_dir"])
+    if raw_data_dir.startswith("s3://"):
+        data_path = sql_str(raw_data_dir.rstrip("/") + "/")
+    else:
+        data_path = sql_str(str(Path(raw_data_dir)).rstrip("/") + "/")
+
+    if catalog_driver == "postgres":
+        con.execute("LOAD postgres")
+        pg_dsn = strip_search_path(str(cfg["catalog_dsn"]))
+        schema = str(cfg.get("metadata_schema") or "ducklake_default")
+        # Ensure dedicated metadata schema exists inside the shared PG database.
+        con.execute(f"ATTACH {sql_str(pg_dsn)} AS _ads_pg_init (TYPE postgres)")
+        try:
+            con.execute(f"CREATE SCHEMA IF NOT EXISTS _ads_pg_init.{sql_ident(schema)}")
+        finally:
+            try:
+                con.execute("DETACH _ads_pg_init")
+            except Exception:
+                pass
+        conn_str = "ducklake:postgres:" + pg_dsn
+        con.execute(
+            f"ATTACH {sql_str(conn_str)} AS {LAKE} "
+            f"(METADATA_SCHEMA {sql_str(schema)}, DATA_PATH {data_path}, DATA_INLINING_ROW_LIMIT 0)"
+        )
+    else:
+        try:
+            con.execute("LOAD sqlite")
+        except Exception:
+            pass
+        conn_str = "ducklake:sqlite:" + str(cfg["catalog_path"])
+        con.execute(
+            f"ATTACH {sql_str(conn_str)} AS {LAKE} "
+            f"(DATA_PATH {data_path}, DATA_INLINING_ROW_LIMIT 0)"
+        )
     return con
 
 
@@ -240,6 +311,28 @@ def resolve_ids_from_catalog_sqlite(cfg: dict, publication_id: str):
         scon.close()
 
 
+def resolve_ids_from_catalog_postgres(con, cfg: dict, publication_id: str):
+    pg_dsn = strip_search_path(str(cfg.get("catalog_dsn") or ""))
+    if not pg_dsn:
+        return []
+    schema = str(cfg.get("metadata_schema") or "ducklake_default")
+    try:
+        con.execute(f"ATTACH {sql_str(pg_dsn)} AS _ads_pg_q (TYPE postgres, READ_ONLY)")
+        try:
+            rows = con.execute(
+                f"SELECT snapshot_id FROM _ads_pg_q.{sql_ident(schema)}.ducklake_snapshot WHERE commit_message = ?",
+                [publication_id],
+            ).fetchall()
+            return [int(r[0]) for r in rows if r[0] is not None]
+        finally:
+            try:
+                con.execute("DETACH _ads_pg_q")
+            except Exception:
+                pass
+    except Exception:
+        return []
+
+
 def resolve_snapshot_id(con, cfg: dict, publication_id: str) -> int | None:
     ids: list[int]
     try:
@@ -247,7 +340,10 @@ def resolve_snapshot_id(con, cfg: dict, publication_id: str) -> int | None:
     except Exception:
         ids = []
     if not ids:
-        ids = resolve_ids_from_catalog_sqlite(cfg, publication_id)
+        if str(cfg.get("catalog_driver") or "sqlite").lower() == "postgres":
+            ids = resolve_ids_from_catalog_postgres(con, cfg, publication_id)
+        else:
+            ids = resolve_ids_from_catalog_sqlite(cfg, publication_id)
     ids = sorted(set(ids))
     if not ids:
         return None
