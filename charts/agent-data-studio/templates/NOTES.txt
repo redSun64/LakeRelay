@@ -1,0 +1,19 @@
+Agent Data Studio ({{ .Release.Name }}) has been deployed to namespace "{{ .Release.Namespace }}".
+
+Workloads:
+  - studio (Service studio:{{ .Values.studio.service.port }})
+  - dagster-code (Service dagster-code:{{ .Values.dagster.code.port }})
+  - dagster-webserver (Service dagster-webserver:{{ .Values.dagster.webserver.port }}, cluster-internal)
+  - dagster-daemon (single replica)
+
+{{- if .Values.ingress.enabled }}
+URL:
+  {{ ternary "https" "http" .Values.ingress.tls.enabled }}://{{ .Values.ingress.host }}
+{{- else }}
+Port-forward to access locally (note: __Host-ads session cookie requires HTTPS in browsers):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/studio {{ .Values.studio.service.port }}:{{ .Values.studio.service.port }}
+{{- end }}
+
+Notes:
+  - Keep ADS_MASTER_KEY unchanged across upgrades; existingSecret ({{ include "ads.secretName" . }}) is recommended.
+  - Database "{{ .Values.database.name }}" and bucket "{{ .Values.storage.bucket }}" are managed externally and are NOT deleted on helm uninstall.

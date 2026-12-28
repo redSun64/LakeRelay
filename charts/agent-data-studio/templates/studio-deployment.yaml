@@ -1,0 +1,116 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: studio
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+    app: studio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: studio
+  template:
+    metadata:
+      labels:
+        {{- include "ads.labels" . | nindent 8 }}
+        app: studio
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.studio.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: studio
+          image: {{ include "ads.image" .Values.images.studio }}
+          imagePullPolicy: {{ .Values.images.studio.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.studio.service.port }}
+          envFrom:
+            - configMapRef:
+                name: ads-config
+          env:
+            - name: ADS_DB_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_DB_DSN
+            - name: ADS_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_S3_ACCESS_KEY
+            - name: ADS_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_S3_SECRET_KEY
+            - name: ADS_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_MASTER_KEY
+            - name: ADS_DAGSTER_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_DAGSTER_INTERNAL_TOKEN
+            - name: ADS_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_ADMIN_PASSWORD
+                  optional: {{ not .Values.auth.localLogin }}
+            {{- if .Values.auth.oidc.enabled }}
+            - name: ADS_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_OIDC_CLIENT_SECRET
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: {{ .Values.studio.service.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: {{ .Values.studio.service.port }}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+          {{- with .Values.studio.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.studio.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.studio.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.studio.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.studio.dataSizeLimit }}

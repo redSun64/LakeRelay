@@ -1,0 +1,155 @@
+# Default values for agent-data-studio.
+# Override environment-specific settings (images, database, storage, ingress, secret)
+# via a separate values file: helm upgrade --install ads ./charts/agent-data-studio -f values-prod.yaml
+
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+# - name: registry-cred
+
+images:
+  studio:
+    repository: agent-data-studio-studio
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  dagster:
+    repository: agent-data-studio-dagster
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+# Existing Secret containing required runtime keys:
+#   ADS_DB_DSN, DAGSTER_PG_PASSWORD, ADS_S3_ACCESS_KEY, ADS_S3_SECRET_KEY,
+#   ADS_MASTER_KEY, ADS_DAGSTER_INTERNAL_TOKEN, ADS_ADMIN_PASSWORD
+# (plus optional ADS_OIDC_CLIENT_SECRET when OIDC is enabled).
+# Recommended for all formal deployments so upgrades never rotate ADS_MASTER_KEY.
+existingSecret: ""
+
+# Used only when existingSecret is empty.
+# Protected with helm.sh/resource-policy: keep so uninstall preserves credentials.
+secretData:
+  ADS_DB_DSN: ""
+  DAGSTER_PG_PASSWORD: ""
+  ADS_S3_ACCESS_KEY: ""
+  ADS_S3_SECRET_KEY: ""
+  ADS_MASTER_KEY: ""
+  ADS_DAGSTER_INTERNAL_TOKEN: ""
+  ADS_ADMIN_PASSWORD: ""
+  ADS_OIDC_CLIENT_SECRET: ""
+
+database:
+  host: "postgres-rw"
+  port: 5432
+  name: "ads"
+  user: "ads"
+  schema: "ads"
+  dagsterSchema: "dagster"
+
+storage:
+  mode: "s3"
+  endpoint: "http://s3:9000"
+  bucket: "agent-data-studio"
+  prefix: ""
+  region: "us-east-1"
+  pathStyle: true
+
+auth:
+  localLogin: true
+  adminUsername: "admin"
+  oidc:
+    enabled: false
+    issuer: ""
+    clientId: ""
+    redirectUrl: ""
+    bootstrapSub: ""
+
+runtime:
+  timezone: "Asia/Shanghai"
+  backfillRows: 1000000
+  maxConcurrentRuns: 2
+  dagsterLocationName: "ads_orchestrator"
+  dagsterMaxConcurrentRuns: 4
+  extraEnv: {}
+
+initJob:
+  enabled: true
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+
+studio:
+  # Must stay 1 replica (manual_resume task coordination & SQLite/DuckLake writer safety).
+  dataSizeLimit: "20Gi"
+  service:
+    port: 8080
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+      ephemeral-storage: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 20Gi
+  securityContext:
+    fsGroup: 10001
+    runAsUser: 10001
+    runAsGroup: 10001
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+dagster:
+  securityContext:
+    fsGroup: 10002
+    runAsUser: 10002
+    runAsGroup: 10002
+  code:
+    port: 4000
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  webserver:
+    port: 3000
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  daemon:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  #  higress.io/ssl-redirect: "true"
+  tls:
+    enabled: false
+    secretName: "studio-tls"
+
+certificate:
+  enabled: false
+  secretName: "studio-tls"
+  duration: "2160h"
+  dnsNames: []
+  ipAddresses: []
+  issuerRef:
+    name: ""
+    kind: ClusterIssuer
+    group: cert-manager.io

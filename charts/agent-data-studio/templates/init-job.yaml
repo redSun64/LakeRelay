@@ -1,0 +1,107 @@
+{{- if .Values.initJob.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ads-init-hook-config
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  {{- include "ads.configData" . | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ads-init-hook-files
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  check.py: |
+    {{- include "ads.initCheckScript" . | nindent 4 }}
+  dagster.yaml: |
+    {{- include "ads.dagsterYaml" . | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ads-init
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+    app: ads-init
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.initJob.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.initJob.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app: ads-init
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: check-prereqs
+          image: {{ include "ads.image" .Values.images.studio }}
+          imagePullPolicy: {{ .Values.images.studio.pullPolicy }}
+          command: ["/opt/ads-venv/bin/python", "/scripts/check.py"]
+          envFrom:
+            - configMapRef:
+                name: ads-init-hook-config
+          env:
+            - name: ADS_DB_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_DB_DSN
+            - name: ADS_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_S3_ACCESS_KEY
+            - name: ADS_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_S3_SECRET_KEY
+          volumeMounts:
+            - name: init-files
+              mountPath: /scripts/check.py
+              subPath: check.py
+              readOnly: true
+      containers:
+        - name: dagster-migrate
+          image: {{ include "ads.image" .Values.images.dagster }}
+          imagePullPolicy: {{ .Values.images.dagster.pullPolicy }}
+          command: ["dagster", "instance", "migrate"]
+          envFrom:
+            - configMapRef:
+                name: ads-init-hook-config
+          env:
+            - name: DAGSTER_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: DAGSTER_PG_PASSWORD
+          volumeMounts:
+            - name: init-files
+              mountPath: /opt/dagster/dagster_home/dagster.yaml
+              subPath: dagster.yaml
+              readOnly: true
+      volumes:
+        - name: init-files
+          configMap:
+            name: ads-init-hook-files
+{{- end }}

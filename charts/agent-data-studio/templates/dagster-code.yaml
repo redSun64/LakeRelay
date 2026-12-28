@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dagster-code
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+    app: dagster-code
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dagster-code
+  template:
+    metadata:
+      labels:
+        {{- include "ads.labels" . | nindent 8 }}
+        app: dagster-code
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dagster.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: dagster-code
+          image: {{ include "ads.image" .Values.images.dagster }}
+          imagePullPolicy: {{ .Values.images.dagster.pullPolicy }}
+          command:
+            - dagster
+            - code-server
+            - start
+            - -h
+            - 0.0.0.0
+            - -p
+            - {{ .Values.dagster.code.port | quote }}
+            - -f
+            - /app/definitions.py
+            - --location-name
+            - {{ .Values.runtime.dagsterLocationName }}
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.dagster.code.port }}
+          envFrom:
+            - configMapRef:
+                name: ads-config
+          env:
+            - name: DAGSTER_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: DAGSTER_PG_PASSWORD
+            - name: ADS_DAGSTER_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ads.secretName" . }}
+                  key: ADS_DAGSTER_INTERNAL_TOKEN
+          volumeMounts:
+            - name: dagster-config
+              mountPath: /opt/dagster/dagster_home/dagster.yaml
+              subPath: dagster.yaml
+              readOnly: true
+            - name: dagster-cache
+              mountPath: /var/lib/ads-dagster-cache
+          startupProbe:
+            exec:
+              command: ["dagster", "api", "grpc-health-check", "-p", {{ .Values.dagster.code.port | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 15
+            failureThreshold: 18
+          readinessProbe:
+            exec:
+              command: ["dagster", "api", "grpc-health-check", "-p", {{ .Values.dagster.code.port | quote }}]
+            periodSeconds: 20
+            timeoutSeconds: 15
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.dagster.code.port }}
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- with .Values.dagster.code.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.dagster.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dagster.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dagster.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: dagster-config
+          configMap:
+            name: dagster-config
+            items:
+              - key: dagster.yaml
+                path: dagster.yaml
+        - name: dagster-cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dagster-code
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+    app: dagster-code
+spec:
+  selector:
+    app: dagster-code
+  ports:
+    - name: grpc
+      port: {{ .Values.dagster.code.port }}
+      targetPort: {{ .Values.dagster.code.port }}

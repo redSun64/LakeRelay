@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ads-config
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+data:
+  {{- include "ads.configData" . | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dagster-config
+  labels:
+    {{- include "ads.labels" . | nindent 4 }}
+data:
+  dagster.yaml: |
+    {{- include "ads.dagsterYaml" . | nindent 4 }}
+  workspace.yaml: |
+    {{- include "ads.workspaceYaml" . | nindent 4 }}
