@@ -27,7 +27,7 @@ var (
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := config.Load()
-	if os.Getenv("ADS_DB_DRIVER") == "postgres" && os.Getenv("ADS_OIDC_ISSUER") == "" && os.Getenv("ADS_LOCAL_LOGIN") != "1" {
+	if os.Getenv("ADS_DB_DRIVER") == "postgres" && os.Getenv("ADS_OIDC_ISSUER") == "" && os.Getenv("ADS_LOCAL_LOGIN") == "0" {
 		logger.Error("PostgreSQL deployment requires OIDC or local login")
 		os.Exit(1)
 	}

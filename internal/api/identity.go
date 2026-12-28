@@ -10,6 +10,7 @@ import (
 	"golang.org/x/oauth2"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -51,7 +52,7 @@ func newIdentity(db *sql.DB) *identity {
 	m.Cookie.Secure = true
 	m.Cookie.SameSite = http.SameSiteLaxMode
 	a := &identity{SessionManager: m}
-	if os.Getenv("ADS_LOCAL_LOGIN") == "1" {
+	if os.Getenv("ADS_LOCAL_LOGIN") != "0" {
 		a.password = newPasswordAuth()
 	}
 	issuer := os.Getenv("ADS_OIDC_ISSUER")
@@ -67,7 +68,15 @@ func newIdentity(db *sql.DB) *identity {
 			panic(err)
 		}
 		if admins == 0 {
-			_, err := createPasswordUser(context.Background(), db, newAccount{Username: os.Getenv("ADS_ADMIN_USERNAME"), Password: os.Getenv("ADS_ADMIN_PASSWORD"), WorkspaceID: "default", Role: "admin"}, 1)
+			username := strings.TrimSpace(os.Getenv("ADS_ADMIN_USERNAME"))
+			if username == "" {
+				username = "admin"
+			}
+			password := os.Getenv("ADS_ADMIN_PASSWORD")
+			if password == "" {
+				password = "admin1234"
+			}
+			_, err := createPasswordUser(context.Background(), db, newAccount{Username: username, Password: password, WorkspaceID: "default", Role: "admin"}, 1)
 			if err != nil {
 				panic("initial local administrator requires valid ADS_ADMIN_USERNAME and ADS_ADMIN_PASSWORD")
 			}

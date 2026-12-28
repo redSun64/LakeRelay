@@ -100,6 +100,25 @@ func TestLocalPasswordAccess(t *testing.T) {
 	call(login, nil, dev, 401)
 	call(create, session, dev, 401)
 }
+func TestLocalPasswordEnabledByDefault(t *testing.T) {
+	for _, key := range []string{"ADS_OIDC_ISSUER", "ADS_OIDC_CLIENT_ID", "ADS_OIDC_REDIRECT_URL", "ADS_OIDC_CLIENT_SECRET", "ADS_BOOTSTRAP_SUB", "ADS_LOCAL_LOGIN", "ADS_ADMIN_USERNAME", "ADS_ADMIN_PASSWORD"} {
+		t.Setenv(key, "")
+	}
+	db, err := store.OpenConfigured("sqlite", filepath.Join(t.TempDir(), "test.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &Server{store: db, identity: newIdentity(db.DB())}
+	if s.identity == nil || s.identity.password == nil {
+		t.Fatal("local password login should be enabled by default")
+	}
+	var subject string
+	if err := db.DB().QueryRow("SELECT subject FROM users WHERE issuer=? AND platform=1", localIssuer).Scan(&subject); err != nil || subject != "admin" {
+		t.Fatalf("default administrator: %q %v", subject, err)
+	}
+}
+
 func TestWorkspaceMetadata(t *testing.T) {
 	m := dagster.RepoMetadata{ReleaseIDs: map[string]string{"a": "ra", "b": "rb"}, ReleaseID: "rb", Error: "private", TaskCount: 20}
 	view := workspaceMetadata(m, "a", "ra")
