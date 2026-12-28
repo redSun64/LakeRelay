@@ -38,7 +38,8 @@ type Server struct {
 	mux            http.Handler
 	mcpHTTP        http.Handler
 	controlMCPHTTP http.Handler
-	importMu       sync.Mutex
+	importSem      chan struct{}
+	imports        *importManager
 	sched          *scheduler.Engine
 	dg             *dagster.Orchestrator
 	syncCancels    sync.Map // jobId -> context.CancelFunc
@@ -53,7 +54,7 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	if maxConcurrent <= 0 {
 		maxConcurrent = 2
 	}
-	s := &Server{cfg: cfg, store: st, engine: eng, hub: NewHub(), webFS: webFS, syncSem: make(chan struct{}, maxConcurrent), bundles: newBundleManager(cfg.DataDir)}
+	s := &Server{cfg: cfg, store: st, engine: eng, hub: NewHub(), webFS: webFS, syncSem: make(chan struct{}, maxConcurrent), importSem: make(chan struct{}, 1), imports: newImportManager(cfg.DataDir), bundles: newBundleManager(cfg.DataDir)}
 	dl := ducklake.NewManager(st, cfg.DataDir)
 	dl.Catalog = ducklake.CatalogConfig{
 		Driver: cfg.DuckLakeCatalogDriver,
@@ -116,6 +117,9 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) Close() {
+	if s.imports != nil {
+		s.imports.close()
+	}
 	if s.cdc != nil {
 		s.cdc.Close()
 	}
@@ -226,6 +230,9 @@ func (s *Server) routes() http.Handler {
 			ws.Get("/assets/{assetId}/versions", s.handleListAssetVersions)
 			ws.Post("/import/preview", s.handleImportPreview)
 			ws.Post("/import", s.handleImport)
+			ws.Get("/imports", s.handleListImports)
+			ws.Delete("/imports/{jobId}", s.handleDeleteImport)
+			ws.Get("/background-tasks", s.handleListBackgroundTasks)
 			ws.Post("/query", s.handleQuery)
 			ws.Post("/apps", s.handleSaveChart)
 			ws.Delete("/apps/{appId}", s.handleDeleteChart)

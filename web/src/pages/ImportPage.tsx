@@ -1,11 +1,14 @@
 // Load Papa before Monaco registers an AMD loader, otherwise the UMD export is empty.
 import Papa from "papaparse";
-import { useState } from "react";
-import { UploadCloud } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { AlertCircle, ChevronDown, ListChecks, Loader2, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
-import { ChevronDown } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { askConfirm } from "@/components/confirm-dialog";
+import {
+  notifyBackgroundTasksChanged,
+  openBackgroundTasksDrawer,
+} from "@/components/export-tasks-drawer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Head, Grid, Pick, useDesk } from "@/components/workbench";
@@ -23,18 +26,26 @@ type Sheet = {
   columnCount: number;
 };
 
+type ImportPhase = "idle" | "uploading" | "parsing" | "submitting";
+
 const PROD_TYPES = ["VARCHAR", "BIGINT", "DOUBLE", "BOOLEAN", "DATE", "TIMESTAMP"];
 
 export function ImportPage() {
   const { w, go, patch } = useDesk();
-  const { production, refreshWorkspace, dispatch } = useStudio();
+  const { production } = useStudio();
   const [sheets, set] = useState<Sheet[]>([]),
     [idx, select] = useState("0"),
     [name, rename] = useState(""),
     [columns, setColumns] = useState<ColumnSchema[]>([]),
     [mode, change] = useState("new"),
-    [busy, loading] = useState(false),
+    [phase, setPhase] = useState<ImportPhase>("idle"),
+    [uploadPct, setUploadPct] = useState(0),
+    [uploadId, setUploadId] = useState(""),
+    [errorMsg, setErrorMsg] = useState(""),
     [activeFile, setActiveFile] = useState<File | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const busy = phase !== "idle";
+
   const destinations = w.connections.filter(
     (c) => c.role === "destination" && (c.kind === "duckdb" || c.status !== "standby"),
   );
@@ -47,6 +58,19 @@ export function ImportPage() {
   function choose(list: Sheet[], k: string) {
     select(k);
     setColumns((list[+k]?.columns ?? []).map((c) => ({ ...c })));
+    setErrorMsg("");
+  }
+
+  function resetSelection() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    set([]);
+    setColumns([]);
+    setActiveFile(null);
+    setUploadId("");
+    setUploadPct(0);
+    setErrorMsg("");
+    setPhase("idle");
   }
 
   function localParse(file: File, rawSheets: { sheet: string; data: unknown[][] }[]): Sheet[] {
@@ -97,11 +121,23 @@ export function ImportPage() {
   async function read(file?: File) {
     if (!file || busy) return;
     set([]);
-    loading(true);
+    setUploadId("");
+    setErrorMsg("");
+    setUploadPct(0);
+    setActiveFile(file);
     try {
       let list: Sheet[];
       if (production) {
-        const preview = await api.previewImport(w.id, file);
+        const ac = new AbortController();
+        abortRef.current = ac;
+        setPhase("uploading");
+        const preview = await api.previewImport(w.id, file, {
+          signal: ac.signal,
+          onProgress: (pct) => setUploadPct(pct),
+          onUploaded: () => setPhase("parsing"),
+        });
+        abortRef.current = null;
+        setUploadId(preview.uploadId ?? "");
         list = preview.sheets.map((s) => ({
           sheet: s.name,
           headers: s.headers,
@@ -111,6 +147,7 @@ export function ImportPage() {
           columnCount: s.columnCount,
         }));
       } else {
+        setPhase("parsing");
         if (file.size > 2e6) throw Error("原型支持 2 MB 以内的文件");
         let raw: { sheet: string; data: unknown[][] }[];
         if (/\.xlsx$/i.test(file.name)) raw = await (await import("read-excel-file/browser")).default(file);
@@ -122,14 +159,19 @@ export function ImportPage() {
         list = localParse(file, raw);
       }
       if (!list.length) throw Error("文件为空");
-      setActiveFile(file);
       set(list);
       choose(list, "0");
       rename("imp_" + file.name.replace(/\.[^.]+$/, "").replace(/[^\p{L}\d_]/gu, "_"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      if (e instanceof DOMException && e.name === "AbortError") {
+        toast.info("已取消上传");
+      } else {
+        const msg = e instanceof Error ? e.message : String(e);
+        setErrorMsg(msg);
+      }
     } finally {
-      loading(false);
+      abortRef.current = null;
+      setPhase("idle");
     }
   }
 
@@ -146,47 +188,98 @@ export function ImportPage() {
   );
   const typeOptions: [string, string][] = (production ? PROD_TYPES : ["TEXT", "NUMBER"]).map((t) => [t, t]);
 
+  // Real-time client-side validation to avoid round-trip surprises.
+  const validationError = useMemo(() => {
+    if (!sheet) return "";
+    if (!dest) return "未找到可用的目标存储介质";
+    if (!validName(name)) return "表名需以字母或下划线开头，仅包含字母、数字、下划线";
+    if (!columns.length || columns.some((h) => !h.name.trim())) return "存在空的列名，请补充完整";
+    if (new Set(columns.map((h) => h.name.trim().toLowerCase())).size !== columns.length)
+      return "存在重复列名，请修正";
+    if (mode === "new" && old) return `表「${name}」已存在，请更换表名或切换为「追加 / 覆盖」`;
+    if (mode !== "new" && !old) return `目标表「${name}」不存在，无法${mode === "append" ? "追加" : "覆盖"}`;
+    if (old && mode !== "new" && old.origin !== "file")
+      return `「${name}」不是文件导入表，不能执行${mode === "append" ? "追加" : "覆盖"}`;
+    if (old && mode === "append") {
+      if (old.columns.length !== columns.length)
+        return `追加字段数量不一致（目标表 ${old.columns.length} 列，当前 ${columns.length} 列）`;
+      for (let i = 0; i < columns.length; i++) {
+        const a = old.columns[i];
+        const b = columns[i];
+        if (a.name !== b.name.trim() || a.type.toUpperCase() !== b.type.toUpperCase()) {
+          return `第 ${i + 1} 列与目标表不一致：目标 ${a.name}(${a.type})，当前 ${b.name}(${b.type})`;
+        }
+      }
+    }
+    return "";
+  }, [sheet, dest, name, columns, mode, old]);
+
   async function save() {
-    if (!sheet) return;
-    if (
-      !dest ||
-      !validName(name) ||
-      !columns.length ||
-      columns.some((h) => !h.name.trim()) ||
-      new Set(columns.map((h) => h.name.toLowerCase())).size !== columns.length
-    )
-      return toast.error("请检查表名或重复列名");
+    if (!sheet || !dest) return;
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+    setErrorMsg("");
     if (production) {
-      if (!activeFile) return toast.error("请重新选择文件");
-      loading(true);
+      if (!uploadId && !activeFile) {
+        setErrorMsg("请重新选择文件");
+        return;
+      }
+      if (
+        mode === "replace" &&
+        !(await askConfirm({
+          title: "覆盖已有导入表",
+          description: `将使用新文件覆盖「${name}」并生成新快照版本，确认继续？`,
+          confirmLabel: "确认覆盖",
+          destructive: true,
+        }))
+      )
+        return;
+      setPhase("submitting");
       try {
         const form = new FormData();
-        form.append("file", activeFile, activeFile.name);
+        if (uploadId) {
+          form.append("uploadId", uploadId);
+        } else if (activeFile) {
+          form.append("file", activeFile, activeFile.name);
+        }
         form.append("sheet", sheet.sheet);
         form.append("table", name);
         form.append("mode", mode);
         form.append("columns", JSON.stringify(columns.map((c) => ({ name: c.name.trim(), type: c.type }))));
-        const res = await api.importFile(w.id, form);
-        await refreshWorkspace(w.id);
-        const asset = res.asset as unknown as DataAsset;
-        toast.success("已导入 " + (sheet.rowCount ?? rows.length) + " 行");
-        dispatch({ type: "SET_PAGE", page: "catalog", focus: asset.id });
+        form.append("async", "1");
+        const job = await api.importFileAsync(w.id, form);
+        toast.success(`已提交后台导入：${job.table}`);
+        notifyBackgroundTasksChanged();
+        openBackgroundTasksDrawer("import");
+        resetSelection();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        const err = e as Error & { status?: number };
+        if (err.status === 410) {
+          setUploadId("");
+          setErrorMsg("服务端暂存文件已过期，请重新拖入或选择该文件。");
+        } else {
+          setErrorMsg(err.message || String(e));
+        }
       } finally {
-        loading(false);
+        setPhase("idle");
       }
       return;
     }
-    if (old && (mode === "new" || old.origin !== "file"))
-      return toast.error("表名已占用，请更名或选择已有导入表");
-    if (!old && mode !== "new") return toast.error("请输入已有导入表名");
-    if (old && mode === "append" && JSON.stringify(old.columns) !== JSON.stringify(columns))
-      return toast.error("追加时字段和类型需要一致");
     const sampleRows = mode === "append" ? [...(old?.sampleRows ?? []), ...rows] : rows;
     if (sampleRows.length > 1000 || JSON.stringify(sampleRows).length > 600000)
-      return toast.error("请缩小样本至 1000 行、60 万字符以内");
-    if (mode === "replace" && !(await askConfirm({ title: "覆盖本地数据", description: `覆盖「${name}」的全部本地数据？`, confirmLabel: "覆盖", destructive: true }))) return;
+      return setErrorMsg("请缩小样本至 1000 行、60 万字符以内");
+    if (
+      mode === "replace" &&
+      !(await askConfirm({
+        title: "覆盖本地数据",
+        description: `覆盖「${name}」的全部本地数据？`,
+        confirmLabel: "覆盖",
+        destructive: true,
+      }))
+    )
+      return;
     const a: DataAsset = {
       id: old?.id ?? id(),
       description: old?.description,
@@ -215,41 +308,101 @@ export function ImportPage() {
         title="导入文件"
         description={
           production
-            ? "上传 CSV 或 Excel (.xlsx)，校验列类型后直接写入 DuckLake 事务表（自动生成不可变快照），随后可在 DuckDB 中查询。"
+            ? "上传 CSV 或 Excel (.xlsx) 后只需一次传输即可校验并提交后台导入，可在右上角「后台任务」随时查看进度。"
             : "上传 CSV 或 Excel (.xlsx) 直接写入平台内置存储（仅在浏览器保存非敏感样本）。"
         }
       >
-        <Button size="sm" variant="outline" onClick={() => go("catalog")}>
-          查看数据目录
-        </Button>
+        <div className="flex items-center gap-2">
+          {production && (
+            <Button size="sm" variant="outline" onClick={() => openBackgroundTasksDrawer("import")}>
+              <ListChecks className="h-3.5 w-3.5" />
+              后台任务
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => go("catalog")}>
+            查看数据目录
+          </Button>
+        </div>
       </Head>
       <div className="mx-auto max-w-4xl space-y-5">
-        <label
+        <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
             read(e.dataTransfer.files[0]);
           }}
-          className="flex flex-col items-center gap-3 cursor-pointer rounded-xl border border-dashed bg-muted/25 p-8 hover:bg-muted"
+          className="relative rounded-xl border border-dashed bg-muted/25 transition-colors hover:bg-muted/45"
         >
-          <UploadCloud className="text-teal-600" />
-          {busy ? "正在读取…" : "选择或拖入 CSV、Excel (.xlsx)"}
-          <span className="sub">
-            {production
-              ? "服务端解析并发布至 DuckLake · 最多 20 MB · 请使用非敏感样本"
-              : "仅在本浏览器保存 · 最多 2 MB / 1000 行 · 请使用非敏感样本"}
-          </span>
-          <Input
-            type="file"
-            className="sr-only"
-            accept=".xlsx,.csv"
-            disabled={busy}
-            onChange={(e) => {
-              read(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
+          <label className="flex cursor-pointer flex-col items-center gap-3 p-8">
+            {phase === "uploading" || phase === "parsing" ? (
+              <Loader2 className="h-6 w-6 animate-spin text-teal-600" />
+            ) : (
+              <UploadCloud className="h-6 w-6 text-teal-600" />
+            )}
+            <span className="text-sm font-medium">
+              {phase === "uploading"
+                ? `正在上传 ${activeFile?.name ?? ""}（${uploadPct}%）`
+                : phase === "parsing"
+                  ? "服务端正在解析与推断列类型…"
+                  : activeFile && sheet
+                    ? `已就绪：${activeFile.name}（点击或拖入可更换）`
+                    : "选择或拖入 CSV、Excel (.xlsx)"}
+            </span>
+            {(phase === "uploading" || phase === "parsing") && (
+              <div className="w-full max-w-xs space-y-1.5">
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-teal-600 transition-all duration-150"
+                    style={{ width: `${phase === "parsing" ? 100 : Math.max(uploadPct, 4)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <span className="sub tabular-nums">
+              {production
+                ? "仅上传一次 · 提交后在后台发布至 DuckLake · 最多 20 MB · 请使用非敏感样本"
+                : "仅在本浏览器保存 · 最多 2 MB / 1000 行 · 请使用非敏感样本"}
+            </span>
+            <Input
+              type="file"
+              className="sr-only"
+              accept=".xlsx,.csv"
+              disabled={busy}
+              onChange={(e) => {
+                read(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {phase === "uploading" && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="absolute right-3 top-3"
+              onClick={() => abortRef.current?.abort()}
+            >
+              <X className="h-3 w-3" />
+              取消上传
+            </Button>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-[12.5px] text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">{errorMsg}</div>
+            <button
+              type="button"
+              aria-label="关闭错误提示"
+              onClick={() => setErrorMsg("")}
+              className="shrink-0 opacity-70 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {sheets.length > 0 && (
           <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -289,37 +442,45 @@ export function ImportPage() {
                 />
               </label>
             </div>
+
+            {validationError && !errorMsg && (
+              <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-[12px] text-amber-800 dark:text-amber-200">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
+
             <Collapsible defaultOpen>
               <CollapsibleTrigger className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
                 <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=closed]>&]:-rotate-90" />
                 调整列名与类型（类型修正）
               </CollapsibleTrigger>
               <CollapsibleContent>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {columns.map((col, i) => (
-                  <div key={i} className="flex gap-2">
-                    <Input
-                      value={col.name}
-                      aria-label={`列名 ${i + 1}`}
-                      onChange={(e) =>
-                        setColumns(
-                          columns.map((v, j) => (i === j ? { ...v, name: e.target.value } : v)),
-                        )
-                      }
-                    />
-                    <div className="w-32 shrink-0">
-                      <Pick
-                        label={`类型 ${col.name}`}
-                        value={col.type}
-                        options={typeOptions}
-                        onChange={(v) =>
-                          setColumns(columns.map((c, j) => (j === i ? { ...c, type: v } : c)))
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {columns.map((col, i) => (
+                    <div key={i} className="flex gap-2">
+                      <Input
+                        value={col.name}
+                        aria-label={`列名 ${i + 1}`}
+                        onChange={(e) =>
+                          setColumns(
+                            columns.map((v, j) => (i === j ? { ...v, name: e.target.value } : v)),
+                          )
                         }
                       />
+                      <div className="w-32 shrink-0">
+                        <Pick
+                          label={`类型 ${col.name}`}
+                          value={col.type}
+                          options={typeOptions}
+                          onChange={(v) =>
+                            setColumns(columns.map((c, j) => (j === i ? { ...c, type: v } : c)))
+                          }
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
               </CollapsibleContent>
             </Collapsible>
             <Grid columns={columns} rows={rows} />
@@ -327,9 +488,18 @@ export function ImportPage() {
               <span className="text-[12px] text-muted-foreground tabular-nums">
                 共 {sheet?.rowCount ?? rows.length} 行 · {columns.length} 列（预览前 100 行）
               </span>
-              <Button disabled={!rows.length || !dest || busy} onClick={() => void save()}>
-                确认导入
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" disabled={busy} onClick={resetSelection}>
+                  重置
+                </Button>
+                <Button
+                  disabled={!rows.length || !dest || busy || Boolean(validationError)}
+                  onClick={() => void save()}
+                >
+                  {phase === "submitting" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {phase === "submitting" ? "正在提交…" : production ? "提交后台导入" : "确认导入"}
+                </Button>
+              </div>
             </div>
           </>
         )}

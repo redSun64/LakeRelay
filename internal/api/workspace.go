@@ -80,7 +80,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"mode":         "production",
 		"version":      s.cfg.Version,
 		"commit":       s.cfg.BuildCommit,
-		"controlPlane": "sqlite",
+		"controlPlane": s.store.Driver(),
 		"engine":       "duckdb",
 		"capabilities": map[string]any{
 			"fileImport":              true,

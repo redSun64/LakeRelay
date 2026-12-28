@@ -129,6 +129,49 @@ export interface CDCBatch {
   createdAt?: string;
 }
 
+export interface ImportJobItem {
+  id: string;
+  runId?: string;
+  workspaceId: string;
+  uploadId?: string;
+  fileName: string;
+  sheet?: string;
+  table: string;
+  mode: string;
+  status: string; // "queued" | "running" | "completed" | "failed" | "canceled"
+  stage: string;
+  rowCount?: number;
+  sizeBytes?: number;
+  assetId?: string;
+  version?: number;
+  snapshotId?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  canCancel: boolean;
+}
+
+export interface ImportPreviewResult {
+  fileName: string;
+  uploadId?: string;
+  expiresAt?: string;
+  sheets: {
+    name: string;
+    headers: string[];
+    columns: { name: string; type: string; nullable?: boolean }[];
+    rows: Record<string, string | number | boolean | null>[];
+    rowCount: number;
+    columnCount: number;
+  }[];
+}
+
+export interface BackgroundTasksResponse {
+  imports: ImportJobItem[];
+  exports: BundleExportJobItem[];
+  activeCount: number;
+}
+
 export interface BundleExportJobItem {
   id: string;
   workspaceId: string;
@@ -174,26 +217,94 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
 
-  previewImport: (ws: string, file: File) => {
+  previewImport: (
+    ws: string,
+    file: File,
+    opts?: { onProgress?: (pct: number) => void; onUploaded?: () => void; signal?: AbortSignal },
+  ) => {
     const form = new FormData();
     form.append("file", file, file.name);
-    return request<{
-      fileName: string;
-      sheets: {
-        name: string;
-        headers: string[];
-        columns: { name: string; type: string; nullable?: boolean }[];
-        rows: Record<string, string | number | boolean | null>[];
-        rowCount: number;
-        columnCount: number;
-      }[];
-    }>(`/workspaces/${encodeURIComponent(ws)}/import/preview`, { method: "POST", body: form });
+    const url = `${API_BASE}/workspaces/${encodeURIComponent(ws)}/import/preview`;
+    return new Promise<ImportPreviewResult>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+      const onAbort = () => xhr.abort();
+      if (opts?.signal) {
+        if (opts.signal.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      const cleanup = () => {
+        if (opts?.signal) opts.signal.removeEventListener("abort", onAbort);
+      };
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+          opts?.onProgress?.(pct);
+          if (ev.loaded >= ev.total) opts?.onUploaded?.();
+        }
+      };
+      xhr.upload.onload = () => {
+        opts?.onProgress?.(100);
+        opts?.onUploaded?.();
+      };
+      xhr.onload = () => {
+        cleanup();
+        const text = xhr.responseText || "";
+        let data: unknown = undefined;
+        if (text) {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = undefined;
+          }
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data as ImportPreviewResult);
+          return;
+        }
+        const payload = data as ApiErrorPayload | undefined;
+        const message = payload?.error?.message || text || `请求失败 (${xhr.status})`;
+        const err = new Error(message) as Error & { code?: string; status?: number };
+        err.code = payload?.error?.code;
+        err.status = xhr.status;
+        reject(err);
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error("网络异常，文件上传失败"));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException("已取消上传", "AbortError"));
+      };
+      xhr.send(form);
+    });
   },
   importFile: (ws: string, form: FormData) =>
     request<{ asset: Record<string, unknown>; version: Record<string, unknown> }>(
       `/workspaces/${encodeURIComponent(ws)}/import`,
       { method: "POST", body: form },
     ),
+  importFileAsync: (ws: string, form: FormData) => {
+    if (!form.has("async")) form.append("async", "1");
+    return request<ImportJobItem>(`/workspaces/${encodeURIComponent(ws)}/import`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  listImports: (ws: string) =>
+    request<{ imports: ImportJobItem[] }>(`/workspaces/${encodeURIComponent(ws)}/imports`),
+  deleteImport: (ws: string, jobId: string) =>
+    request<{ ok: boolean; canceled?: boolean }>(
+      `/workspaces/${encodeURIComponent(ws)}/imports/${encodeURIComponent(jobId)}`,
+      { method: "DELETE" },
+    ),
+  listBackgroundTasks: (ws: string) =>
+    request<BackgroundTasksResponse>(`/workspaces/${encodeURIComponent(ws)}/background-tasks`),
   query: (
     ws: string,
     sql: string,
