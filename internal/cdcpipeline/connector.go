@@ -9,15 +9,9 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-// Connector is a source-side CDC adapter. LoadSchema returns the current table
-// schema and primary key columns. Snapshot emits the initial consistent rows
-// and returns the source position from which incremental streaming resumes.
-// Stream blocks until the context is cancelled or a source error occurs,
-// emitting complete transactions with their ending source position.
+// Connector inspects table metadata for OLake.
 type Connector interface {
 	LoadSchema(ctx context.Context) ([]model.Column, []string, error)
-	Snapshot(ctx context.Context, columns []model.Column, emit func(rows []model.Row) error) (string, error)
-	Stream(ctx context.Context, fromPosition string, emit func(events []Event, endPosition string) error) error
 	Close() error
 }
 

@@ -759,6 +759,12 @@ func (m *Manager) publishConfirmed(ctx context.Context, ws model.Workspace, pub 
 	if cur.Kind == "sync" {
 		_ = m.setSyncBatchPublishing(ctx, cur)
 	}
+	// Reloaded publications may reference a previous worker's ephemeral paths.
+	if cur.Kind == "sync" && len(cur.Entries) == 1 && len(pub.Entries) == 1 &&
+		cur.InputHash != "" && cur.InputHash == pub.InputHash && cur.CandidateHash == pub.CandidateHash &&
+		len(pub.Entries[0].CandidateFiles) > 0 {
+		cur.Entries[0].CandidateFiles = pub.Entries[0].CandidateFiles
+	}
 	res, err := m.publishLocked(ctx, ws, cur, crashPoint)
 	if err != nil {
 		if errors.Is(err, ErrLedgerConflict) {

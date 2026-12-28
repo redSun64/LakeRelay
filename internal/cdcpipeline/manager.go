@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/redSun64/LakeRelay/internal/ducklake"
 	"github.com/redSun64/LakeRelay/internal/engine"
@@ -22,8 +21,7 @@ import (
 )
 
 // Manager owns the long-running CDC stream workers. Each stream runs in its
-// own goroutine, persists batches to a per-stream WAL before applying them to
-// DuckLake, and recovers pending WAL batches on start.
+// own goroutine and resumes from its last published OLake checkpoint.
 type Manager struct {
 	Store    *store.Store
 	Engine   *engine.Engine
@@ -98,7 +96,13 @@ func (m *Manager) StartJob(ctx context.Context, wsID, jobID string) error {
 	if conn.Purpose != "sync" || !conn.AllowSync || conn.AllowDirectQuery {
 		return fmt.Errorf("连接 %s 不是同步入仓用途，不能用于 CDC 采集", conn.Name)
 	}
-	olakeBin, useOLake, oerr := m.OLake.shouldUseOLake(model.FamilyOfConnection(conn))
+	if job.PublishedPosition != "" {
+		cp, ok := decodeOLakeCheckpoint(job.PublishedPosition)
+		if !ok || cp.Family != model.FamilyOfConnection(conn) {
+			return fmt.Errorf("已有位点与 OLake 不兼容，请核对源表并手动重置任务后重新快照")
+		}
+	}
+	olakeBin, oerr := m.OLake.ResolveBinary(model.FamilyOfConnection(conn))
 	if oerr != nil {
 		return oerr
 	}
@@ -117,12 +121,8 @@ func (m *Manager) StartJob(ctx context.Context, wsID, jobID string) error {
 			}
 			m.mu.Unlock()
 		}()
-		if useOLake {
-			slog.Info("starting CDC job via OLake Go", "job", jobID, "bin", olakeBin, "interval", m.OLake.normalized().SyncInterval)
-			m.runOLakeWorker(runCtx, wsID, jobID, olakeBin)
-			return
-		}
-		m.runWorker(runCtx, wsID, jobID)
+		slog.Info("starting CDC job via OLake Go", "job", jobID, "bin", olakeBin, "interval", m.OLake.normalized().SyncInterval)
+		m.runOLakeWorker(runCtx, wsID, jobID, olakeBin)
 	}()
 	return nil
 }
@@ -157,151 +157,12 @@ func (m *Manager) ResetJob(ctx context.Context, wsID, jobID string) error {
 		return err
 	}
 	jobDir := m.jobDir(wsID, jobID)
-	_ = os.RemoveAll(filepath.Join(jobDir, "wal"))
 	_ = os.RemoveAll(filepath.Join(jobDir, "staging"))
 	return nil
 }
 
 func (m *Manager) jobDir(wsID, jobID string) string {
 	return filepath.Join(m.DataDir, "workspaces", wsID, "cdc", jobID)
-}
-
-func (m *Manager) runWorker(ctx context.Context, wsID, jobID string) {
-	job, err := m.Store.GetCDCJob(ctx, wsID, jobID)
-	if err != nil {
-		return
-	}
-	ws, err := m.Store.GetWorkspace(ctx, wsID)
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	conn, err := m.Store.GetConnection(ctx, wsID, job.ConnectionID)
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	connector, err := NewConnector(m.DataDir, conn, job)
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	defer connector.Close()
-
-	// Reload schema at start so arbitrary user tables always map to their
-	// current columns and primary key.
-	cols, sourcePKs, err := connector.LoadSchema(ctx)
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	pks := job.PrimaryKeys
-	if len(pks) == 0 {
-		pks = sourcePKs
-	}
-	if len(pks) == 0 {
-		m.failJob(ctx, wsID, jobID, fmt.Errorf("源表 %s.%s 没有主键，暂不支持无主键表的 CDC", job.SourceSchema, job.SourceTable))
-		return
-	}
-	plan, err := BuildMappingPlan(cols, pks, job.ColumnMappings)
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	slotName, pubName := "", ""
-	if model.FamilyOfConnection(conn) == model.FamilyPostgreSQL {
-		slotName = cdcSlotName(job.ID)
-		pubName = cdcPublicationName(job.ID)
-	}
-	_ = m.Store.UpdateCDCJobMeta(ctx, wsID, jobID, slotName, pubName, cols)
-	job.Columns = cols
-	if len(job.PrimaryKeys) == 0 {
-		job.PrimaryKeys = pks
-	}
-	job.SlotName = slotName
-	job.PublicationName = pubName
-
-	jobDir := m.jobDir(wsID, jobID)
-	wal, err := OpenWAL(filepath.Join(jobDir, "wal"))
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-
-	// Recover durable WAL batches in order before reading new source events.
-	records, err := wal.ReadAll()
-	if err != nil {
-		m.failJob(ctx, wsID, jobID, err)
-		return
-	}
-	for _, rec := range records {
-		b, gerr := m.Store.GetCDCBatchByKey(ctx, jobID, rec.Batch.BatchKey)
-		if gerr == nil && b.Status == "confirmed" {
-			_ = wal.PruneUpTo(rec.Seq)
-			continue
-		}
-		if err := m.applyWALBatch(ctx, ws, &job, wal, rec.Seq, &rec.Batch, plan); err != nil {
-			m.failJob(ctx, wsID, jobID, err)
-			return
-		}
-		job, _ = m.Store.GetCDCJob(ctx, wsID, jobID)
-		_ = wal.PruneUpTo(rec.Seq)
-	}
-
-	// Initial consistent snapshot.
-	if job.PublishedPosition == "" {
-		if err := m.runSnapshot(ctx, ws, &job, connector, wal, plan, cols, pks); err != nil {
-			m.failJob(ctx, wsID, jobID, err)
-			return
-		}
-		job, _ = m.Store.GetCDCJob(ctx, wsID, jobID)
-	}
-
-	pos := job.PublishedPosition
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		emit := func(events []Event, endPos string) error {
-			if len(events) == 0 {
-				return nil
-			}
-			batch, err := m.prepareIncrementalBatch(&job, plan, job.PublishedPosition, endPos, events)
-			if err != nil {
-				return err
-			}
-			seq, err := wal.Append(batch)
-			if err != nil {
-				return err
-			}
-			_ = m.Store.UpdateCDCJobPersisted(ctx, ws.ID, job.ID, batch.PositionEnd)
-			if err := m.applyWALBatch(ctx, ws, &job, wal, seq, batch, plan); err != nil {
-				return err
-			}
-			reloaded, gerr := m.Store.GetCDCJob(ctx, ws.ID, job.ID)
-			if gerr == nil {
-				job = reloaded
-				pos = job.PublishedPosition
-			}
-			_ = wal.PruneUpTo(seq)
-			return nil
-		}
-		err := connector.Stream(ctx, pos, emit)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			m.failJob(ctx, wsID, jobID, err)
-			return
-		}
-		// A clean return from Stream (source sent STOP) reconnects from the
-		// last published position after a short delay.
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Second):
-		}
-	}
 }
 
 func (m *Manager) failJob(ctx context.Context, wsID, jobID string, err error) {
@@ -312,90 +173,7 @@ func (m *Manager) failJob(ctx context.Context, wsID, jobID string, err error) {
 	_ = m.Store.UpdateCDCJobStatus(context.Background(), wsID, jobID, "error", err.Error())
 }
 
-func (m *Manager) runSnapshot(ctx context.Context, ws model.Workspace, job *model.CDCJob, connector Connector, wal *WAL, plan MappingPlan, cols []model.Column, pks []string) error {
-	nonce := store.NewID("snap")
-	batchDir := filepath.Join(m.jobDir(ws.ID, job.ID), "staging", nonce)
-	if err := os.MkdirAll(batchDir, 0o755); err != nil {
-		return err
-	}
-	var files []string
-	var totalRows int64
-	var stagingErr error
-	startPos, err := connector.Snapshot(ctx, cols, func(rows []model.Row) error {
-		if len(rows) == 0 {
-			return nil
-		}
-		path := filepath.Join(batchDir, fmt.Sprintf("part-%06d.parquet", len(files)))
-		mapped := make([]model.Row, 0, len(rows))
-		for _, r := range rows {
-			mr := plan.MapRow(r)
-			mr[CDCDeletedColumn] = false
-			mapped = append(mapped, mr)
-		}
-		if _, werr := m.Engine.WriteParquet(ctx, path, "cdc_snapshot", StageColumns(plan.Columns), mapped); werr != nil {
-			stagingErr = werr
-			return werr
-		}
-		files = append(files, path)
-		totalRows += int64(len(mapped))
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	if stagingErr != nil {
-		return stagingErr
-	}
-	if len(files) == 0 {
-		// Empty source table still needs a valid snapshot Parquet with schema.
-		path := filepath.Join(batchDir, "part-000000.parquet")
-		if _, werr := m.Engine.WriteParquet(ctx, path, "cdc_snapshot", StageColumns(plan.Columns), []model.Row{}); werr != nil {
-			return werr
-		}
-		files = append(files, path)
-	}
-	hash := hashFiles(files)
-	batchKey := MakeBatchKey(job.ID, "snapshot", nonce, startPos, []byte(hash))
-	batch := &WALBatch{
-		BatchKey: batchKey, Mode: "snapshot", PositionStart: "", PositionEnd: startPos,
-		Columns: plan.Columns, Files: files, StagingDir: batchDir, RowCount: totalRows, DeleteCount: 0, CreatedAt: model.NowISO(),
-	}
-	seq, err := wal.Append(batch)
-	if err != nil {
-		return err
-	}
-	_ = m.Store.UpdateCDCJobPersisted(ctx, ws.ID, job.ID, startPos)
-	return m.applyWALBatch(ctx, ws, job, wal, seq, batch, plan)
-}
-
-func (m *Manager) prepareIncrementalBatch(job *model.CDCJob, plan MappingPlan, startPos, endPos string, events []Event) (*WALBatch, error) {
-	mapped := make([]Event, 0, len(events))
-	for _, ev := range events {
-		mev, err := plan.MapEvent(ev)
-		if err != nil {
-			return nil, err
-		}
-		mapped = append(mapped, mev)
-	}
-	payload, _ := json.Marshal(mapped)
-	batchKey := MakeBatchKey(job.ID, "incremental", startPos, endPos, payload)
-	// Fold once here to compute counts and fail early on invalid events.
-	rows, live, deletes, err := FoldEvents(mapped, plan.Columns, plan.TargetPKs)
-	if err != nil {
-		return nil, err
-	}
-	_, _, _, _ = rows, live, deletes, err
-	return &WALBatch{
-		BatchKey: batchKey, Mode: "incremental", PositionStart: startPos, PositionEnd: endPos,
-		Columns: plan.Columns, Events: mapped, RowCount: live, DeleteCount: deletes, CreatedAt: model.NowISO(),
-	}, nil
-}
-
-func (m *Manager) applyWALBatch(ctx context.Context, ws model.Workspace, job *model.CDCJob, wal *WAL, seq int64, batch *WALBatch, plan MappingPlan) error {
-	return m.applyPreparedBatch(ctx, ws, job, wal, seq, batch, plan)
-}
-
-func (m *Manager) applyPreparedBatch(ctx context.Context, ws model.Workspace, job *model.CDCJob, wal *WAL, seq int64, batch *WALBatch, plan MappingPlan) error {
+func (m *Manager) applyPreparedBatch(ctx context.Context, ws model.Workspace, job *model.CDCJob, batch *preparedBatch, plan MappingPlan) error {
 	freshJob, err := m.Store.GetCDCJob(ctx, ws.ID, job.ID)
 	if err != nil {
 		return err
@@ -415,22 +193,6 @@ func (m *Manager) applyPreparedBatch(ctx context.Context, ws model.Workspace, jo
 	files := batch.Files
 	liveCount := batch.RowCount
 	deleteCount := batch.DeleteCount
-	if batch.Mode == "incremental" && len(batch.Files) == 0 {
-		rows, live, deletes, ferr := FoldEvents(batch.Events, plan.Columns, plan.TargetPKs)
-		if ferr != nil {
-			return ferr
-		}
-		liveCount, deleteCount = live, deletes
-		path := filepath.Join(batchDir, "batch.parquet")
-		if len(rows) > 0 {
-			if _, werr := m.Engine.WriteParquet(ctx, path, "cdc_batch", StageColumns(plan.Columns), rows); werr != nil {
-				return werr
-			}
-			files = []string{path}
-		} else {
-			files = nil
-		}
-	}
 	if len(files) == 0 {
 		return fmt.Errorf("CDC 批次 %s 没有可发布的候选文件", batch.BatchKey)
 	}
@@ -486,7 +248,7 @@ func (m *Manager) applyPreparedBatch(ctx context.Context, ws model.Workspace, jo
 	if uerr != nil {
 		return uerr
 	}
-	return m.publishBatchLocked(ctx, ws, job, wal, seq, batch, batchRow, files, liveCount, deleteCount, inputHash, defHash, candidateHash, totalSize, assetID, versionNo, expectedParentVersion, exists, versionID, plan.TargetPKs)
+	return m.publishBatchLocked(ctx, ws, job, batch, batchRow, files, liveCount, deleteCount, inputHash, defHash, candidateHash, totalSize, assetID, versionNo, expectedParentVersion, exists, versionID, plan.TargetPKs)
 }
 
 func (m *Manager) lockWorkspace(wsID string) func() {
@@ -499,7 +261,7 @@ func (m *Manager) lockWorkspace(wsID string) func() {
 // publishBatchLocked serializes publication creation/confirmation across all
 // CDC streams of a workspace so two streams never leave competing pending
 // publications in the same DuckLake catalog.
-func (m *Manager) publishBatchLocked(ctx context.Context, ws model.Workspace, job *model.CDCJob, wal *WAL, seq int64, batch *WALBatch, batchRow model.CDCBatch, files []string, liveCount, deleteCount int64, inputHash, defHash, candidateHash string, totalSize int64, assetID string, versionNo int, expectedParentVersion string, exists bool, versionID string, targetPKs []string) error {
+func (m *Manager) publishBatchLocked(ctx context.Context, ws model.Workspace, job *model.CDCJob, batch *preparedBatch, batchRow model.CDCBatch, files []string, liveCount, deleteCount int64, inputHash, defHash, candidateHash string, totalSize int64, assetID string, versionNo int, expectedParentVersion string, exists bool, versionID string, targetPKs []string) error {
 	unlock := m.lockWorkspace(ws.ID)
 	defer unlock()
 	entryKey := batch.BatchKey
@@ -551,9 +313,6 @@ func (m *Manager) publishBatchLocked(ctx context.Context, ws model.Workspace, jo
 		}
 		pub = created
 	} else if pub.Status == "confirmed" {
-		if wal != nil {
-			_ = wal.PruneUpTo(seq)
-		}
 		return nil
 	}
 	batchRow.PublicationID = pub.ID

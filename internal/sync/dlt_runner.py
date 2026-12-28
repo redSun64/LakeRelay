@@ -19,6 +19,8 @@ import os
 import re
 import ssl as ssl_mod
 import sys
+import tempfile
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -395,6 +397,175 @@ def run_s3_dlt_source(cfg: dict, password: str, active_mappings: list, effective
     return mapped_rows()
 
 
+def checkpoint_connection():
+    import psycopg2
+    from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
+    dsn = os.environ["ADS_DB_DSN"]
+    if dsn.startswith(("postgres://", "postgresql://")):
+        u = urlsplit(dsn)
+        args = dict(parse_qsl(u.query))
+        schema = args.pop("search_path", "")
+        if schema:
+            args["options"] = args.get("options", "") + " -csearch_path=" + safe_ident(schema, "search_path")
+        dsn = urlunsplit(u._replace(query=urlencode(args)))
+    return psycopg2.connect(dsn, connect_timeout=15)
+
+
+def mapped_resource(resource, mappings, effective_pk):
+    if not mappings:
+        return resource
+
+    # A downstream transformer runs after the SQL source's incremental step,
+    # even when the target renames the cursor or primary key.
+    @dlt.transformer(name="ads_mapped_rows", primary_key=effective_pk)
+    def transform(chunk):
+        for row in chunk if isinstance(chunk, list) else [chunk]:
+            yield apply_row_mappings(dict(row), mappings)
+
+    return resource | transform
+
+
+def sql_incremental(cfg, engine, schema, table, pk, cursor, mappings, effective_pk):
+    """Seed a fresh dlt cursor from the last *published* value. A failed load
+    must never advance the next attempt via local state or destination sync."""
+    from dlt.sources.sql_database import sql_table
+
+    source = sqlalchemy.Table(table, sqlalchemy.MetaData(), schema=schema, autoload_with=engine)
+    initial = None
+    if cfg.get("watermark"):
+        with engine.connect() as conn:
+            initial = conn.scalar(sqlalchemy.select(sqlalchemy.cast(
+                sqlalchemy.literal(cfg["watermark"]), source.c[cursor].type)))
+
+    def apply_filter(query, *_):
+        if cfg.get("filter_sql"):
+            return query.where(text("(" + cfg["filter_sql"] + ")").bindparams(**cfg["filter_params"]))
+        return query
+
+    resource = sql_table(credentials=engine, table=table, schema=schema,
+                         incremental=dlt.sources.incremental(cursor, initial_value=initial),
+                         query_adapter_callback=apply_filter, primary_key=pk,
+                         reflection_level="minimal", resolve_foreign_keys=False)
+    output = mapped_resource(resource, mappings, effective_pk)
+    with tempfile.TemporaryDirectory() as scratch:
+        pipe = dlt.pipeline(pipeline_name=cfg["pipeline_name"] + "_" + uuid.uuid4().hex, pipelines_dir=scratch,
+                            destination=dlt.destinations.filesystem(bucket_url=cfg["bucket_url"]),
+                            dataset_name="data", restore_from_destination=False)
+        info = pipe.run(output, loader_file_format="parquet")
+        info.raise_on_failed_jobs()
+        normalized = pipe.last_trace.last_normalize_info
+        rows = normalized.row_counts.get(pipe.default_schema.naming.normalize_table_identifier(output.name), 0) if normalized else 0
+        last = resource.state["incremental"][cursor]["last_value"] if rows else initial
+        if rows and last is None:
+            raise RuntimeError("dlt 未返回有效游标")
+        with open(os.path.join(os.path.dirname(sys.argv[1]), "cursor.json"), "w") as out:
+            json.dump(str(last) if last is not None else "", out)
+        print("ADS_DLT_RESULT " + json.dumps({"rows_yielded": rows, "load_packages": [
+            {"load_id": pkg.load_id, "state": str(pkg.state)} for pkg in info.load_packages]}))
+
+
+def sql_backfill(cfg, engine, schema, table, pk, mappings, effective_pk):
+    """Only publish files acknowledged by the PG ledger. A dead writer can
+    leave objects in its attempt directory, never in another attempt's list."""
+    import s3fs
+    from contextlib import closing
+    from dlt.sources.sql_database import sql_table
+    from sqlalchemy import MetaData, Table, select, func
+
+    source = Table(table, MetaData(), schema=schema, autoload_with=engine)
+    if list(source.primary_key.columns.keys()) != [pk] or not isinstance(source.c[pk].type, sqlalchemy.Integer):
+        print("ADS_DLT_BACKFILL_UNAVAILABLE requires single integer primary key", flush=True)
+        return False
+    key = source.c[pk]
+    size = int(os.environ.get("ADS_BACKFILL_ROWS", "1000000"))
+    if size < 1:
+        raise ValueError("ADS_BACKFILL_ROWS must be positive")
+    identity = {k: v for k, v in cfg.items() if k not in ("pipelines_dir", "query_timeout")}
+    identity["source_columns"] = [(c.name, str(c.type)) for c in source.columns]
+    fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    run = cfg["checkpoint_id"]
+    fs = s3fs.S3FileSystem(endpoint_url=os.getenv("AWS_ENDPOINT_URL"))
+    predicate = None
+    if cfg.get("filter_sql"):
+        predicate = text("(" + cfg["filter_sql"] + ")").bindparams(**cfg["filter_params"])
+
+    def filtered(stmt, *_):
+        return stmt.where(predicate) if predicate is not None else stmt
+
+    with closing(checkpoint_connection()) as db, db.cursor() as cur:
+        db.autocommit = True
+        cur.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))", (run,))
+        if not cur.fetchone()[0]:
+            raise RuntimeError("分片任务已在运行")
+        cur.execute("""CREATE TABLE IF NOT EXISTS ads_dlt_backfill (
+            batch_id text NOT NULL, part int NOT NULL, fingerprint text NOT NULL,
+            lower_id numeric NOT NULL, upper_id numeric NOT NULL,
+            row_count bigint NOT NULL, files jsonb NOT NULL,
+            PRIMARY KEY(batch_id, part))""")
+        cur.execute("""SELECT fingerprint,lower_id,upper_id,row_count,files
+                       FROM ads_dlt_backfill WHERE batch_id=%s ORDER BY part""", (run,))
+        history = cur.fetchall()
+        if not history:
+            with engine.connect() as conn:
+                lo, high = conn.execute(filtered(select(func.min(key), func.max(key)))).one()
+            if lo is None:
+                return False
+            cur.execute("INSERT INTO ads_dlt_backfill VALUES (%s,0,%s,%s,%s,0,'{}')",
+                        (run, fingerprint, lo, high + 1))
+            history = [(fingerprint, lo, high + 1, 0, {})]
+        if history[0][0] != fingerprint:
+            raise ValueError("分片任务定义或过滤参数发生变化，请使用新的 runKey")
+        stop = int(history[0][2])
+        start = int(history[-1][2] if len(history) > 1 else history[0][1])
+        manifest = {}
+        total = 0
+        previous = int(history[0][1])
+        for version, lower, upper, count, files in history[1:]:
+            if version != fingerprint or lower != previous or not lower < upper <= stop or not files:
+                raise RuntimeError("PG 分片记录不连续或任务定义不一致")
+            previous = upper
+            manifest.update(files)
+            total += count
+        part = len(history)
+        while start < stop:
+            # Seek the next actual key, including sparse and negative key domains.
+            stmt = select(key).where(key >= start, key < stop).order_by(key).offset(size).limit(1)
+            with engine.connect() as conn:
+                boundary = conn.scalar(filtered(stmt))
+            end = stop if boundary is None else boundary
+            attempt = cfg["bucket_url"] + "/parts/" + uuid.uuid4().hex
+            cursor = dlt.sources.incremental(pk, initial_value=start, end_value=end)
+            resource = sql_table(credentials=engine, table=table, schema=schema,
+                                 incremental=cursor, query_adapter_callback=filtered,
+                                 reflection_level="minimal", resolve_foreign_keys=False)
+            output = mapped_resource(resource, mappings, effective_pk)
+            with tempfile.TemporaryDirectory() as scratch:
+                pipe = dlt.pipeline(pipeline_name=cfg["pipeline_name"], pipelines_dir=scratch,
+                                    destination=dlt.destinations.filesystem(bucket_url=attempt),
+                                    dataset_name="data")
+                info = pipe.run(output, loader_file_format="parquet")
+                info.raise_on_failed_jobs()
+                counts = pipe.last_trace.last_normalize_info.row_counts
+                root = pipe.default_schema.naming.normalize_table_identifier(output.name)
+                rows = counts.get(root, 0)
+            objects = fs.find(attempt + "/data/" + root, detail=True)
+            files = {path.split("/", 1)[1]: obj["Size"] for path, obj in objects.items()
+                     if path.endswith(".parquet") and "/_dlt_" not in path}
+            if not files or not rows or (boundary is not None and rows != size):
+                raise RuntimeError("回填分片行数或文件异常，请检查源表是否变化")
+            cur.execute("INSERT INTO ads_dlt_backfill VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                        (run, part, fingerprint, start, end, rows, json.dumps(files)))
+            manifest.update(files)
+            total += rows
+            print("ADS_DLT_PROGRESS " + json.dumps({"rows": total, "part": part}), flush=True)
+            start, part = end, part + 1
+        with open(os.path.join(os.path.dirname(sys.argv[1]), "manifest.json"), "w") as out:
+            json.dump(manifest, out)
+        print("ADS_DLT_RESULT " + json.dumps({"rows_yielded": total, "load_packages": []}))
+        return True
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: dlt_runner.py <config.json>", file=sys.stderr)
@@ -423,7 +594,6 @@ def main() -> int:
             dataset_name=dataset_name,
             pipelines_dir=cfg["pipelines_dir"],
             dev_mode=False,
-            full_refresh=False,
         )
         info = pipeline.run(src, loader_file_format="parquet")
         packages = [
@@ -459,6 +629,16 @@ def main() -> int:
     watermark = cfg.get("watermark") or ""
 
     active_mappings, effective_pk = build_active_mappings(cfg.get("column_mappings") or [], pk)
+
+    if mode == "incremental" and cursor and family in ("postgresql", "mysql", "sqlserver"):
+        sql_incremental(cfg, engine, schema, table, pk, cursor, active_mappings, effective_pk)
+        return 0
+    if cfg.get("checkpoint_id") and mode == "full":
+        if sql_backfill(cfg, engine, schema, table, pk, active_mappings, effective_pk):
+            return 0
+        # Unpartitionable sources use a fresh, isolated single load.
+        cfg["bucket_url"] += "/parts/" + uuid.uuid4().hex
+        cfg["pipelines_dir"] = os.path.dirname(sys.argv[1])
 
     preparer = engine.dialect.identifier_preparer
     q_schema = preparer.quote(schema)
@@ -554,9 +734,17 @@ def main() -> int:
         dataset_name=dataset_name,
         pipelines_dir=cfg["pipelines_dir"],
         dev_mode=False,
-        full_refresh=False,
     )
     info = pipeline.run(rows(), loader_file_format="parquet")
+    info.raise_on_failed_jobs()
+    if cfg.get("checkpoint_id"):
+        import s3fs
+        fs = s3fs.S3FileSystem(endpoint_url=os.getenv("AWS_ENDPOINT_URL"))
+        objects = fs.find(bucket_url + "/data", detail=True)
+        files = {path.split("/", 1)[1]: obj["Size"] for path, obj in objects.items()
+                 if path.endswith(".parquet") and "/_dlt_" not in path}
+        with open(os.path.join(os.path.dirname(sys.argv[1]), "manifest.json"), "w") as out:
+            json.dump(files, out)
     packages = []
     for pkg in (info.load_packages or []):
         packages.append({"load_id": getattr(pkg, "load_id", ""), "state": str(getattr(pkg, "state", ""))})

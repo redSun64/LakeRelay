@@ -46,7 +46,7 @@ func TestOLakePostgresEndToEnd(t *testing.T) {
 	dl := ducklake.NewManager(st, dataDir)
 	eng.PinResolver = dl
 	mgr := NewManager(st, eng, dl, dataDir)
-	mgr.OLake = OLakeConfig{Engine: "olake", PostgresBin: bin}
+	mgr.OLake = OLakeConfig{PostgresBin: bin}
 
 	ws, err := st.GetWorkspace(ctx, "default")
 	if err != nil {
@@ -192,7 +192,7 @@ func TestOLakeMySQLEndToEnd(t *testing.T) {
 	dl := ducklake.NewManager(st, dataDir)
 	eng.PinResolver = dl
 	mgr := NewManager(st, eng, dl, dataDir)
-	mgr.OLake = OLakeConfig{Engine: "olake", MySQLBin: bin}
+	mgr.OLake = OLakeConfig{MySQLBin: bin}
 
 	ws, err := st.GetWorkspace(ctx, "default")
 	if err != nil {

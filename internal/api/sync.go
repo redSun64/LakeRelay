@@ -218,7 +218,8 @@ func validateSyncJob(j model.SyncJob, conn model.Connection) error {
 
 func (s *Server) syncRunner() *sync.Runner {
 	return &sync.Runner{
-		Store: s.store, Engine: s.engine, DataDir: s.cfg.DataDir, DuckLake: s.duckLake,
+		Manual: true,
+		Store:  s.store, Engine: s.engine, DataDir: s.cfg.DataDir, DuckLake: s.duckLake,
 		OnProgress: func(wsID string, ev map[string]any) {
 			s.hub.Publish(wsID, "sync_progress", ev)
 		},

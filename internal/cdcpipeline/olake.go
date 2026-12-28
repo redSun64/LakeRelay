@@ -33,8 +33,6 @@ const (
 // OLakeConfig controls how Manager dispatches CDC capture through OLake Go
 // driver binaries (github.com/datazip-inc/olake-go, Apache-2.0).
 type OLakeConfig struct {
-	// Engine selects CDC backend: "auto" (default), "olake", or "native".
-	Engine       string
 	SyncInterval time.Duration
 	BinDir       string
 	PostgresBin  string
@@ -44,7 +42,7 @@ type OLakeConfig struct {
 }
 
 // olakeCheckpoint wraps the opaque OLake state.json inside cdc_jobs.published_position
-// so checkpoint advancement commits in the exact same SQLite transaction as
+// so checkpoint advancement commits in the exact same control database transaction as
 // ducklake_publications, asset_versions, and cdc_batches.
 type olakeCheckpoint struct {
 	Engine   string          `json:"engine"`
@@ -55,10 +53,6 @@ type olakeCheckpoint struct {
 
 func (c OLakeConfig) normalized() OLakeConfig {
 	out := c
-	out.Engine = strings.ToLower(strings.TrimSpace(out.Engine))
-	if out.Engine == "" {
-		out.Engine = "auto"
-	}
 	if out.SyncInterval <= 0 {
 		out.SyncInterval = DefaultOLakeSyncInterval
 	}
@@ -107,26 +101,6 @@ func (c OLakeConfig) ResolveBinary(family string) (string, error) {
 		return p, nil
 	}
 	return "", fmt.Errorf("未找到 OLake 驱动 %s（可通过 ADS_OLAKE_BIN_DIR 或 ADS_OLAKE_%s_BIN 指定）", defaultName, strings.ToUpper(driver))
-}
-
-func (c OLakeConfig) shouldUseOLake(family string) (string, bool, error) {
-	cfg := c.normalized()
-	switch cfg.Engine {
-	case "native":
-		return "", false, nil
-	case "olake":
-		bin, err := cfg.ResolveBinary(family)
-		if err != nil {
-			return "", false, err
-		}
-		return bin, true, nil
-	default: // "auto"
-		bin, err := cfg.ResolveBinary(family)
-		if err != nil {
-			return "", false, nil
-		}
-		return bin, true, nil
-	}
 }
 
 func encodeOLakeCheckpoint(family string, stateBytes []byte) (string, error) {
@@ -732,6 +706,8 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 			return err
 		}
 		syncArgs = append(syncArgs, "--state", statePath)
+	} else if prevPos != "" {
+		return fmt.Errorf("无法从非 OLake 位点恢复")
 	} else {
 		mode = "snapshot"
 		_ = os.Remove(statePath)
@@ -827,7 +803,7 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 	files := []string{stagedFile}
 	inputHash := hashFiles(files)
 	batchKey := MakeBatchKey(job.ID, mode, prevPos, nextPos, []byte(inputHash))
-	batch := &WALBatch{
+	batch := &preparedBatch{
 		BatchKey:      batchKey,
 		Mode:          mode,
 		PositionStart: prevPos,
@@ -842,8 +818,8 @@ func (m *Manager) runOLakeCycle(ctx context.Context, wsID, jobID, binPath string
 
 	// Step 5: reuse existing DuckLake atomic publication + checkpoint confirmation.
 	// ConfirmCDCPublication writes published_position = nextPos (containing OLake state.json)
-	// in the exact same SQLite transaction as asset_versions and cdc_batches.
-	if err := m.applyPreparedBatch(ctx, ws, &job, nil, 0, batch, plan); err != nil {
+	// in the exact same control database transaction as asset_versions and cdc_batches.
+	if err := m.applyPreparedBatch(ctx, ws, &job, batch, plan); err != nil {
 		return err
 	}
 	return nil

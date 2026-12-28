@@ -706,6 +706,15 @@ def build_definitions(releases: Union[List[Dict[str, Any]], Dict[str, Any]]) -> 
                         context.log.warning(f"Studio 连接尚未就绪（第 {net_try + 1} 次），1.5s 后重试建连: {exc}")
                         time.sleep(1.5)
                 if last_exc is not None or resp is None:
+                    # Keep the same run and exec_key. Only a lost Studio connection
+                    # warrants infrastructure retries independent of business retries.
+                    if (task.get("kind") == "sync"
+                            and isinstance(last_exc, requests.exceptions.ConnectionError)
+                            and not isinstance(last_exc, requests.exceptions.SSLError)):
+                        raise dg.RetryRequested(
+                            max_retries=max(5, int(task.get("maxRetries") or 0)),
+                            seconds_to_wait=10,
+                        ) from last_exc
                     raise Failure(description=f"调用 Studio 内部执行接口失败: {last_exc}") from last_exc
 
                 data: Dict[str, Any] = {}

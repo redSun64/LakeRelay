@@ -34,7 +34,6 @@ type Config struct {
 	DagsterLocationName   string
 	DagsterInternalToken  string
 	EnableTestFaults      bool
-	CDCEngine             string
 	CDCSyncInterval       time.Duration
 	OLakeBinDir           string
 	OLakePostgresBin      string
@@ -67,12 +66,6 @@ func Load() Config {
 		if d, err := time.ParseDuration(raw); err == nil && d >= 5*time.Second {
 			cdcInterval = d
 		}
-	}
-	cdcEngine := strings.ToLower(env("ADS_CDC_ENGINE", "auto"))
-	switch cdcEngine {
-	case "auto", "olake", "native":
-	default:
-		cdcEngine = "auto"
 	}
 	olakeBins := map[string]string{}
 	for fam, key := range map[string]string{
@@ -142,7 +135,6 @@ func Load() Config {
 		DagsterLocationName:   env("ADS_DAGSTER_LOCATION_NAME", "ads_orchestrator"),
 		DagsterInternalToken:  os.Getenv("ADS_DAGSTER_INTERNAL_TOKEN"),
 		EnableTestFaults:      os.Getenv("ADS_ENABLE_TEST_FAULTS") == "1",
-		CDCEngine:             cdcEngine,
 		CDCSyncInterval:       cdcInterval,
 		OLakeBinDir:           env("ADS_OLAKE_BIN_DIR", ""),
 		OLakePostgresBin:      env("ADS_OLAKE_POSTGRES_BIN", ""),

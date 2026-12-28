@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 var dltRunnerScript string
 
 type Runner struct {
+	Manual           bool // Studio API only. Dagster owns retries for its runs.
 	Snapshot         *model.SyncJob
 	PinRuntimeState  bool // True only for retries (pinned start watermark/asset) or isolated backfill copies.
 	RunContext       *model.RunContext
@@ -213,6 +215,10 @@ func chooseRunKey(store_ *store.Store, ctx context.Context, job model.SyncJob, r
 		return requested, b, reuse, nil
 	}
 	latest, err := store_.GetLatestSyncBatch(ctx, job.ID)
+	if err == nil && job.Mode == "full" && job.StorageMode == "s3" && store_.Driver() == "postgres" &&
+		(latest.Status == "running" || latest.Status == "failed") && len(latest.Files) == 0 && latest.StagingPath != "" {
+		return latest.RunKey, latest, false, nil
+	}
 	if err == nil && latest.Status != "confirmed" && len(latest.Files) > 0 {
 		return latest.RunKey, latest, true, nil
 	}
@@ -308,12 +314,46 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	batch.ProgressRows = 0
 	batch.DurationMs = 0
 	batch.StorageMode = job.StorageMode
-	if saved, uerr := r.Store.UpsertSyncBatch(ctx, batch); uerr == nil {
-		batch = saved
+	backfill := job.Mode == "full" && job.StorageMode == "s3" && r.Store.Driver() == "postgres" &&
+		(family == model.FamilyPostgreSQL || family == model.FamilyMySQL || family == model.FamilySQLServer)
+	if backfill && !reuse {
+		batch.StagingPath = pathJoin(strings.Trim(job.S3Prefix, "/"), "staging", sanitizeName(job.ID), sanitizeName(runKey))
+		batch.Status = "running"
+	}
+	batch, err = r.Store.UpsertSyncBatch(ctx, batch)
+	if err != nil {
+		return RunOutcome{}, err
+	}
+	if r.Manual && backfill {
+		clear, e := r.trackManual(ctx, job, batch)
+		if e != nil {
+			return RunOutcome{}, e
+		}
+		defer clear()
 	}
 	r.emitProgress(wsID, job.ID, runKey, "preflight", "running", 0, started, "正在校验源连接与凭据…")
 
 	if reuse {
+		if job.StorageMode == "s3" {
+			remote, e := r.resolveS3(ctx, job)
+			if e != nil {
+				return RunOutcome{}, e
+			}
+			for i, f := range batch.Files {
+				if f.Key == "" {
+					return RunOutcome{}, fmt.Errorf("暂存文件缺少 S3 key")
+				}
+				dest := filepath.Join(jobRoot, "staging", runKey, "remote", fmt.Sprintf("%03d_%s", i, filepath.Base(f.Key)))
+				if e = remote.Download(ctx, f.Key, dest); e != nil {
+					return RunOutcome{}, e
+				}
+				st, e := os.Stat(dest)
+				if e != nil || st.Size() != f.SizeBytes {
+					return RunOutcome{}, fmt.Errorf("S3 暂存文件大小不匹配")
+				}
+				batch.Files[i].Path = dest
+			}
+		}
 		return r.publishStaged(ctx, job, conn, batch, runKey, jobRoot, true)
 	}
 
@@ -334,8 +374,10 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 		if err := os.MkdirAll(localStagingDir, 0o755); err != nil {
 			return RunOutcome{}, err
 		}
-		if s3clean, err := r.resolveS3(ctx, job); err == nil {
-			_ = s3clean.DeletePrefix(ctx, s3Prefix)
+		if !backfill {
+			if s3clean, err := r.resolveS3(ctx, job); err == nil {
+				_ = s3clean.DeletePrefix(ctx, s3Prefix+"/")
+			}
 		}
 	}
 
@@ -448,6 +490,15 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 		cfg["filter_params"] = compiledFilter.NamedArgs
 		cfg["filter_param_types"] = compiledFilter.ArgTypes
 	}
+	timeout := 10 * time.Minute
+	if backfill {
+		cfg["checkpoint_id"] = batch.ID
+		env["ADS_DB_DSN"] = os.Getenv("ADS_DB_DSN")
+		if size := os.Getenv("ADS_BACKFILL_ROWS"); size != "" {
+			env["ADS_BACKFILL_ROWS"] = size
+		}
+		timeout = 24 * time.Hour
+	}
 	cfgBytes, _ := json.MarshalIndent(cfg, "", "  ")
 	cfgPath := filepath.Join(scriptDir, "config.json")
 	if err := os.WriteFile(cfgPath, cfgBytes, 0o600); err != nil {
@@ -474,8 +525,8 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 			}
 		}
 	}
-	runnerRes := runner.RunStream(ctx, 10*time.Minute, scriptDir, runner.SafeEnv(env), onLine, py, scriptPath, cfgPath)
-	logText := runner.Redact(strings.TrimSpace(runnerRes.Stdout+"\n"+runnerRes.Stderr), []string{password, env["AWS_SECRET_ACCESS_KEY"]})
+	runnerRes := runner.RunStream(ctx, timeout, scriptDir, runner.SafeEnv(env), onLine, py, scriptPath, cfgPath)
+	logText := runner.Redact(strings.TrimSpace(runnerRes.Stdout+"\n"+runnerRes.Stderr), []string{password, env["AWS_SECRET_ACCESS_KEY"], env["ADS_DB_DSN"]})
 	if runnerRes.ExitCode != 0 {
 		if ctx.Err() != nil {
 			msg := "同步任务已被用户中止"
@@ -508,7 +559,7 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 		if err != nil {
 			return r.finishFailed(ctx, job, batch, "failed", err.Error(), logText, jobRoot)
 		}
-		objs, err := s3.List(ctx, s3Prefix)
+		objs, err := stagingObjects(ctx, s3, s3Prefix, scriptDir, backfill)
 		if err != nil {
 			return r.finishFailed(ctx, job, batch, "failed", "列举 S3 暂存文件失败: "+err.Error(), logText, jobRoot)
 		}
@@ -522,7 +573,10 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 			if err := s3.Download(ctx, obj.Key, localPath); err != nil {
 				return r.finishFailed(ctx, job, batch, "failed", "下载 S3 暂存文件失败: "+err.Error(), logText, jobRoot)
 			}
-			st, _ := os.Stat(localPath)
+			st, statErr := os.Stat(localPath)
+			if statErr != nil || st.Size() != obj.Size {
+				return r.finishFailed(ctx, job, batch, "failed", "S3 暂存文件大小不匹配", logText, jobRoot)
+			}
 			stagedFiles = append(stagedFiles, model.SyncFile{Path: localPath, Key: obj.Key, SizeBytes: st.Size()})
 			localFiles = append(localFiles, localPath)
 		}
@@ -577,9 +631,14 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	batch.LogText = logText
 	batch.Status = "staged"
 	batch.WatermarkStart = job.ConfirmedWatermark
-	// Compute watermark end from staged snapshot using mapped cursor column name.
+	// Only promote dlt's candidate cursor in the existing publication transaction.
 	effCursor := effectiveCursorField(job)
-	if effCursor != "" && len(localFiles) > 0 {
+	if job.Mode == "incremental" && effCursor != "" && (family == model.FamilyPostgreSQL || family == model.FamilyMySQL || family == model.FamilySQLServer) {
+		value, e := os.ReadFile(filepath.Join(scriptDir, "cursor.json"))
+		if e != nil || json.Unmarshal(value, &batch.WatermarkEnd) != nil || batch.WatermarkEnd == "" {
+			return r.finishFailed(ctx, job, batch, "failed", "dlt 未返回增量游标", logText, jobRoot)
+		}
+	} else if effCursor != "" && len(localFiles) > 0 {
 		wm, err := r.Engine.ScalarString(ctx, localFiles, `MAX("`+strings.ReplaceAll(effCursor, `"`, `""`)+`")`)
 		if err == nil && wm != "" && wm != "<nil>" {
 			batch.WatermarkEnd = wm
@@ -588,6 +647,13 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	batch.RowCount = 0
 	if _, _, count, err := r.Engine.InspectParquetFiles(ctx, localFiles, 1); err == nil {
 		batch.RowCount = count
+	}
+	if backfill {
+		expected := parseDLTRowsYielded(runnerRes.Stdout)
+		if expected < 0 || batch.RowCount != expected {
+			batch.Files = nil
+			return r.finishFailed(ctx, job, batch, "failed", fmt.Sprintf("分片清单行数 %d 与 Parquet 行数 %d 不符", expected, batch.RowCount), logText, jobRoot)
+		}
 	}
 	batch.ProgressRows = batch.RowCount
 	batch.DurationMs = time.Since(started).Milliseconds()
@@ -606,6 +672,30 @@ func (r *Runner) Run(ctx context.Context, wsID, jobID, requestedRunKey string) (
 	_ = r.Store.UpdateSyncJobRuntime(ctx, wsID, job.ID, "running", model.NowISO(), "", "", "")
 	_ = loadIDs
 	return r.publishStaged(ctx, job, conn, batch, runKey, jobRoot, false)
+}
+
+// A killed dlt load can leave objects in S3. Never discover backfill inputs by listing the prefix.
+func stagingObjects(ctx context.Context, s3 *storage.S3Store, prefix, dir string, backfill bool) ([]storage.Object, error) {
+	if !backfill {
+		return s3.List(ctx, prefix+"/")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	var files map[string]int64
+	if err = json.Unmarshal(raw, &files); err != nil {
+		return nil, err
+	}
+	objects := make([]storage.Object, 0, len(files))
+	for key, size := range files {
+		if !strings.HasPrefix(key, prefix+"/parts/") || !strings.HasSuffix(key, ".parquet") || size <= 0 {
+			return nil, fmt.Errorf("非法回填分片")
+		}
+		objects = append(objects, storage.Object{Key: key, Size: size})
+	}
+	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
+	return objects, nil
 }
 
 func elapsedSince(t time.Time) time.Duration { return time.Since(t) }

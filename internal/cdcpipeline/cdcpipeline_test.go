@@ -1,8 +1,6 @@
 package cdcpipeline
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/redSun64/LakeRelay/internal/model"
@@ -63,50 +61,6 @@ func TestFoldEventsCompositePKAndNull(t *testing.T) {
 	}
 }
 
-func TestWALAppendReadPruneAndTruncateTail(t *testing.T) {
-	dir := t.TempDir()
-	w, err := OpenWAL(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var seqs []int64
-	for i := 0; i < 3; i++ {
-		b := &WALBatch{BatchKey: MakeBatchKey("job", "incremental", "s", "e", []byte{byte(i)}), Mode: "incremental"}
-		seq, err := w.Append(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		seqs = append(seqs, seq)
-	}
-	w2, err := OpenWAL(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recs, err := w2.ReadAll()
-	if err != nil || len(recs) != 3 {
-		t.Fatalf("want 3 records, got %d err=%v", len(recs), err)
-	}
-	if recs[2].Seq != 3 || recs[0].Batch.BatchKey != recs[0].Batch.BatchKey {
-		t.Fatalf("unexpected records: %#v", recs)
-	}
-	if err := w2.PruneUpTo(2); err != nil {
-		t.Fatal(err)
-	}
-	recs, _ = w2.ReadAll()
-	if len(recs) != 1 || recs[0].Seq != 3 {
-		t.Fatalf("prune failed: %#v", recs)
-	}
-	// Simulate a crash that left a partial trailing frame.
-	path := filepath.Join(dir, "000000000004.wal")
-	if err := os.WriteFile(path, []byte{0, 0, 0, 10, 1, 2, 3}, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	recs, err = w.ReadAll()
-	if err != nil || len(recs) != 1 {
-		t.Fatalf("partial tail should be discarded, recs=%d err=%v", len(recs), err)
-	}
-}
-
 func TestPKKeyStable(t *testing.T) {
 	k1 := PKKey(map[string]any{"a": int64(1), "b": "x"}, []string{"a", "b"})
 	k2 := PKKey(map[string]any{"b": "x", "a": int64(1)}, []string{"a", "b"})
@@ -136,12 +90,6 @@ func TestPostgresTypeMappingAndText(t *testing.T) {
 		if got := pgTypeToDuck(in); got != want {
 			t.Errorf("pgTypeToDuck(%s)=%s want %s", in, got, want)
 		}
-	}
-	if v := convertPGText("42", "BIGINT"); v != int64(42) {
-		t.Errorf("bigint conversion: %#v", v)
-	}
-	if v := convertPGText("t", "BOOLEAN"); v != true {
-		t.Errorf("bool conversion: %#v", v)
 	}
 }
 

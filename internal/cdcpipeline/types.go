@@ -25,16 +25,13 @@ type Event struct {
 	Row map[string]any `json:"row,omitempty"`
 }
 
-// WALBatch is the durable unit written to the per-job WAL before it is applied
-// to DuckLake. Incremental batches carry events; snapshot batches reference
-// already staged Parquet files.
-type WALBatch struct {
+// preparedBatch contains the OLake output and its proposed checkpoint.
+type preparedBatch struct {
 	BatchKey      string         `json:"batchKey"`
 	Mode          string         `json:"mode"` // snapshot | incremental
 	PositionStart string         `json:"positionStart"`
 	PositionEnd   string         `json:"positionEnd"`
 	Columns       []model.Column `json:"columns"`
-	Events        []Event        `json:"events,omitempty"`
 	Files         []string       `json:"files,omitempty"`
 	StagingDir    string         `json:"stagingDir,omitempty"`
 	RowCount      int64          `json:"rowCount"`

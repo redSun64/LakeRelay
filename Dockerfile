@@ -78,7 +78,6 @@ ENV PATH=/opt/ads-venv/bin:$PATH \
     ADS_DBT_BIN=/opt/ads-venv/bin/dbt \
     ADS_PYTHON_BIN=/opt/ads-venv/bin/python3 \
     ADS_DUCKDB_EXTENSION_DIR=/opt/ads-duckdb-ext \
-    ADS_CDC_ENGINE=auto \
     ADS_CDC_SYNC_INTERVAL=5m
 VOLUME ["/data"]
 EXPOSE 8080

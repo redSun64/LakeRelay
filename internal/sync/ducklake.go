@@ -279,7 +279,10 @@ func (r *Runner) publishStagedDuckLake(ctx context.Context, ws model.Workspace, 
 			return RunOutcome{}, err
 		}
 	}
-	_ = reused
+	if reused && job.StorageMode == "s3" && len(pub.Entries) == 1 {
+		// Input and candidate hashes were checked above. The new pod has a different scratch root.
+		pub.Entries[0].CandidateFiles = localFiles
+	}
 	if r.BeforeCommitHook != nil {
 		r.BeforeCommitHook("sync_writing")
 	}

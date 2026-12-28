@@ -100,7 +100,6 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	}
 	s.cdc = cdcpipeline.NewManager(st, eng, dl, cfg.DataDir)
 	s.cdc.OLake = cdcpipeline.OLakeConfig{
-		Engine:       cfg.CDCEngine,
 		SyncInterval: cfg.CDCSyncInterval,
 		BinDir:       cfg.OLakeBinDir,
 		PostgresBin:  cfg.OLakePostgresBin,
@@ -110,6 +109,7 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 	s.identity = newIdentity(st.DB())
 	s.mux = s.routes()
 	s.cdc.StartAll(context.Background())
+	s.resumeManualSyncs()
 	return s
 }
 
