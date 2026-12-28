@@ -15,8 +15,7 @@ storage:
       password:
         env: DAGSTER_PG_PASSWORD
       params:
-        options:
-          env: DAGSTER_PG_OPTIONS
+        options: "-csearch_path=dagster"
 
 run_coordinator:
   module: dagster._core.run_coordinator
