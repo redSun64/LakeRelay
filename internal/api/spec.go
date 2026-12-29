@@ -59,6 +59,7 @@ func (s *Server) workspaceBundle(ctx context.Context, ws model.Workspace) (map[s
 		})
 	}
 	tools, _ := s.store.ListTools(ctx, ws.ID)
+	apps, _ := s.store.Charts(ctx, ws.ID)
 	endpoints, _ := s.store.ListEndpoints(ctx, ws.ID)
 	return map[string]any{
 		"apiVersion": "ads.io/v1",
@@ -73,6 +74,7 @@ func (s *Server) workspaceBundle(ctx context.Context, ws model.Workspace) (map[s
 		"models":     modelsList,
 		"workflows":  workflows,
 		"tools":      tools,
+		"apps":       apps,
 		"endpoints":  endpoints,
 		"generatedAt": model.NowISO(),
 	}, nil

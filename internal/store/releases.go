@@ -269,6 +269,59 @@ func (s *Store) GetReleaseSnapshot(ctx context.Context, wsID, releaseID string) 
 	return r, rs, nil
 }
 
+// RestoreRelease inserts an imported release snapshot and makes it current.
+// When the source version already exists in the workspace a fresh v1.N.0
+// version number is assigned.
+func (s *Store) RestoreRelease(ctx context.Context, wsID string, rel model.Release, snap model.ReleaseSnapshot) (model.Release, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Release{}, err
+	}
+	defer tx.Rollback()
+	version := strings.TrimSpace(rel.Version)
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE workspace_id = ? AND version = ?`, wsID, version).Scan(&n); err != nil {
+		return model.Release{}, err
+	}
+	if version == "" || n > 0 {
+		maxNum := 0
+		rows, err := tx.QueryContext(ctx, `SELECT version FROM releases WHERE workspace_id = ?`, wsID)
+		if err != nil {
+			return model.Release{}, err
+		}
+		for rows.Next() {
+			var v string
+			_ = rows.Scan(&v)
+			var major, minor int
+			if _, err := fmt.Sscanf(v, "v%d.%d.0", &major, &minor); err == nil && minor > maxNum {
+				maxNum = minor
+			}
+		}
+		rows.Close()
+		version = fmt.Sprintf("v1.%d.0", maxNum+1)
+	}
+	snap.Version = version
+	if snap.CreatedAt == "" {
+		snap.CreatedAt = model.NowISO()
+	}
+	snapJSON, _ := json.Marshal(snap)
+	now := model.NowISO()
+	relID := NewID("rel")
+	if _, err := tx.ExecContext(ctx, `UPDATE releases SET is_current = 0 WHERE workspace_id = ?`, wsID); err != nil {
+		return model.Release{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO releases (id, workspace_id, version, summary, author, snapshot_json, created_at, is_current) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+		relID, wsID, version, rel.Summary, rel.Author, string(snapJSON), now); err != nil {
+		return model.Release{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Release{}, err
+	}
+	return model.Release{ID: relID, WorkspaceID: wsID, Version: version, Summary: rel.Summary, Author: rel.Author, CreatedAt: now, IsCurrent: true, Snapshot: snapJSON}, nil
+}
+
 func (s *Store) RollbackRelease(ctx context.Context, wsID, releaseID string) (model.Release, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

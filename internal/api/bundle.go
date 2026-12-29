@@ -43,8 +43,21 @@ type BundleInclude struct {
 	RawAssetData bool `json:"rawAssetData"`
 	Workflows    bool `json:"workflows"`
 	Tools        bool `json:"tools"`
+	Apps         bool `json:"apps"`
 	Endpoints    bool `json:"endpoints"`
 	SavedQueries bool `json:"savedQueries"`
+	Releases     bool `json:"releases"`
+}
+
+// BundleRelease carries the current MCP publish snapshot together with the
+// exact tool versions it references so MCP endpoints stay callable after import.
+type BundleRelease struct {
+	Version      string                `json:"version"`
+	Summary      string                `json:"summary"`
+	Author       string                `json:"author"`
+	CreatedAt    string                `json:"createdAt,omitempty"`
+	Snapshot     model.ReleaseSnapshot `json:"snapshot"`
+	ToolVersions []model.ToolVersion   `json:"toolVersions"`
 }
 
 type BundleTableOption struct {
@@ -224,7 +237,7 @@ func sanitizeBundleConn(c model.Connection) map[string]any {
 func sanitizeBundleEndpoint(ep model.Endpoint) map[string]any {
 	return map[string]any{
 		"id": ep.ID, "name": ep.Name, "slug": ep.Slug,
-		"description": ep.Description, "toolIds": ep.ToolIDs,
+		"description": ep.Description, "toolIds": ep.ToolIDs, "appIds": ep.AppIDs,
 		"authMode": ep.AuthMode, "publishedVersion": ep.PublishedVersion,
 		"credentialsStripped": true,
 	}
@@ -503,6 +516,18 @@ func (s *Server) runBundleExportJob(ctx context.Context, ws model.Workspace, exp
 		}
 		manifest.Counts["tools"] = len(list)
 	}
+	if req.Include.Apps {
+		list, err := s.store.Charts(ctx, ws.ID)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if err := writeJSONEntry("config/apps.json", list); err != nil {
+			fail(err)
+			return
+		}
+		manifest.Counts["apps"] = len(list)
+	}
 	if req.Include.Endpoints {
 		list, err := s.store.ListEndpoints(ctx, ws.ID)
 		if err != nil {
@@ -530,6 +555,33 @@ func (s *Server) runBundleExportJob(ctx context.Context, ws model.Workspace, exp
 			return
 		}
 		manifest.Counts["savedQueries"] = len(list)
+	}
+	if req.Include.Releases {
+		rel, snap, err := s.store.GetCurrentRelease(ctx, ws.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			fail(err)
+			return
+		}
+		if err == nil {
+			tvs := make([]model.ToolVersion, 0, len(snap.ToolVersions))
+			for _, tvID := range snap.ToolVersions {
+				if tv, terr := s.store.GetToolVersion(ctx, tvID); terr == nil {
+					tvs = append(tvs, tv)
+				}
+			}
+			sort.Slice(tvs, func(i, j int) bool {
+				if tvs[i].ToolID == tvs[j].ToolID {
+					return tvs[i].Version < tvs[j].Version
+				}
+				return tvs[i].ToolID < tvs[j].ToolID
+			})
+			payload := BundleRelease{Version: rel.Version, Summary: rel.Summary, Author: rel.Author, CreatedAt: rel.CreatedAt, Snapshot: snap, ToolVersions: tvs}
+			if err := writeJSONEntry("config/release.json", payload); err != nil {
+				fail(err)
+				return
+			}
+			manifest.Counts["releases"] = 1
+		}
 	}
 
 	var written int64
@@ -768,6 +820,9 @@ func (s *Server) buildBundleYAML(ctx context.Context, ws model.Workspace, req Bu
 	}
 	if !req.Include.Tools {
 		delete(bundle, "tools")
+	}
+	if !req.Include.Apps {
+		delete(bundle, "apps")
 	}
 	if !req.Include.Endpoints {
 		delete(bundle, "endpoints")
@@ -1113,6 +1168,22 @@ func (s *Server) buildBundlePreviewItems(ctx context.Context, wsID string, zr *z
 			items = append(items, BundlePreviewItem{Module: "tools", Name: t.Name, Action: act, Reason: reason})
 		}
 	}
+	existingApps, _ := s.store.Charts(ctx, wsID)
+	appNames := map[string]bool{}
+	for _, a := range existingApps {
+		appNames[strings.ToLower(a.Name)] = true
+	}
+	if apps, ok, _ := readZipJSON[[]model.Chart](zr, "config/apps.json"); ok {
+		for _, a := range apps {
+			act := "create"
+			reason := "绑定工具 " + a.ToolID
+			if appNames[strings.ToLower(a.Name)] {
+				act = "conflict"
+				reason = "同名应用已存在"
+			}
+			items = append(items, BundlePreviewItem{Module: "apps", Name: a.Name, Action: act, Reason: reason})
+		}
+	}
 	existingEP, _ := s.store.ListEndpoints(ctx, wsID)
 	epSlugs := map[string]bool{}
 	for _, e := range existingEP {
@@ -1144,6 +1215,19 @@ func (s *Server) buildBundlePreviewItems(ctx context.Context, wsID string, zr *z
 			}
 			items = append(items, BundlePreviewItem{Module: "savedQueries", Name: q.Name, Action: act, Reason: reason})
 		}
+	}
+	if br, ok, _ := readZipJSON[BundleRelease](zr, "config/release.json"); ok && (br.Version != "" || len(br.Snapshot.Endpoints) > 0) {
+		act := "create"
+		reason := "导入后恢复为当前 MCP 发布版本"
+		if _, _, err := s.store.GetCurrentRelease(ctx, wsID); err == nil {
+			act = "conflict"
+			reason = "已有当前发布版本，将创建新的当前发布"
+		}
+		name := br.Version
+		if name == "" {
+			name = "当前发布版本"
+		}
+		items = append(items, BundlePreviewItem{Module: "releases", Name: name, Action: act, Reason: reason})
 	}
 	return items
 }
@@ -1180,6 +1264,8 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	connIDMap := map[string]string{}
 	toolIDMap := map[string]string{}
+	assetPinMap := map[string]model.AssetPin{}
+	epSlugMap := map[string]string{}
 	results := map[string]int{}
 	skipped := map[string]int{}
 	warnings := []string{}
@@ -1266,6 +1352,9 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 			}
 			ex, has := byKey[strings.ToLower(schema+"."+targetName)]
 			if has && conflictMode == "skip" {
+				if pin, perr := s.assetPinFor(ctx, ws.ID, ex); perr == nil {
+					assetPinMap[entry.ID] = pin
+				}
 				skipped["assets"]++
 				continue
 			}
@@ -1273,10 +1362,16 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				targetName = targetName + suffix
 				has = false
 			}
-			if err := s.importBundleAsset(ctx, ws, entry, zf, schema, targetName, ex, has); err != nil {
+			newAssetID, err := s.importBundleAsset(ctx, ws, entry, zf, schema, targetName, ex, has)
+			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("导入资产 %s.%s 失败: %v", schema, targetName, err))
 				skipped["assets"]++
 				continue
+			}
+			if a, aerr := s.store.GetAsset(ctx, ws.ID, newAssetID); aerr == nil {
+				if pin, perr := s.assetPinFor(ctx, ws.ID, a); perr == nil {
+					assetPinMap[entry.ID] = pin
+				}
 			}
 			results["assets"]++
 		}
@@ -1503,7 +1598,56 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 8. Endpoints (no tokens imported)
+	// 8. MCP Apps (bindings remapped to imported tools; new IDs avoid PK collisions)
+	appIDMap := map[string]string{}
+	if allowMod("apps") {
+		if apps, ok, _ := readZipJSON[[]model.Chart](zr, "config/apps.json"); ok {
+			existing, _ := s.store.Charts(ctx, ws.ID)
+			byName := map[string]model.Chart{}
+			for _, a := range existing {
+				byName[strings.ToLower(a.Name)] = a
+			}
+			for _, a := range apps {
+				origID := a.ID
+				if mapped, ok := toolIDMap[a.ToolID]; ok {
+					a.ToolID = mapped
+				}
+				ex, has := byName[strings.ToLower(a.Name)]
+				if has && conflictMode == "skip" {
+					appIDMap[origID] = ex.ID
+					skipped["apps"]++
+					continue
+				}
+				if has && conflictMode == "overwrite" {
+					a.ID = ex.ID
+					a.Revision = ex.Revision
+					if saved, err := s.store.SaveChart(ctx, ws.ID, a); err == nil {
+						appIDMap[origID] = saved.ID
+						results["apps"]++
+					} else {
+						warnings = append(warnings, fmt.Sprintf("更新应用 %s 失败: %v", a.Name, err))
+						skipped["apps"]++
+					}
+					continue
+				}
+				if has && conflictMode == "rename" {
+					a.Name = a.Name + suffix
+				}
+				a.ID = ""
+				a.Revision = 0
+				if saved, err := s.store.SaveChart(ctx, ws.ID, a); err == nil {
+					appIDMap[origID] = saved.ID
+					byName[strings.ToLower(saved.Name)] = saved
+					results["apps"]++
+				} else {
+					warnings = append(warnings, fmt.Sprintf("创建应用 %s 失败: %v", a.Name, err))
+					skipped["apps"]++
+				}
+			}
+		}
+	}
+
+	// 9. Endpoints (no tokens imported)
 	if allowMod("endpoints") {
 		if eps, ok, _ := readZipJSON[[]model.Endpoint](zr, "config/endpoints.json"); ok {
 			existing, _ := s.store.ListEndpoints(ctx, ws.ID)
@@ -1512,6 +1656,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				bySlug[strings.ToLower(e.Slug)] = e
 			}
 			for _, e := range eps {
+				origSlug := e.Slug
 				e.WorkspaceID = ws.ID
 				remapped := make([]string, 0, len(e.ToolIDs))
 				for _, tid := range e.ToolIDs {
@@ -1522,14 +1667,25 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				e.ToolIDs = remapped
+				appRemapped := make([]string, 0, len(e.AppIDs))
+				for _, aid := range e.AppIDs {
+					if m, ok := appIDMap[aid]; ok {
+						appRemapped = append(appRemapped, m)
+					} else {
+						appRemapped = append(appRemapped, aid)
+					}
+				}
+				e.AppIDs = appRemapped
 				ex, has := bySlug[strings.ToLower(e.Slug)]
 				if has && conflictMode == "skip" {
+					epSlugMap[origSlug] = ex.Slug
 					skipped["endpoints"]++
 					continue
 				}
 				if has && conflictMode == "overwrite" {
 					e.ID = ex.ID
-					if _, err := s.store.UpdateEndpoint(ctx, e); err == nil {
+					if saved, err := s.store.UpdateEndpoint(ctx, e); err == nil {
+						epSlugMap[origSlug] = saved.Slug
 						results["endpoints"]++
 					} else {
 						skipped["endpoints"]++
@@ -1541,8 +1697,15 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					e.Slug = e.Slug + strings.ReplaceAll(suffix, "_", "-")
 				}
 				e.ID = store.NewID("ep")
-				if saved, err := s.store.CreateEndpoint(ctx, e); err == nil {
+				saved, err := s.store.CreateEndpoint(ctx, e)
+				// Slugs can also collide with a published endpoint in another workspace.
+				if !has && conflictMode == "rename" && errors.Is(err, store.ErrConflict) {
+					e.Slug += strings.ReplaceAll(suffix, "_", "-")
+					saved, err = s.store.CreateEndpoint(ctx, e)
+				}
+				if err == nil {
 					bySlug[strings.ToLower(saved.Slug)] = saved
+					epSlugMap[origSlug] = saved.Slug
 					results["endpoints"]++
 				} else {
 					warnings = append(warnings, fmt.Sprintf("创建端点 %s 失败: %v", e.Name, err))
@@ -1552,7 +1715,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 9. Saved Queries
+	// 10. Saved Queries
 	if allowMod("savedQueries") {
 		if qs, ok, _ := readZipJSON[[]model.SavedQuery](zr, "config/saved_queries.json"); ok {
 			existing, _ := s.store.ListSavedQueries(ctx, ws.ID)
@@ -1580,6 +1743,140 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 11. MCP release (current publish snapshot + exact tool versions)
+	if allowMod("releases") {
+		if br, ok, _ := readZipJSON[BundleRelease](zr, "config/release.json"); ok && (br.Version != "" || len(br.Snapshot.Endpoints) > 0) {
+			if _, _, err := s.store.GetCurrentRelease(ctx, ws.ID); err == nil && conflictMode == "skip" {
+				skipped["releases"]++
+			} else {
+				existingAssets, _ := s.store.ListAssets(ctx, ws.ID)
+				assetsByKey := map[string]model.Asset{}
+				for _, a := range existingAssets {
+					assetsByKey[strings.ToLower(a.Schema+"."+a.Name)] = a
+				}
+				resolvePin := func(p model.AssetPin) (model.AssetPin, bool) {
+					if np, ok := assetPinMap[p.AssetID]; ok {
+						return np, true
+					}
+					if a, err := s.store.GetAsset(ctx, ws.ID, p.AssetID); err == nil {
+						if np, perr := s.assetPinFor(ctx, ws.ID, a); perr == nil {
+							return np, true
+						}
+					}
+					if a, ok := assetsByKey[strings.ToLower(p.Schema+"."+p.Name)]; ok {
+						if np, perr := s.assetPinFor(ctx, ws.ID, a); perr == nil {
+							return np, true
+						}
+					}
+					return model.AssetPin{}, false
+				}
+				tvIDMap := map[string]string{}
+				for _, tv := range br.ToolVersions {
+					origID := tv.ID
+					if mapped, ok := toolIDMap[tv.ToolID]; ok {
+						tv.ToolID = mapped
+					}
+					pins := make([]model.AssetPin, 0, len(tv.Assets))
+					for _, p := range tv.Assets {
+						if np, ok := resolvePin(p); ok {
+							pins = append(pins, np)
+						} else {
+							warnings = append(warnings, fmt.Sprintf("发布工具版本 %s 引用的资产 %s 未能映射，已跳过该资产绑定", tv.Name, p.Name))
+						}
+					}
+					tv.Assets = pins
+					tv.ID = ""
+					saved, err := s.store.CreateToolVersion(ctx, ws.ID, tv)
+					if err == nil {
+						tvIDMap[origID] = saved.ID
+					} else {
+						warnings = append(warnings, fmt.Sprintf("恢复工具版本 %s 失败: %v", tv.Name, err))
+					}
+				}
+				eps, _ := s.store.ListEndpoints(ctx, ws.ID)
+				epBySlug := map[string]model.Endpoint{}
+				for _, e := range eps {
+					epBySlug[strings.ToLower(e.Slug)] = e
+				}
+				snap := br.Snapshot
+				newEndpoints := make([]model.ReleaseEndpoint, 0, len(snap.Endpoints))
+				for _, re := range snap.Endpoints {
+					targetSlug := strings.ToLower(re.Slug)
+					if mapped, ok := epSlugMap[strings.ToLower(re.Slug)]; ok {
+						targetSlug = strings.ToLower(mapped)
+					}
+					target, found := epBySlug[targetSlug]
+					if !found {
+						warnings = append(warnings, fmt.Sprintf("发布快照中的端点 %s 未导入，已从发布版本中移除", re.Slug))
+						continue
+					}
+					re.ID = target.ID
+					re.Slug = target.Slug
+					re.Name = target.Name
+					re.AuthMode = target.AuthMode
+					remappedTools := make([]string, 0, len(re.ToolIDs))
+					for _, tid := range re.ToolIDs {
+						if m, ok := toolIDMap[tid]; ok {
+							remappedTools = append(remappedTools, m)
+						} else {
+							remappedTools = append(remappedTools, tid)
+						}
+					}
+					re.ToolIDs = remappedTools
+					if len(re.Apps) > 0 {
+						apps := map[string]model.Chart{}
+						for tid, ch := range re.Apps {
+							ntid := tid
+							if m, ok := toolIDMap[tid]; ok {
+								ntid = m
+							}
+							ch.ToolID = ntid
+							if aid, ok := appIDMap[ch.ID]; ok {
+								ch.ID = aid
+							}
+							apps[ntid] = ch
+						}
+						re.Apps = apps
+					}
+					newEndpoints = append(newEndpoints, re)
+				}
+				snap.Endpoints = newEndpoints
+				if len(snap.Endpoints) == 0 {
+					warnings = append(warnings, "没有可恢复的发布端点，已跳过发布版本恢复")
+					skipped["releases"]++
+				} else {
+					newTVMap := map[string]string{}
+					for tid, tvid := range snap.ToolVersions {
+						ntid := tid
+						if m, ok := toolIDMap[tid]; ok {
+							ntid = m
+						}
+						if m, ok := tvIDMap[tvid]; ok {
+							newTVMap[ntid] = m
+						} else {
+							warnings = append(warnings, fmt.Sprintf("发布快照引用的工具版本 %s 未能恢复", tvid))
+						}
+					}
+					snap.ToolVersions = newTVMap
+					summary := br.Summary
+					if summary == "" {
+						summary = "导入恢复"
+					}
+					author := br.Author
+					if actor := principalFrom(r).Actor; actor != "" {
+						author = actor
+					}
+					if _, err := s.store.RestoreRelease(ctx, ws.ID, model.Release{Version: br.Version, Summary: summary, Author: author}, snap); err != nil {
+						warnings = append(warnings, fmt.Sprintf("恢复发布版本失败: %v", err))
+						skipped["releases"]++
+					} else {
+						results["releases"]++
+					}
+				}
+			}
+		}
+	}
+
 	s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "bundle_import", manifest.SourceSlug, 0,
 		fmt.Sprintf("导入迁移包（mode=%s）：created/updated=%v skipped=%v", conflictMode, results, skipped))
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1590,7 +1887,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entry BundleAssetEntry, zf *zip.File, schema, tableName string, existing model.Asset, exists bool) error {
+func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entry BundleAssetEntry, zf *zip.File, schema, tableName string, existing model.Asset, exists bool) (string, error) {
 	assetID := store.NewID("asset")
 	versionNum := 1
 	if exists {
@@ -1599,19 +1896,19 @@ func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entr
 	}
 	versionDir := filepath.Join(s.cfg.DataDir, "workspaces", ws.ID, "assets", assetID, fmt.Sprintf("v%d", versionNum))
 	if err := os.MkdirAll(versionDir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	stagePath := filepath.Join(versionDir, "data.parquet")
 	rc, err := zf.Open()
 	if err != nil {
 		_ = os.RemoveAll(versionDir)
-		return err
+		return "", err
 	}
 	out, err := os.Create(stagePath)
 	if err != nil {
 		_ = rc.Close()
 		_ = os.RemoveAll(versionDir)
-		return err
+		return "", err
 	}
 	h := sha256.New()
 	sizeBytes, err := io.Copy(io.MultiWriter(out, h), rc)
@@ -1619,7 +1916,7 @@ func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entr
 	_ = out.Close()
 	if err != nil {
 		_ = os.RemoveAll(versionDir)
-		return err
+		return "", err
 	}
 	candidateHash := hex.EncodeToString(h.Sum(nil))
 	versionID := store.NewID("ver")
@@ -1658,10 +1955,13 @@ func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entr
 			Entries: []model.DuckLakePublicationEntry{pubEntry}, Status: "pending",
 		}
 		if _, err := s.store.CreatePublication(ctx, pub); err != nil {
-			return err
+			return "", err
 		}
 		_, err := s.duckLake.PublishImportPublication(ctx, ws, pub)
-		return err
+		if err != nil {
+			return "", err
+		}
+		return assetID, nil
 	}
 
 	asset := model.Asset{
@@ -1682,9 +1982,24 @@ func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entr
 	}
 	if _, err := s.store.CreateAssetWithVersion(ctx, asset, ver); err != nil {
 		_ = os.RemoveAll(versionDir)
-		return err
+		return "", err
 	}
-	return nil
+	return assetID, nil
+}
+
+func (s *Server) assetPinFor(ctx context.Context, wsID string, a model.Asset) (model.AssetPin, error) {
+	if a.CurrentVersionID == "" {
+		return model.AssetPin{}, store.ErrNotFound
+	}
+	ver, err := s.store.GetAssetVersion(ctx, a.CurrentVersionID)
+	if err != nil {
+		return model.AssetPin{}, err
+	}
+	return model.AssetPin{
+		AssetID: a.ID, Name: a.Name, Schema: a.Schema,
+		Version: ver.Version, VersionID: ver.ID, Path: ver.StoragePath,
+		Files: ver.Files, Columns: ver.Columns, DuckLake: ver.DuckLake,
+	}, nil
 }
 
 func safeFilePart(s string) string {

@@ -228,6 +228,89 @@ func (s *Store) UpdateWorkspace(ctx context.Context, w model.Workspace) error {
 	return err
 }
 
+// workspaceDeleteOrder lists workspace-scoped tables from leaves to roots so
+// explicit deletion works on both SQLite and PostgreSQL regardless of FK
+// cascade ordering. Tables without a workspace_id foreign key are included.
+var workspaceDeleteOrder = []string{
+	"run_logs",
+	"run_steps",
+	"task_pause_windows",
+	"task_dependencies",
+	"task_instances",
+	"scheduled_tasks",
+	"workflow_cutovers",
+	"workflow_versions",
+	"workflows",
+	"dagster_execution_attempts",
+	"dagster_run_links",
+	"dagster_executions",
+	"dagster_manual_requests",
+	"dagster_releases",
+	"dagster_state",
+	"cdc_batches",
+	"cdc_jobs",
+	"sync_batches",
+	"sync_jobs",
+	"ducklake_publications",
+	"ducklake_catalog_state",
+	"model_builds",
+	"models",
+	"asset_versions",
+	"assets",
+	"mcp_apps",
+	"tool_versions",
+	"tools",
+	"endpoint_tokens",
+	"endpoints",
+	"releases",
+	"runs",
+	"change_requests",
+	"saved_queries",
+	"batch_publish_receipts",
+	"scheduler_cursors",
+	"audit_events",
+	"api_keys",
+	"credentials",
+	"workspace_members",
+	"connections",
+}
+
+// DeleteWorkspace permanently removes a workspace and all of its control-plane
+// records in one transaction. The built-in default workspace cannot be deleted.
+func (s *Store) DeleteWorkspace(ctx context.Context, wsID string) error {
+	if wsID == "" || wsID == "default" {
+		return ErrConflict
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspaces WHERE id = ?`, wsID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM task_instance_deps WHERE instance_id IN (SELECT id FROM task_instances WHERE workspace_id = ?)`, wsID); err != nil {
+		return err
+	}
+	for _, table := range workspaceDeleteOrder {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE workspace_id = ?`, wsID); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM workspaces WHERE id = ?`, wsID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
 var idCounter atomic.Uint64
 
 func NewID(prefix string) string {

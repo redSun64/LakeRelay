@@ -227,6 +227,36 @@ func (m *importManager) listJobs(wsID string) ([]ImportJob, map[string]bool, map
 	return out, seenRuns, hidden
 }
 
+func (m *importManager) hasActive(wsID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, j := range m.jobs {
+		if j.WorkspaceID == wsID && (j.Status == "queued" || j.Status == "running") {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *importManager) purgeWorkspace(wsID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, u := range m.uploads {
+		if u.WorkspaceID == wsID {
+			_ = os.Remove(u.FilePath)
+			delete(m.uploads, id)
+		}
+	}
+	for id, j := range m.jobs {
+		if j.WorkspaceID == wsID {
+			if j.RunID != "" {
+				delete(m.hidden, j.RunID)
+			}
+			delete(m.jobs, id)
+		}
+	}
+}
+
 func (m *importManager) deleteOrCancel(wsID, jobID string) (canceled bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

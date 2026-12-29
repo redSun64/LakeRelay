@@ -55,6 +55,13 @@ paths:
       summary: Update workspace metadata/autonomy policy
       responses:
         "200": { description: Updated }
+    delete:
+      summary: Permanently delete a workspace and all of its data (platform super admin only; default workspace is protected)
+      responses:
+        "200": { description: Deleted }
+        "403": { description: Forbidden }
+        "404": { description: Workspace not found }
+        "409": { description: Default workspace or workspace has running jobs }
   /api/workspaces/{ws}/events:
     parameters:
       - $ref: "#/components/parameters/ws"

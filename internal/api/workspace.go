@@ -3,7 +3,11 @@ package api
 import (
 	_ "embed"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -325,6 +329,104 @@ func (s *Server) handlePatchWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ws)
+}
+
+func safeWorkspaceDirName(id string) bool {
+	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, `/\\`) && filepath.Base(id) == id
+}
+
+func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+	ws := workspaceFrom(r)
+	p := principalFrom(r)
+	if p.KeyID != "" {
+		writeError(w, http.StatusForbidden, "forbidden", "工作空间 API 令牌不能删除工作空间")
+		return
+	}
+	if s.identity != nil {
+		u := s.current(r)
+		if u.ID == "" || u.Platform != 1 {
+			writeError(w, http.StatusForbidden, "forbidden", "仅平台超级管理员可以删除工作空间")
+			return
+		}
+	} else if !p.Local && !p.Admin {
+		writeError(w, http.StatusForbidden, "forbidden", "仅平台超级管理员可以删除工作空间")
+		return
+	}
+	if ws.ID == "default" || ws.Slug == "default" {
+		writeError(w, http.StatusConflict, "default_workspace", "内置默认工作空间不能删除")
+		return
+	}
+	ctx := r.Context()
+	db := s.store.DB()
+	checks := []struct{ label, query string }{
+		{"同步任务", `SELECT COUNT(*) FROM sync_jobs WHERE workspace_id=? AND status='running'`},
+		{"CDC 任务", `SELECT COUNT(*) FROM cdc_jobs WHERE workspace_id=? AND status='running'`},
+		{"运行实例", `SELECT COUNT(*) FROM runs WHERE workspace_id=? AND status IN ('running','queued','pending')`},
+		{"调度任务", `SELECT COUNT(*) FROM task_instances WHERE workspace_id=? AND status='running'`},
+		{"Dagster 执行", `SELECT COUNT(*) FROM dagster_executions WHERE workspace_id=? AND status='running'`},
+	}
+	for _, c := range checks {
+		var n int
+		if err := db.QueryRowContext(ctx, c.query, ws.ID).Scan(&n); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		if n > 0 {
+			writeError(w, http.StatusConflict, "workspace_busy", fmt.Sprintf("工作空间仍有运行中的%s（%d 个），请先停止或等待完成后再删除", c.label, n))
+			return
+		}
+	}
+	var busySync bool
+	if rows, err := db.QueryContext(ctx, `SELECT id FROM sync_jobs WHERE workspace_id=?`, ws.ID); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				if _, ok := s.syncCancels.Load(id); ok {
+					busySync = true
+				}
+			}
+		}
+		rows.Close()
+	}
+	if busySync {
+		writeError(w, http.StatusConflict, "workspace_busy", "工作空间仍有运行中的同步任务，请先停止或等待完成后再删除")
+		return
+	}
+	if s.imports != nil && s.imports.hasActive(ws.ID) {
+		writeError(w, http.StatusConflict, "workspace_busy", "工作空间仍有运行中的导入任务，请先取消或等待完成后再删除")
+		return
+	}
+	if s.cdc != nil {
+		if jobs, err := s.store.ListCDCJobs(ctx, ws.ID); err == nil {
+			for _, j := range jobs {
+				_ = s.cdc.StopJob(ctx, ws.ID, j.ID)
+			}
+		}
+	}
+	if s.bundles != nil {
+		for _, j := range s.bundles.list(ws.ID) {
+			s.bundles.cancelAndDelete(ws.ID, j.ID)
+		}
+	}
+	if err := s.store.DeleteWorkspace(ctx, ws.ID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "workspace_not_found", "工作空间不存在")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	if s.imports != nil {
+		s.imports.purgeWorkspace(ws.ID)
+	}
+	if safeWorkspaceDirName(ws.ID) {
+		wsDir := filepath.Join(s.cfg.DataDir, "workspaces", ws.ID)
+		if err := os.RemoveAll(wsDir); err != nil {
+			slog.Warn("remove workspace data dir", "workspace", ws.ID, "dir", wsDir, "err", err)
+		}
+	}
+	slog.Info("workspace deleted", "workspace", ws.ID, "slug", ws.Slug, "actor", p.Actor)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": ws.ID})
 }
 
 func (s *Server) handleRenameAssetFolder(w http.ResponseWriter, r *http.Request) {

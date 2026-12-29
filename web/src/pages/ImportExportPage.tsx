@@ -33,8 +33,10 @@ type IncludeState = {
   rawAssetData: boolean;
   workflows: boolean;
   tools: boolean;
+  apps: boolean;
   endpoints: boolean;
   savedQueries: boolean;
+  releases: boolean;
 };
 
 type TrimMode = "all" | "sample_10k" | "sample_100k" | "schema";
@@ -47,8 +49,10 @@ const MODULE_LABELS: Record<string, string> = {
   assets: "模型 / 资产数据",
   workflows: "DAG 编排",
   tools: "MCP 工具",
+  apps: "MCP Apps",
   endpoints: "MCP 端点",
   savedQueries: "已保存查询",
+  releases: "端点发布版本",
 };
 
 const INCLUDE_ITEMS: { key: keyof IncludeState; label: string; desc: string }[] = [
@@ -60,7 +64,9 @@ const INCLUDE_ITEMS: { key: keyof IncludeState; label: string; desc: string }[] 
   { key: "rawAssetData", label: "原始表数据（Parquet）", desc: "同步 / 导入的贴源表数据" },
   { key: "workflows", label: "DAG 编排", desc: "画布分组与依赖布局" },
   { key: "tools", label: "MCP 工具", desc: "参数化 SQL 工具定义" },
+  { key: "apps", label: "MCP Apps", desc: "工具绑定的图表应用配置" },
   { key: "endpoints", label: "MCP 端点", desc: "不含 Endpoint Token 明文" },
+  { key: "releases", label: "端点发布版本", desc: "当前 MCP 发布快照与工具版本，导入后端点可直接调用" },
   { key: "savedQueries", label: "已保存查询", desc: "SQL 编辑器常用查询" },
 ];
 
@@ -120,8 +126,10 @@ export function ImportExportPage() {
     rawAssetData: false,
     workflows: true,
     tools: true,
+    apps: true,
     endpoints: true,
     savedQueries: true,
+    releases: true,
   });
   const [tableTrims, setTableTrims] = useState<Record<string, TrimMode>>({});
   const [selectedAssetIds, setSelectedAssetIds] = useState<Record<string, boolean>>({});

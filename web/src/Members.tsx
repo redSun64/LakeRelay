@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Trash2,
   UserPlus,
   Users,
   ShieldCheck,
@@ -37,6 +38,8 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { SidebarMenuButton } from "@/components/ui/sidebar";
+import { askConfirm } from "@/components/confirm-dialog";
+import { useStudio } from "@/lib/store";
 import { Current, load, type User } from "./Account";
 
 type Space = { id: string; name: string; slug: string };
@@ -78,6 +81,7 @@ export function Switcher({
   change: (id: string) => void;
 }) {
   const { me } = useAccess(space.id);
+  const { production } = useStudio();
   const [open, toggle] = useState(false),
     [create, show] = useState(false),
     [query, search] = useState(""),
@@ -85,6 +89,34 @@ export function Switcher({
   const filtered = spaces.filter((s) =>
     (s.name + " " + s.slug).toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const canDelete = (s: Space) =>
+    production && s.id !== "default" && s.slug !== "default" && (!me || me.Platform === 1);
+  async function remove(s: Space) {
+    const ok = await askConfirm({
+      title: "删除工作空间",
+      description:
+        `确认永久删除工作空间「${s.name}」（${s.slug}）？\n` +
+        "该空间的数据源、资产、模型、工具、MCP Apps、端点、成员与审计记录将一并删除，且不可恢复。",
+      confirmLabel: "永久删除",
+      destructive: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await load("/api/workspaces/" + encodeURIComponent(s.id), "DELETE");
+      toast.success(`已删除工作空间「${s.name}」`);
+      toggle(false);
+      const next = spaces.find((x) => x.id !== s.id);
+      if (s.id === space.id && next) {
+        location.assign("/?ws=" + encodeURIComponent(next.id));
+      } else {
+        location.reload();
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "删除失败");
+      setBusy(false);
+    }
+  }
   return (
     <>
       <Popover
@@ -123,23 +155,37 @@ export function Switcher({
           </p>
           <div className="max-h-64 overflow-auto">
             {filtered.map((s) => (
-              <button
-                key={s.id}
-                className={style}
-                onClick={() => {
-                  toggle(false);
-                  if (space.id !== s.id) change(s.id);
-                }}
-              >
-                <Icon name={s.name} />
-                <span className="min-w-0 flex-1 truncate">
-                  {s.name}
-                  <small className="block text-muted-foreground">
-                    {me?.roles[s.id] ? label(me.roles[s.id]) : s.slug}
-                  </small>
-                </span>
-                {s.id === space.id && <Check className="size-4" />}
-              </button>
+              <div key={s.id} className="flex items-center gap-1">
+                <button
+                  className={style + " min-w-0 flex-1"}
+                  onClick={() => {
+                    toggle(false);
+                    if (space.id !== s.id) change(s.id);
+                  }}
+                >
+                  <Icon name={s.name} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {s.name}
+                    <small className="block text-muted-foreground">
+                      {me?.roles[s.id] ? label(me.roles[s.id]) : s.slug}
+                    </small>
+                  </span>
+                  {s.id === space.id && <Check className="size-4" />}
+                </button>
+                {canDelete(s) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label={`删除工作空间 ${s.name}`}
+                    title="删除工作空间"
+                    disabled={busy}
+                    onClick={() => void remove(s)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
+              </div>
             ))}
             {!filtered.length && (
               <p className="p-4 text-sm text-muted-foreground">

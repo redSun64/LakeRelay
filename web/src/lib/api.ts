@@ -206,6 +206,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
+  deleteWorkspace: (ws: string) =>
+    request<{ deleted: boolean; id: string }>(`/workspaces/${encodeURIComponent(ws)}`, { method: "DELETE" }),
   renameAssetFolder: (ws: string, from: string, to: string) =>
     request<BackendWorkspaceSummary>(`/workspaces/${encodeURIComponent(ws)}/folders/rename`, {
       method: "POST",

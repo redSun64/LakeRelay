@@ -178,6 +178,7 @@ func (s *Server) routes() http.Handler {
 			ws.Delete("/members", s.accounts)
 			ws.Get("/", s.handleGetWorkspace)
 			ws.Patch("/", s.handlePatchWorkspace)
+			ws.Delete("/", s.handleDeleteWorkspace)
 			ws.Post("/folders/rename", s.handleRenameAssetFolder)
 			ws.Post("/folders/delete", s.handleDeleteAssetFolder)
 			ws.Get("/events", s.handleEvents)
@@ -495,12 +496,15 @@ func (s *Server) workspaceContext(next http.Handler) http.Handler {
 		if p.UserID != "" {
 			role := s.role(r, ws.ID, p.UserID)
 			path := strings.TrimPrefix(r.URL.Path, "/api/workspaces/"+wsParam)
-			if !canAccess(role, r.Method, path) {
+			// Deleting a workspace is reserved for platform super admins, who may
+			// not be members of the target workspace.
+			platformDelete := s.identity != nil && s.current(r).Platform == 1 && r.Method == http.MethodDelete && strings.TrimRight(path, "/") == ""
+			if !canAccess(role, r.Method, path) && !platformDelete {
 				denied(w)
 				return
 			}
 			p.WorkspaceID = ws.ID
-			p.Admin = role == "admin"
+			p.Admin = role == "admin" || platformDelete
 			r = r.WithContext(context.WithValue(r.Context(), principalCtxKey{}, p))
 		}
 		if !p.Local && !p.Admin && p.WorkspaceID != "" && p.WorkspaceID != ws.ID {
