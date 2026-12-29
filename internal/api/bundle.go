@@ -1699,11 +1699,18 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					e.Slug = e.Slug + strings.ReplaceAll(suffix, "_", "-")
 				}
 				e.ID = store.NewID("ep")
+				baseSlug := e.Slug
 				saved, err := s.store.CreateEndpoint(ctx, e)
-				// Slugs can also collide with a published endpoint in another workspace.
-				if !has && conflictMode == "rename" && errors.Is(err, store.ErrConflict) {
-					e.Slug += strings.ReplaceAll(suffix, "_", "-")
+				// Endpoint slugs are globally unique in the schema, so a slug used by
+				// another workspace collides even when this workspace has no endpoint
+				// with that slug. Retry with the import suffix so the endpoint (and
+				// its release binding) can still be restored.
+				if !has && errors.Is(err, store.ErrConflict) {
+					e.Slug = baseSlug + strings.ReplaceAll(suffix, "_", "-")
 					saved, err = s.store.CreateEndpoint(ctx, e)
+					if err == nil {
+						warnings = append(warnings, fmt.Sprintf("端点 %s 的标识 %s 已被其他工作空间占用，已改为 %s", e.Name, baseSlug, e.Slug))
+					}
 				}
 				if err == nil {
 					bySlug[strings.ToLower(saved.Slug)] = saved
