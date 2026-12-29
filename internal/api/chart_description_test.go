@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/redSun64/agent-data-studio/internal/model"
+	"github.com/redSun64/LakeRelay/internal/model"
 	"testing"
 	"testing/fstest"
 )
@@ -38,7 +38,7 @@ func TestChartDescriptionResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://agent-data-studio/r/a.html"})
+	res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://lakerelay/r/a.html"})
 	if err != nil {
 		t.Fatal(err)
 	}

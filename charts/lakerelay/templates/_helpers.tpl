@@ -3,7 +3,7 @@
 {{- end -}}
 
 {{- define "ads.labels" -}}
-app.kubernetes.io/part-of: agent-data-studio
+app.kubernetes.io/part-of: lakerelay
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}

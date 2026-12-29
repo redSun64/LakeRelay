@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/redSun64/agent-data-studio/internal/config"
-	"github.com/redSun64/agent-data-studio/internal/model"
-	"github.com/redSun64/agent-data-studio/internal/store"
+	"github.com/redSun64/LakeRelay/internal/config"
+	"github.com/redSun64/LakeRelay/internal/model"
+	"github.com/redSun64/LakeRelay/internal/store"
 )
 
 // Deleting a workspace is reserved for platform super admins: even a workspace

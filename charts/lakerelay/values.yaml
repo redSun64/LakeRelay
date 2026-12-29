@@ -1,6 +1,6 @@
-# Default values for agent-data-studio.
+# Default values for lakerelay.
 # Override environment-specific settings (images, database, storage, ingress, secret)
-# via a separate values file: helm upgrade --install ads ./charts/agent-data-studio -f values-prod.yaml
+# via a separate values file: helm upgrade --install lakerelay ./charts/lakerelay -f values-prod.yaml
 
 nameOverride: ""
 fullnameOverride: ""
@@ -10,11 +10,11 @@ imagePullSecrets: []
 
 images:
   studio:
-    repository: agent-data-studio-studio
+    repository: lakerelay-studio
     tag: "latest"
     pullPolicy: IfNotPresent
   dagster:
-    repository: agent-data-studio-dagster
+    repository: lakerelay-dagster
     tag: "latest"
     pullPolicy: IfNotPresent
 
@@ -48,7 +48,7 @@ database:
 storage:
   mode: "s3"
   endpoint: "http://s3:9000"
-  bucket: "agent-data-studio"
+  bucket: "lakerelay"
   prefix: ""
   region: "us-east-1"
   pathStyle: true

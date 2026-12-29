@@ -1,6 +1,6 @@
-# Agent Data Studio Helm Chart
+# LakeRelay Helm Chart
 
-Standalone Helm chart for deploying **Agent Data Studio** (`studio` + `dagster-code` + `dagster-webserver` + `dagster-daemon` + pre-install/pre-upgrade `ads-init` Job) into its own Kubernetes namespace.
+Standalone Helm chart for deploying **LakeRelay** (`studio` + `dagster-code` + `dagster-webserver` + `dagster-daemon` + pre-install/pre-upgrade `ads-init` Job) into its own Kubernetes namespace.
 
 ## Prerequisites
 
@@ -23,10 +23,10 @@ Standalone Helm chart for deploying **Agent Data Studio** (`studio` + `dagster-c
 ## Install / Upgrade
 
 ```bash
-kubectl create namespace agent-data-studio
+kubectl create namespace lakerelay
 
-helm upgrade --install agent-data-studio ./charts/agent-data-studio \
-  --namespace agent-data-studio \
+helm upgrade --install lakerelay ./charts/lakerelay \
+  --namespace lakerelay \
   --values values-prod.yaml \
   --wait --timeout 10m
 ```

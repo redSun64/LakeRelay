@@ -1,4 +1,4 @@
-Agent Data Studio ({{ .Release.Name }}) has been deployed to namespace "{{ .Release.Namespace }}".
+LakeRelay ({{ .Release.Name }}) has been deployed to namespace "{{ .Release.Namespace }}".
 
 Workloads:
   - studio (Service studio:{{ .Values.studio.service.port }})

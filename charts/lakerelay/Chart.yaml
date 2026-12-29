@@ -1,0 +1,12 @@
+apiVersion: v2
+name: lakerelay
+description: Standalone Helm chart for LakeRelay (Studio + Dagster OSS orchestration + init Job)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - lakerelay
+  - duckdb
+  - ducklake
+  - dagster
+  - mcp
