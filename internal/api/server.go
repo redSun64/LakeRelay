@@ -498,7 +498,7 @@ func (s *Server) workspaceContext(next http.Handler) http.Handler {
 			path := strings.TrimPrefix(r.URL.Path, "/api/workspaces/"+wsParam)
 			// Deleting a workspace is reserved for platform super admins, who may
 			// not be members of the target workspace.
-			platformDelete := s.identity != nil && s.current(r).Platform == 1 && r.Method == http.MethodDelete && strings.TrimRight(path, "/") == ""
+			platformDelete := r.Method == http.MethodDelete && strings.TrimRight(path, "/") == "" && s.identity != nil && s.current(r).Platform == 1
 			if !canAccess(role, r.Method, path) && !platformDelete {
 				denied(w)
 				return

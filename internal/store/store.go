@@ -26,6 +26,7 @@ var migrationFS embed.FS
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
+	ErrBusy     = errors.New("workspace busy")
 )
 
 type Store struct {
@@ -292,6 +293,24 @@ func (s *Store) DeleteWorkspace(ctx context.Context, wsID string) error {
 	}
 	if exists == 0 {
 		return ErrNotFound
+	}
+	// Re-check active work inside the delete transaction so a job scheduled
+	// between the HTTP pre-check and this transaction cannot be orphaned.
+	busyQueries := []string{
+		`SELECT COUNT(*) FROM sync_jobs WHERE workspace_id = ? AND status = 'running'`,
+		`SELECT COUNT(*) FROM cdc_jobs WHERE workspace_id = ? AND status = 'running'`,
+		`SELECT COUNT(*) FROM runs WHERE workspace_id = ? AND status IN ('running','queued','pending')`,
+		`SELECT COUNT(*) FROM task_instances WHERE workspace_id = ? AND status = 'running'`,
+		`SELECT COUNT(*) FROM dagster_executions WHERE workspace_id = ? AND status = 'running'`,
+	}
+	for _, q := range busyQueries {
+		var n int
+		if err := tx.QueryRowContext(ctx, q, wsID).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrBusy
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM task_instance_deps WHERE instance_id IN (SELECT id FROM task_instances WHERE workspace_id = ?)`, wsID); err != nil {
 		return err

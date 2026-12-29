@@ -821,9 +821,6 @@ func (s *Server) buildBundleYAML(ctx context.Context, ws model.Workspace, req Bu
 	if !req.Include.Tools {
 		delete(bundle, "tools")
 	}
-	if !req.Include.Apps {
-		delete(bundle, "apps")
-	}
 	if !req.Include.Endpoints {
 		delete(bundle, "endpoints")
 	}
@@ -1611,6 +1608,10 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				origID := a.ID
 				if mapped, ok := toolIDMap[a.ToolID]; ok {
 					a.ToolID = mapped
+				} else if _, err := s.store.GetTool(ctx, ws.ID, a.ToolID); err != nil {
+					warnings = append(warnings, fmt.Sprintf("应用 %s 绑定的工具 %s 未导入，已跳过该应用", a.Name, a.ToolID))
+					skipped["apps"]++
+					continue
 				}
 				ex, has := byName[strings.ToLower(a.Name)]
 				if has && conflictMode == "skip" {
@@ -1672,6 +1673,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					if m, ok := appIDMap[aid]; ok {
 						appRemapped = append(appRemapped, m)
 					} else {
+						warnings = append(warnings, fmt.Sprintf("端点 %s 引用的应用 %s 未导入，绑定保留原 ID", e.Name, aid))
 						appRemapped = append(appRemapped, aid)
 					}
 				}

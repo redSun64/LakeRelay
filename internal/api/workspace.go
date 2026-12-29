@@ -397,9 +397,14 @@ func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cdc != nil {
-		if jobs, err := s.store.ListCDCJobs(ctx, ws.ID); err == nil {
-			for _, j := range jobs {
-				_ = s.cdc.StopJob(ctx, ws.ID, j.ID)
+		jobs, err := s.store.ListCDCJobs(ctx, ws.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		for _, j := range jobs {
+			if err := s.cdc.StopJob(ctx, ws.ID, j.ID); err != nil {
+				slog.Warn("stop cdc job before workspace delete", "workspace", ws.ID, "job", j.ID, "err", err)
 			}
 		}
 	}
@@ -411,6 +416,10 @@ func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteWorkspace(ctx, ws.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "workspace_not_found", "工作空间不存在")
+			return
+		}
+		if errors.Is(err, store.ErrBusy) {
+			writeError(w, http.StatusConflict, "workspace_busy", "工作空间仍有运行中的任务，请停止后重试")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
