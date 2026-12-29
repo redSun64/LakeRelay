@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -1706,8 +1707,10 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				// with that slug. Retry with the import suffix so the endpoint (and
 				// its release binding) can still be restored.
 				if !has && errors.Is(err, store.ErrConflict) {
-					e.Slug = baseSlug + strings.ReplaceAll(suffix, "_", "-")
-					saved, err = s.store.CreateEndpoint(ctx, e)
+					for attempt := 0; attempt < 3 && errors.Is(err, store.ErrConflict); attempt++ {
+						e.Slug = baseSlug + "-imp-" + randomSlugSuffix()
+						saved, err = s.store.CreateEndpoint(ctx, e)
+					}
 					if err == nil {
 						warnings = append(warnings, fmt.Sprintf("端点 %s 的标识 %s 已被其他工作空间占用，已改为 %s", e.Name, baseSlug, e.Slug))
 					}
@@ -2009,6 +2012,14 @@ func (s *Server) assetPinFor(ctx context.Context, wsID string, a model.Asset) (m
 		Version: ver.Version, VersionID: ver.ID, Path: ver.StoragePath,
 		Files: ver.Files, Columns: ver.Columns, DuckLake: ver.DuckLake,
 	}, nil
+}
+
+func randomSlugSuffix() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano()%1000000, 10)
+	}
+	return hex.EncodeToString(b[:])
 }
 
 func safeFilePart(s string) string {
