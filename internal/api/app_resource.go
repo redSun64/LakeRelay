@@ -44,7 +44,7 @@ func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, 
 	const mime = "text/html;profile=mcp-app"
 	uri := "ui://lakerelay/" + releaseID + "/" + c.ID + ".html"
 	tool.Meta = mcp.Meta{"ui": map[string]any{"resourceUri": uri}}
-	server.AddResource(&mcp.Resource{URI: uri, Name: c.Name, Title: c.Name, MIMEType: mime}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	server.AddResource(&mcp.Resource{URI: uri, Name: c.Name, Title: c.Name, Description: chartDescription(c), MIMEType: mime}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		if req.Params.URI != uri {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
@@ -63,6 +63,6 @@ func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, 
 		}
 		title := html.EscapeString(c.Name)
 		page := `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><div class="meta" id="meta" hidden></div></div><div class="seg" id="view-switch" role="group" aria-label="视图切换" hidden><button type="button" data-mode="chart" aria-pressed="true">图表</button><button type="button" data-mode="table" aria-pressed="false">数据</button></div></header><div id="plot" class="is-empty">等待工具返回数据…</div></main><script type="application/json" id="config">` + string(cfg) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
-		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: mime, Text: page, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}}}}}, nil
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: mime, Text: page, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}, "openai/widgetDescription": chartDescription(c)}}}}, nil
 	})
 }
