@@ -485,6 +485,7 @@ export function EndpointsPage() {
                   <Label className="flex gap-2 items-center"><Checkbox checked={!!ep.chartExport} onCheckedChange={async v=>{
  try{await api.updateEndpoint(workspace.id,ep.id,{chartExport:v===true});await refreshWorkspace(workspace.id);toast.success("发布后生效")}catch(err){toast.error(String(err))}
  }}/>允许导出数据库名、SQL 和图表配置（发布后生效）</Label>
+                  {ep.chartExport && <p className="text-xs text-muted-foreground">导出的是不含租户条件的原始业务 SQL，下游重跑须自行附加租户过滤。</p>}
                   {!ep.toolIds.length && <p className="text-xs text-muted-foreground">先授权工具，再选择随端点发布的应用。</p>}
                   {ep.toolIds.map(id=>{
                     const choices=(workspace.charts??[]).filter(c=>c.toolId===id)

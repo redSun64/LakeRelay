@@ -227,6 +227,9 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 	b, _ := json.Marshal(out)
 	var meta mcp.Meta
 	if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok && mc.endpoint.ChartExport && res.Database != "" {
+		// Intentionally export the pre-isolation business SQL (without injecting a single
+		// tenant's ID into a reusable chart definition). Downstream callers re-executing
+		// this SQL MUST apply their own tenant filtering.
 		export := map[string]any{"database": res.Database, "sql": res.RenderedSQL}
 		if opt := buildChartExportOption(chart, res.Rows); opt != nil {
 			export["option"] = opt
@@ -263,6 +266,11 @@ func verifyTenantAt(r *http.Request, now int64) string {
 	m, _ := (model.TenantMapping{}).Normalize("token")
 	return verifyMappedTenant(r, now, m)
 }
+// Signature header format: "<unix-seconds>.<userId>.<hmac-sha256-hex>".
+// Note: parts[1] is the authenticated userId, NOT a single-use nonce, so concurrent
+// calls from the same user legitimately reuse it within the timestamp window.
+// Replay protection relies on HTTPS transport plus the [-90s, +10s] clock window;
+// strict single-use replay rejection requires adding a random nonce to the protocol.
 func verifyMappedTenant(r *http.Request, now int64, m model.TenantMapping) string {
 	if len(r.Header.Values(m.TenantHeader)) != 1 || len(r.Header.Values(m.SignatureHeader)) != 1 {
 		return ""
