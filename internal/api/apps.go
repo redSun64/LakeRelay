@@ -40,6 +40,12 @@ func validChart(c model.Chart) bool {
 			return false
 		}
 	}
+	if c.Paging != nil && c.Paging.Enabled {
+		field := strings.TrimSpace(c.Paging.CursorField)
+		if field == "" || len(field) > 128 {
+			return false
+		}
+	}
 	return true
 }
 func (s *Server) handleSaveChart(w http.ResponseWriter, r *http.Request) {

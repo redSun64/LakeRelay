@@ -32,8 +32,16 @@ h3{margin:0;font-size:14.5px;font-weight:600;line-height:1.4;letter-spacing:-.01
 #plot{width:100%;height:290px;overflow:auto;background:transparent}
 #plot.is-gauge{height:230px}
 #plot.is-kpi{height:auto;min-height:112px}
-#plot.is-table{height:auto;max-height:360px;border-top:1px solid var(--border);margin:0 -16px -12px;width:calc(100% + 32px)}
+#plot.is-table{height:auto;max-height:360px;border-top:1px solid var(--border);margin:0 -16px 0;width:calc(100% + 32px)}
 #plot.is-empty{height:auto;min-height:108px;display:grid;place-items:center;color:var(--fg-muted);font-size:13px;padding:20px;text-align:center}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 -16px -12px;padding:8px 16px;border-top:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--fg-muted);font-variant-numeric:tabular-nums}
+.pager[hidden]{display:none}
+.pager-left,.pager-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pager button{appearance:none;border:1px solid var(--border);background:var(--active-bg);color:var(--fg);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:5px 10px;border-radius:6px;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
+.pager button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.pager button:disabled{opacity:.42;cursor:not-allowed}
+.pager select{appearance:auto;border:1px solid var(--border);background:var(--active-bg);color:var(--fg);font:inherit;font-size:12px;border-radius:6px;padding:3px 6px}
+.pager-err{color:#dc2626;font-size:11.5px}
 .kpi{display:flex;flex-direction:column;gap:12px;padding:6px 0 4px}
 .kpi-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .kpi-label{font-size:12.5px;color:var(--fg-muted);font-weight:500}
@@ -51,10 +59,46 @@ tbody tr:hover td{background:var(--row-hover)}
 th.num,td.num{text-align:right}
 td.is-null{color:var(--fg-muted)}`
 
+type chartPagingMeta struct {
+	Mode        string `json:"mode"`
+	CursorParam string `json:"cursorParam,omitempty"`
+	CursorField string `json:"cursorField,omitempty"`
+}
+
+type chartRuntimeMeta struct {
+	ToolName string          `json:"toolName,omitempty"`
+	Paging   chartPagingMeta `json:"paging"`
+}
+
+func buildChartRuntimeMeta(c model.Chart, tv model.ToolVersion) chartRuntimeMeta {
+	meta := chartRuntimeMeta{
+		ToolName: tv.Name,
+		Paging:   chartPagingMeta{Mode: "local"},
+	}
+	if tv.Name == "" || c.Paging == nil || !c.Paging.Enabled {
+		return meta
+	}
+	field := strings.TrimSpace(c.Paging.CursorField)
+	if field == "" {
+		return meta
+	}
+	meta.Paging = chartPagingMeta{
+		Mode:        "cursor",
+		CursorParam: "cursor",
+		CursorField: field,
+	}
+	return meta
+}
+
 func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, releaseID string) {
+	s.attachChartForTool(server, tool, c, releaseID, model.ToolVersion{})
+}
+
+func (s *Server) attachChartForTool(server *mcp.Server, tool *mcp.Tool, c model.Chart, releaseID string, tv model.ToolVersion) {
 	const mime = "text/html;profile=mcp-app"
 	uri := "ui://lakerelay/" + releaseID + "/" + c.ID + ".html"
 	tool.Meta = mcp.Meta{"ui": map[string]any{"resourceUri": uri}}
+	rtMeta := buildChartRuntimeMeta(c, tv)
 	server.AddResource(&mcp.Resource{URI: uri, Name: c.Name, Title: c.Name, Description: chartDescription(c), MIMEType: mime}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		if req.Params.URI != uri {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
@@ -72,8 +116,12 @@ func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, 
 		if err != nil {
 			return nil, err
 		}
+		rtJSON, err := json.Marshal(rtMeta)
+		if err != nil {
+			return nil, err
+		}
 		title := html.EscapeString(c.Name)
-		page := `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><span class="meta" id="meta" hidden></span><span class="badge" id="notice" hidden></span></div><div class="seg" id="view-switch" role="group" aria-label="视图切换" hidden><button type="button" data-mode="chart" aria-pressed="true">图表</button><button type="button" data-mode="table" aria-pressed="false">数据</button></div></header><div id="plot" class="is-empty">等待工具返回数据…</div></main><script type="application/json" id="config">` + string(cfg) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
+		page := `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><span class="meta" id="meta" hidden></span><span class="badge" id="notice" hidden></span></div><div class="seg" id="view-switch" role="group" aria-label="视图切换" hidden><button type="button" data-mode="chart" aria-pressed="true">图表</button><button type="button" data-mode="table" aria-pressed="false">数据</button></div></header><div id="plot" class="is-empty">等待工具返回数据…</div><footer class="pager" id="pager" hidden></footer></main><script type="application/json" id="config">` + string(cfg) + `</script><script type="application/json" id="runtime">` + string(rtJSON) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: mime, Text: page, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}, "openai/widgetDescription": chartDescription(c)}}}}, nil
 	})
 }

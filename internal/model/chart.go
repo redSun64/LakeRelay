@@ -1,5 +1,10 @@
 package model
 
+type ChartPaging struct {
+	Enabled     bool   `json:"enabled"`
+	CursorField string `json:"cursorField,omitempty"`
+}
+
 type Chart struct {
 	ID          string            `json:"id"`
 	ToolID      string            `json:"toolId"`
@@ -11,6 +16,7 @@ type Chart struct {
 	Smooth      bool              `json:"smooth"`
 	Labels      bool              `json:"labels"`
 	FieldLabels map[string]string `json:"fieldLabels,omitempty"`
+	Paging      *ChartPaging      `json:"paging,omitempty"`
 	Revision    int               `json:"revision"`
 	UpdatedAt   string            `json:"updatedAt"`
 }

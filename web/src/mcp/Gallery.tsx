@@ -51,10 +51,16 @@ export function mapping(k: Kind, rows: Row[], old?: Chart) {
   return { kind: k, x, y };
 }
 const colors = ["#129989", "#f0a04d", "#678dd9", "#a684c9", "#dc7081"];
-function Thumb({ kind: k }: { kind: Kind }) {
+export function Thumb({
+  kind: k,
+  className = "h-[72px]! w-full!",
+}: {
+  kind: Kind;
+  className?: string;
+}) {
   const vs = [26, 43, 32, 55, 48, 62];
   return (
-    <svg viewBox="0 0 128 76" className="h-[72px]! w-full!" aria-hidden>
+    <svg viewBox="0 0 128 76" className={className} aria-hidden>
       {k === "line" &&
         [0, 1].map((j) => (
           <polyline

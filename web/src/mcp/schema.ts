@@ -54,6 +54,11 @@ export const groups: Array<{
   },
 ];
 
+export type ChartPaging = {
+  enabled: boolean;
+  cursorField?: string;
+};
+
 export type Chart = {
   id: string;
   toolId: string;
@@ -65,6 +70,7 @@ export type Chart = {
   smooth: boolean;
   labels: boolean;
   fieldLabels?: Record<string, string>;
+  paging?: ChartPaging;
   revision: number;
   updatedAt?: string;
 };

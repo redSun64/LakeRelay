@@ -1,26 +1,26 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChartColumn,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  Eye,
+  LayoutGrid,
+  List,
   MessagesSquare,
   Play,
   Plus,
+  RefreshCw,
   Save,
-  Trash2,
+  Search,
   Table2,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Table,
-  TableHeader,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -28,24 +28,76 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { askConfirm } from "@/components/confirm-dialog";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
-import { Gallery, handoff, transfer, mapping } from "./Gallery";
-import { issue, fields, types, noX, single, fieldLabel, type Chart, type Row } from "./schema";
-import { paint } from "./chart";
-
+import { cn } from "@/lib/utils";
+import type { ToolDef } from "@/types/studio";
 import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectValue,
-  SelectItem,
-} from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+  appPublishStatus,
+  chartPagingIssue,
+  chartPagingMode,
+  chartPagingSummary,
+  defaultToolInput,
+  formatChartDescription,
+  hasMissingRequiredParams,
+  KIND_COLOR,
+  KIND_DESC,
+  STATUS_META,
+  toolDomain,
+  type AppPublishStatus,
+} from "./appMeta";
+import { paint } from "./chart";
+import { Gallery, handoff, mapping, Thumb, transfer } from "./Gallery";
+import {
+  fieldLabel,
+  fields,
+  groups,
+  issue,
+  noX,
+  single,
+  types,
+  type Chart,
+  type Kind,
+  type Row,
+} from "./schema";
+
+type CachedDebugResult = {
+  rows: Row[];
+  truncated: boolean;
+  fetchedAt: number;
+};
+
+const DEBUG_CACHE_TTL_MS = 5 * 60 * 1000;
+const PREVIEW_TABLE_PAGE_SIZE = 10;
 
 function FieldSelect({
   value,
@@ -73,8 +125,10 @@ function FieldSelect({
     </Select>
   );
 }
+
 const box = "rounded-xl border bg-card p-4 space-y-3 min-w-0";
 const muted = "text-xs text-muted-foreground";
+
 function Plot({
   c,
   rows,
@@ -131,48 +185,173 @@ function ChartSurface({ c, rows }: { c: Chart; rows: Row[] }) {
       : c.kind === "gauge"
         ? "h-[240px]"
         : "h-[300px]";
-  return <div ref={el} data-chart-host className={`${h} overflow-auto text-xs`} />;
+  return (
+    <div ref={el} data-chart-host className={`${h} overflow-auto text-xs`} />
+  );
+}
+
+function chartFieldSummary(c: Chart): string {
+  const keys = (noX(c.kind) ? c.y : [c.x, ...c.y]).filter(Boolean);
+  const labels = keys.map((k) => fieldLabel(c, k));
+  if (labels.length <= 3) return labels.join(" / ") || "未配置字段";
+  return `${labels.slice(0, 3).join(" / ")} 等 ${labels.length} 列`;
+}
+
+function mappedCols(c: Chart): Array<{ key: string; label: string; role: string }> {
+  const out: Array<{ key: string; label: string; role: string }> = [];
+  if (!noX(c.kind) && c.x) {
+    out.push({
+      key: c.x,
+      label: fieldLabel(c, c.x),
+      role: c.kind === "table" ? "首列" : c.kind === "row" ? "Y 轴" : "X 轴",
+    });
+  }
+  for (const y of c.y) {
+    out.push({
+      key: y,
+      label: fieldLabel(c, y),
+      role:
+        c.kind === "table"
+          ? "展示列"
+          : noX(c.kind)
+            ? "主指标"
+            : c.kind === "row"
+              ? "X 轴指标"
+              : "指标",
+    });
+  }
+  return out;
 }
 
 export default function Apps() {
   const { workspace: ws, refreshWorkspace, dispatch } = useStudio();
-  const tools = ws.tools.filter((t) => t.kind === "sql"),
-    apps = ws.charts ?? [];
+  const tools = useMemo(
+    () => ws.tools.filter((t) => t.kind === "sql"),
+    [ws.tools],
+  );
+  const apps = useMemo(() => ws.charts ?? [], [ws.charts]);
+  const toolMap = useMemo(
+    () => new Map(tools.map((t) => [t.id, t])),
+    [tools],
+  );
   const seed = handoff?.workspace === ws.id ? handoff : undefined;
+
+  // Editor state (kept intact for create/edit flow)
   const [chart, set] = useState<Chart | undefined>(seed?.chart);
   const [tid, toolId] = useState(seed?.chart.toolId || "");
   const [rows, data] = useState<Row[]>(seed?.rows ?? []);
   const [params, input] = useState(JSON.stringify(seed?.input ?? {}, null, 2));
-  const [gallery, pick] = useState(false),
-    [raw, show] = useState(false),
-    [chat, preview] = useState(false),
-    [style, format] = useState(false),
-    [busy, loading] = useState(false),
-    [q, search] = useState("");
-  const [error, warn] = useState(""),
-    [detail, expand] = useState(false);
+  const [gallery, pick] = useState(false);
+  const [raw, show] = useState(false);
+  const [chat, preview] = useState(false);
+  const [style, format] = useState(false);
+  const [busy, loading] = useState(false);
+  const [error, warn] = useState("");
+  const [detail, expand] = useState(false);
+
+  // List & Dual-Tab state
+  const [mainTab, setMainTab] = useState<"apps" | "components">("apps");
+  const [q, search] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | AppPublishStatus>("all");
+  const [kindFilter, setKindFilter] = useState<"all" | Kind>("all");
+  const [domainFilter, setDomainFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [groupBy, setGroupBy] = useState<"status" | "domain" | "kind" | "none">("status");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(8);
+
+  // Component library state
+  const [compFilter, setCompFilter] = useState<"all" | "used" | "unused">("all");
+  const [compSelected, setCompSelected] = useState<Kind>("row");
+  const [compAppId, setCompAppId] = useState<string | null>(null);
+  const [compMode, setCompMode] = useState<"chart" | "table">("chart");
+
+  // Preview Drawer state
+  const [previewAppId, setPreviewAppId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"chart" | "table">("chart");
+  const [drawerTablePage, setDrawerTablePage] = useState(1);
+  const [drawerParams, setDrawerParams] = useState("{}");
+  const [drawerRows, setDrawerRows] = useState<Row[] | null>(null);
+  const [drawerTruncated, setDrawerTruncated] = useState(false);
+  const [drawerBusy, setDrawerBusy] = useState(false);
+  const [drawerError, setDrawerError] = useState("");
+
+  // Shared debug result cache (avoid re-querying SQL on quick tab/card switches)
+  const debugCacheRef = useRef<Map<string, CachedDebugResult>>(new Map());
+  const [compRows, setCompRows] = useState<Row[] | null>(null);
+  const [compTruncated, setCompTruncated] = useState(false);
+  const [compBusy, setCompBusy] = useState(false);
+  const [compError, setCompError] = useState("");
+
   useEffect(() => {
     transfer();
   }, []);
+
+  const fetchDebugRows = useCallback(
+    async (
+      targetTool: ToolDef,
+      parsedInput: Record<string, unknown>,
+      force = false,
+    ): Promise<CachedDebugResult> => {
+      const key = `${ws.id}:${targetTool.id}:${targetTool.revision}:${JSON.stringify(parsedInput)}`;
+      const cached = debugCacheRef.current.get(key);
+      if (!force && cached && Date.now() - cached.fetchedAt < DEBUG_CACHE_TTL_MS) {
+        return cached;
+      }
+      const result = await api.debugTool(ws.id, targetTool, parsedInput);
+      const next: CachedDebugResult = {
+        rows: result.rows ?? [],
+        truncated: Boolean(result.truncated),
+        fetchedAt: Date.now(),
+      };
+      debugCacheRef.current.set(key, next);
+      return next;
+    },
+    [ws.id],
+  );
+
   const tool = tools.find((t) => t.id === tid);
+
   function choose(id: string) {
     toolId(id);
     data([]);
     warn("");
     show(false);
     format(false);
-    input(
-      JSON.stringify(
-        Object.fromEntries(
-          (tools.find((t) => t.id === id)?.params ?? [])
-            .filter((p) => p.defaultValue)
-            .map((p) => [p.name, p.defaultValue]),
-        ),
-        null,
-        2,
-      ),
-    );
+    input(JSON.stringify(defaultToolInput(toolMap.get(id)), null, 2));
   }
+
+  function openEditor(a: Chart, copy = false) {
+    setPreviewAppId(null);
+    choose(a.toolId);
+    set(copy ? { ...a, id: "", revision: 0, name: a.name + " 副本" } : a);
+  }
+
+  async function removeApp(a: Chart) {
+    const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
+    if (links.length > 0) {
+      toast.error(`请先从端点「${links.map((l) => l.name || l.slug).join("、")}」解除绑定`);
+      return;
+    }
+    if (
+      !(await askConfirm({
+        title: "删除 MCP App",
+        description: `确认删除「${a.name}」？已发布版本不受影响。`,
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
+    try {
+      await api.deleteChart(ws.id, a.id);
+      if (previewAppId === a.id) setPreviewAppId(null);
+      await refreshWorkspace(ws.id);
+      toast.success(`已删除「${a.name}」`);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
   async function run() {
     if (!tool) return;
     loading(true);
@@ -193,11 +372,373 @@ export default function Apps() {
       loading(false);
     }
   }
+
   function back() {
     set(undefined);
     choose("");
     pick(false);
   }
+
+  const runDrawerQuery = useCallback(
+    async (a: Chart, paramText: string, force = false) => {
+      const t = toolMap.get(a.toolId);
+      if (!t) {
+        setDrawerError("关联的 SQL 工具不存在");
+        return;
+      }
+      let parsed: Record<string, unknown> = {};
+      try {
+        const rawParsed = JSON.parse(paramText || "{}");
+        if (!rawParsed || typeof rawParsed !== "object" || Array.isArray(rawParsed)) {
+          throw new Error("参数须为 JSON 对象");
+        }
+        parsed = rawParsed as Record<string, unknown>;
+      } catch (err) {
+        setDrawerError(err instanceof Error ? err.message : "参数 JSON 无效");
+        return;
+      }
+      setDrawerBusy(true);
+      setDrawerError("");
+      try {
+        const res = await fetchDebugRows(t, parsed, force);
+        setDrawerRows(res.rows);
+        setDrawerTruncated(res.truncated);
+        setDrawerTablePage(1);
+      } catch (err) {
+        setDrawerRows(null);
+        setDrawerError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDrawerBusy(false);
+      }
+    },
+    [fetchDebugRows, toolMap],
+  );
+
+  function openPreview(a: Chart) {
+    const t = toolMap.get(a.toolId);
+    const initArgs = defaultToolInput(t);
+    const initText = JSON.stringify(initArgs, null, 2);
+    setPreviewAppId(a.id);
+    setDrawerTab(a.kind === "table" ? "table" : "chart");
+    setDrawerTablePage(1);
+    setDrawerParams(initText);
+    setDrawerRows(null);
+    setDrawerTruncated(false);
+    setDrawerError("");
+    if (t && !hasMissingRequiredParams(t, initArgs)) {
+      void runDrawerQuery(a, initText, false);
+    }
+  }
+
+  // Stats & derived filters
+  const statusCounts = useMemo(() => {
+    const counts = { all: apps.length, published: 0, outdated: 0, unbound: 0 };
+    for (const a of apps) {
+      counts[appPublishStatus(a, ws.publishedApps)]++;
+    }
+    return counts;
+  }, [apps, ws.publishedApps]);
+
+  const domains = useMemo(() => {
+    const setD = new Set<string>();
+    for (const a of apps) {
+      setD.add(toolDomain(toolMap.get(a.toolId)?.name));
+    }
+    return Array.from(setD).sort();
+  }, [apps, toolMap]);
+
+  const kindCounts = useMemo(() => {
+    const counts = new Map<Kind, number>();
+    for (const a of apps) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
+    return counts;
+  }, [apps]);
+
+  const visible = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return apps.filter((a) => {
+      const t = toolMap.get(a.toolId);
+      const st = appPublishStatus(a, ws.publishedApps);
+      if (statusFilter !== "all" && st !== statusFilter) return false;
+      if (kindFilter !== "all" && a.kind !== kindFilter) return false;
+      if (domainFilter !== "all" && toolDomain(t?.name) !== domainFilter) return false;
+      if (needle) {
+        const hay = [
+          a.name,
+          t?.name ?? "",
+          ...Object.values(a.fieldLabels ?? {}),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+  }, [apps, toolMap, ws.publishedApps, q, statusFilter, kindFilter, domainFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = useMemo(
+    () => visible.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [visible, safePage, pageSize],
+  );
+
+  // Component library derived state
+  const allKindDefs = useMemo(
+    () => groups.flatMap((g) => g.items.map((item) => ({ ...item, group: g.title }))),
+    [],
+  );
+  const usedKindCount = useMemo(
+    () => allKindDefs.filter((d) => (kindCounts.get(d.kind) ?? 0) > 0).length,
+    [allKindDefs, kindCounts],
+  );
+  const activeCompApps = useMemo(
+    () => apps.filter((a) => a.kind === compSelected),
+    [apps, compSelected],
+  );
+  const activeCompApp = useMemo(() => {
+    if (compAppId === "__sample__") return null;
+    return activeCompApps.find((a) => a.id === compAppId) ?? activeCompApps[0] ?? null;
+  }, [activeCompApps, compAppId]);
+
+  useEffect(() => {
+    if (mainTab !== "components" || tid) return;
+    if (!activeCompApp) {
+      setCompRows(null);
+      setCompError("");
+      setCompTruncated(false);
+      return;
+    }
+    const t = toolMap.get(activeCompApp.toolId);
+    const initArgs = defaultToolInput(t);
+    if (!t || hasMissingRequiredParams(t, initArgs)) {
+      setCompRows(null);
+      setCompError("该工具包含未填默认值的必填参数，请打开预览抽屉填写参数运行。");
+      return;
+    }
+    let cancelled = false;
+    setCompBusy(true);
+    setCompError("");
+    void fetchDebugRows(t, initArgs, false)
+      .then((res) => {
+        if (cancelled) return;
+        setCompRows(res.rows);
+        setCompTruncated(res.truncated);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setCompRows(null);
+        setCompError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setCompBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, tid, activeCompApp, toolMap, fetchDebugRows]);
+
+  const previewApp = previewAppId
+    ? apps.find((a) => a.id === previewAppId) ?? null
+    : null;
+  const previewTool = previewApp ? toolMap.get(previewApp.toolId) : undefined;
+  const previewLinks = previewApp
+    ? ws.endpoints.filter((ep) => ep.appIds.includes(previewApp.id))
+    : [];
+  const drawerTotalTablePages = drawerRows
+    ? Math.max(1, Math.ceil(drawerRows.length / PREVIEW_TABLE_PAGE_SIZE))
+    : 1;
+  const drawerSafeTablePage = Math.min(drawerTablePage, drawerTotalTablePages);
+  const drawerSliceRows = drawerRows
+    ? drawerTab === "table"
+      ? drawerRows.slice(
+          (drawerSafeTablePage - 1) * PREVIEW_TABLE_PAGE_SIZE,
+          drawerSafeTablePage * PREVIEW_TABLE_PAGE_SIZE,
+        )
+      : drawerRows
+    : [];
+
+  function renderStatusBadge(a: Chart) {
+    const st = appPublishStatus(a, ws.publishedApps);
+    const meta = STATUS_META[st];
+    return (
+      <Badge variant="outline" className={cn("gap-1.5 text-[11.5px] font-medium", meta.badgeClass)}>
+        <span className={cn("size-1.5 rounded-full", meta.dotClass)} />
+        {meta.label}
+      </Badge>
+    );
+  }
+
+  function renderAppCard(a: Chart) {
+    const t = toolMap.get(a.toolId);
+    const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
+    const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
+    const pagingMode = chartPagingMode(a);
+    return (
+      <Card
+        key={a.id}
+        className="flex flex-col overflow-hidden p-0 gap-0 transition-colors hover:border-teal-600/55"
+      >
+        <div className="relative border-b bg-muted/20 px-3 pt-3 pb-2">
+          <Badge
+            variant="outline"
+            className="absolute right-2.5 top-2.5 gap-1 bg-card/95 text-[11px]"
+          >
+            <span
+              className="size-1.5 rounded-full"
+              style={{ backgroundColor: KIND_COLOR[a.kind] }}
+            />
+            {types[a.kind]}
+          </Badge>
+          <Thumb kind={a.kind} className="h-[88px]! w-full!" />
+        </div>
+        <div className="flex flex-1 flex-col gap-2 p-3.5">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-[13.5px] font-semibold text-foreground">
+                {a.name}
+              </span>
+              {renderStatusBadge(a)}
+            </div>
+            <div className="truncate font-mono text-[11.5px] text-muted-foreground tabular-nums">
+              {t?.name ?? a.toolId}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
+            <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+              {toolDomain(t?.name)}
+            </Badge>
+            <span className="tabular-nums">v{a.revision}</span>
+            {a.unit && <span>· 单位 {a.unit}</span>}
+            {fieldLabelCount > 0 && (
+              <span className="tabular-nums">· {fieldLabelCount} 中文字段</span>
+            )}
+            {a.kind === "table" && pagingMode === "cursor" && (
+              <Badge variant="outline" className="text-[11px]">
+                游标分页
+              </Badge>
+            )}
+          </div>
+
+          <div className="truncate text-[12px] text-muted-foreground">
+            {chartFieldSummary(a)}
+          </div>
+
+          <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2.5">
+            <Button
+              variant="ghost"
+              size="xs"
+              className="max-w-[130px] truncate px-1.5 text-muted-foreground"
+              onClick={() =>
+                dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
+              }
+            >
+              {links.length ? `已关联 ${links.length} 个端点` : "关联端点"}
+            </Button>
+            <div className="flex items-center gap-1 shrink-0">
+              <Button variant="outline" size="xs" onClick={() => openPreview(a)}>
+                <Eye />
+                预览
+              </Button>
+              <Button variant="ghost" size="xs" onClick={() => openEditor(a)}>
+                编辑
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="复制"
+                onClick={() => openEditor(a, true)}
+              >
+                <Copy />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="删除"
+                onClick={() => void removeApp(a)}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
+  function renderAppListRow(a: Chart) {
+    const t = toolMap.get(a.toolId);
+    const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
+    const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
+    return (
+      <div
+        key={a.id}
+        className="flex flex-wrap items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/25 sm:flex-nowrap"
+      >
+        <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
+          <Thumb kind={a.kind} className="h-[44px]! w-[74px]!" />
+        </div>
+        <div className="min-w-[180px] flex-1 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13.5px] font-semibold text-foreground">{a.name}</span>
+            <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+              <span
+                className="size-1.5 rounded-full"
+                style={{ backgroundColor: KIND_COLOR[a.kind] }}
+              />
+              {types[a.kind]}
+            </Badge>
+            <Badge variant="outline" className="font-mono text-[11px] font-normal">
+              {toolDomain(t?.name)}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums">
+            <span className="font-mono">{t?.name ?? a.toolId}</span>
+            <span>· v{a.revision}</span>
+            <span>· {chartFieldSummary(a)}</span>
+            {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
+          </div>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {renderStatusBadge(a)}
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() =>
+              dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
+            }
+          >
+            {links.length ? `端点 ${links.length}` : "关联端点"}
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => openPreview(a)}>
+            <Eye />
+            预览
+          </Button>
+          <Button variant="ghost" size="xs" onClick={() => openEditor(a)}>
+            编辑
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="复制"
+            onClick={() => openEditor(a, true)}
+          >
+            <Copy />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="删除"
+            onClick={() => void removeApp(a)}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Editor helpers
   const c = chart;
   const patch = (v: Partial<Chart>) => {
     if (c) set({ ...c, ...v });
@@ -205,13 +746,15 @@ export default function Apps() {
   };
   const { keys, numbers } = fields(rows);
   const errorText = c ? issue(c, rows) : "";
+  const pagingError = c ? chartPagingIssue(c) : "";
+  const hasCursorParam = (tool?.params ?? []).some(
+    (p) => p.name.trim() === "cursor",
+  );
+  const cursorFieldOptions = Array.from(
+    new Set([c?.paging?.cursorField ?? "", ...keys].filter(Boolean)),
+  );
   const opts = c?.kind === "table" ? keys : numbers;
   const remaining = opts.filter((k) => k !== c?.x && !c?.y.includes(k));
-  const visible = apps.filter((a) =>
-    (a.name + " " + tools.find((t) => t.id === a.toolId)?.name)
-      .toLowerCase()
-      .includes(q.toLowerCase()),
-  );
   const controls = (
     <div className="space-y-2">
       {tool && tool.params.length > 0 && (
@@ -257,18 +800,49 @@ export default function Apps() {
       <Plot c={c} rows={rows} raw={raw} />
     </div>
   );
+
+  // Render grouped list rows for current page
+  const groupedPageItems = useMemo(() => {
+    const map = new Map<string, Chart[]>();
+    for (const a of pageItems) {
+      const t = toolMap.get(a.toolId);
+      const st = appPublishStatus(a, ws.publishedApps);
+      const key =
+        groupBy === "status"
+          ? STATUS_META[st].label
+          : groupBy === "domain"
+            ? toolDomain(t?.name)
+            : groupBy === "kind"
+              ? types[a.kind]
+              : "全部应用";
+      const list = map.get(key) ?? [];
+      list.push(a);
+      map.set(key, list);
+    }
+    return Array.from(map.entries());
+  }, [pageItems, groupBy, toolMap, ws.publishedApps]);
+
+  const pageNumbers = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 1; i <= totalPages; i++) out.push(i);
+    return out;
+  }, [totalPages]);
+
   return (
     <div className="space-y-4 text-[13px]">
       {!tid ? (
         <>
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-lg">MCP Apps</h2>
-              <p className={muted}>
-                为 SQL 工具配置交互视图，随 MCP 端点发布。
+              <h2 className="text-[22px] leading-[30px] font-semibold tracking-[-0.02em]">
+                MCP Apps
+              </h2>
+              <p className="text-[13px] leading-[20px] text-muted-foreground">
+                为 SQL 工具配置交互视图，随 MCP 端点发布。表格视图支持客户端及游标/偏移服务端分页。
               </p>
             </div>
             <Button
+              size="sm"
               onClick={() =>
                 tools.length
                   ? choose(tools[0].id)
@@ -279,103 +853,869 @@ export default function Apps() {
               {tools.length ? "新建应用" : "开发工具"}
             </Button>
           </div>
-          <Input
-            className="max-w-sm"
-            placeholder="搜索应用或工具"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-          <div className="rounded-xl border divide-y">
-            {!visible.length && (
-              <div className="py-16 text-center text-muted-foreground">
-                <ChartColumn className="mx-auto mb-3" />
-                {q ? "没有匹配的应用" : "暂无应用，运行 SQL 工具后选择图表类型"}
+
+          <Tabs
+            value={mainTab}
+            onValueChange={(v) => setMainTab(v as "apps" | "components")}
+            className="space-y-4"
+          >
+            <TabsList>
+              <TabsTrigger value="apps" className="gap-1.5">
+                已配应用
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+                  {apps.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="components" className="gap-1.5">
+                组件样式库
+                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+                  {allKindDefs.length}
+                </Badge>
+              </TabsTrigger>
+            </TabsList>
+
+            {/* TAB 1: Configured Apps */}
+            <TabsContent value="apps" className="mt-0 space-y-4">
+              {/* Summary cards */}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <Card className="px-4 py-3 gap-0.5">
+                  <span className="text-xs text-muted-foreground">应用总数</span>
+                  <span className="text-[22px] font-semibold leading-tight tabular-nums">
+                    {statusCounts.all}
+                  </span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    关联 {tools.length} 个 SQL 工具
+                  </span>
+                </Card>
+                <Card className="px-4 py-3 gap-0.5">
+                  <span className="text-xs text-muted-foreground">已发布</span>
+                  <span className="text-[22px] font-semibold leading-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {statusCounts.published}
+                  </span>
+                  <span className="text-xs text-muted-foreground">当前在线版本生效中</span>
+                </Card>
+                <Card className="px-4 py-3 gap-0.5">
+                  <span className="text-xs text-muted-foreground">待更新</span>
+                  <span className="text-[22px] font-semibold leading-tight text-amber-600 dark:text-amber-400 tabular-nums">
+                    {statusCounts.outdated}
+                  </span>
+                  <span className="text-xs text-muted-foreground">草稿版本领先已发布</span>
+                </Card>
+                <Card className="px-4 py-3 gap-0.5">
+                  <span className="text-xs text-muted-foreground">未绑定端点</span>
+                  <span className="text-[22px] font-semibold leading-tight text-muted-foreground tabular-nums">
+                    {statusCounts.unbound}
+                  </span>
+                  <span className="text-xs text-muted-foreground">需在端点与发布中勾选</span>
+                </Card>
               </div>
-            )}
-            {visible.map((a) => {
-              const links = ws.endpoints.filter((ep) =>
-                ep.appIds.includes(a.id),
-              );
-              function open(copy = false) {
-                choose(a.toolId);
-                set(
-                  copy
-                    ? { ...a, id: "", revision: 0, name: a.name + " 副本" }
-                    : a,
-                );
-              }
-              return (
-                <div
-                  key={a.id}
-                  className="flex flex-wrap gap-3 p-4 items-center hover:bg-muted/20"
-                >
-                  <ChartColumn className="size-5 text-teal-600" />
-                  <div className="flex-1 min-w-32">
-                    <div className="font-medium break-all">{a.name}</div>
-                    <div className={muted}>
-                      {tools.find((t) => t.id === a.toolId)?.name} ·{" "}
-                      {types[a.kind]} · v{a.revision} ·{" "}
-                      {ws.publishedApps?.[a.id] === a.revision
-                        ? "已发布"
-                        : ws.publishedApps?.[a.id]
-                          ? "待更新"
-                          : "草稿"}
-                    </div>
+
+              {/* Filter toolbar */}
+              <div className="space-y-2.5 rounded-xl border bg-card p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      className="h-8 pl-8 text-xs"
+                      placeholder="搜索应用名、工具名或中文字段"
+                      value={q}
+                      onChange={(e) => {
+                        search(e.target.value);
+                        setPage(1);
+                      }}
+                    />
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      dispatch({
-                        type: "SET_PAGE",
-                        page: "endpoints",
-                        focus: "apps",
-                      })
-                    }
-                  >
-                    {links.length
-                      ? "已关联 " + links.length + " 个端点"
-                      : "关联端点"}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => open()}>
-                    编辑
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="复制"
-                    onClick={() => open(true)}
-                  >
-                    <Copy />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="删除"
-                    onClick={async () => {
-                      if (
-                        !(await askConfirm({
-                          title: "删除 MCP App",
-                          description:
-                            "确认删除「" + a.name + "」？已发布版本不受影响。",
-                          destructive: true,
-                        }))
-                      )
-                        return;
-                      try {
-                        await api.deleteChart(ws.id, a.id);
-                        await refreshWorkspace(ws.id);
-                      } catch (e) {
-                        toast.error(String(e));
-                      }
+
+                  <Tabs
+                    value={statusFilter}
+                    onValueChange={(v) => {
+                      setStatusFilter(v as "all" | AppPublishStatus);
+                      setPage(1);
                     }}
                   >
-                    <Trash2 />
+                    <TabsList className="h-8">
+                      <TabsTrigger value="all" className="text-xs tabular-nums">
+                        全部 {statusCounts.all}
+                      </TabsTrigger>
+                      <TabsTrigger value="published" className="text-xs tabular-nums">
+                        已发布 {statusCounts.published}
+                      </TabsTrigger>
+                      {statusCounts.outdated > 0 && (
+                        <TabsTrigger value="outdated" className="text-xs tabular-nums">
+                          待更新 {statusCounts.outdated}
+                        </TabsTrigger>
+                      )}
+                      <TabsTrigger value="unbound" className="text-xs tabular-nums">
+                        未绑定 {statusCounts.unbound}
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Select
+                      value={domainFilter}
+                      onValueChange={(v) => {
+                        setDomainFilter(v);
+                        setPage(1);
+                      }}
+                    >
+                      <SelectTrigger aria-label="业务域筛选" className="h-8 w-[140px] text-xs">
+                        <SelectValue placeholder="全部业务域" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部业务域</SelectItem>
+                        {domains.map((d) => (
+                          <SelectItem key={d} value={d} className="font-mono text-xs">
+                            {d}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {viewMode === "list" && (
+                      <Select
+                        value={groupBy}
+                        onValueChange={(v) =>
+                          setGroupBy(v as "status" | "domain" | "kind" | "none")
+                        }
+                      >
+                        <SelectTrigger aria-label="分组方式" className="h-8 w-[132px] text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="status">按状态分组</SelectItem>
+                          <SelectItem value="domain">按业务域分组</SelectItem>
+                          <SelectItem value="kind">按类型分组</SelectItem>
+                          <SelectItem value="none">不分组</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+
+                    <Tabs
+                      value={viewMode}
+                      onValueChange={(v) => setViewMode(v as "grid" | "list")}
+                    >
+                      <TabsList className="h-8">
+                        <TabsTrigger value="grid" className="gap-1 text-xs">
+                          <LayoutGrid className="size-3.5" />
+                          卡片
+                        </TabsTrigger>
+                        <TabsTrigger value="list" className="gap-1 text-xs">
+                          <List className="size-3.5" />
+                          列表
+                        </TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  </div>
+                </div>
+
+                {/* Chart kind chips */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant={kindFilter === "all" ? "secondary" : "outline"}
+                    onClick={() => {
+                      setKindFilter("all");
+                      setPage(1);
+                    }}
+                  >
+                    全部类型
+                    <span className="text-muted-foreground tabular-nums">{apps.length}</span>
+                  </Button>
+                  {Array.from(kindCounts.entries()).map(([k, cnt]) => (
+                    <Button
+                      key={k}
+                      size="xs"
+                      variant={kindFilter === k ? "secondary" : "outline"}
+                      onClick={() => {
+                        setKindFilter(k);
+                        setPage(1);
+                      }}
+                    >
+                      <span
+                        className="size-1.5 rounded-full"
+                        style={{ backgroundColor: KIND_COLOR[k] }}
+                      />
+                      {types[k]}
+                      <span className="text-muted-foreground tabular-nums">{cnt}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Content area */}
+              {!visible.length ? (
+                <div className="rounded-xl border border-dashed bg-card py-16 text-center text-muted-foreground">
+                  <ChartColumn className="mx-auto mb-3 size-6 opacity-60" />
+                  {q || statusFilter !== "all" || kindFilter !== "all" || domainFilter !== "all"
+                    ? "没有匹配的应用，请调整筛选条件"
+                    : "暂无应用，运行 SQL 工具后选择图表类型"}
+                </div>
+              ) : viewMode === "grid" ? (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {pageItems.map(renderAppCard)}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {groupedPageItems.map(([gTitle, list]) => (
+                    <div key={gTitle} className="overflow-hidden rounded-xl border bg-card">
+                      {groupBy !== "none" && (
+                        <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2 text-xs">
+                          <span className="font-semibold text-foreground">{gTitle}</span>
+                          <span className="text-muted-foreground tabular-nums">
+                            {list.length} 项
+                          </span>
+                        </div>
+                      )}
+                      <div className="divide-y">{list.map(renderAppListRow)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Pagination bar */}
+              {visible.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-3 text-muted-foreground tabular-nums">
+                    <span>
+                      显示{" "}
+                      <strong className="font-medium text-foreground">
+                        {(safePage - 1) * pageSize + 1}–
+                        {Math.min(visible.length, safePage * pageSize)}
+                      </strong>{" "}
+                      / 共{" "}
+                      <strong className="font-medium text-foreground">
+                        {visible.length}
+                      </strong>{" "}
+                      项
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span>每页</span>
+                      <Select
+                        value={String(pageSize)}
+                        onValueChange={(v) => {
+                          setPageSize(Number(v) || 8);
+                          setPage(1);
+                        }}
+                      >
+                        <SelectTrigger aria-label="每页条数" className="h-7 w-[84px] text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="8">8 条</SelectItem>
+                          <SelectItem value="12">12 条</SelectItem>
+                          <SelectItem value="24">24 条</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft />
+                      上一页
+                    </Button>
+                    {pageNumbers.map((n) => (
+                      <Button
+                        key={n}
+                        size="xs"
+                        variant={n === safePage ? "default" : "outline"}
+                        className="min-w-7 tabular-nums"
+                        onClick={() => setPage(n)}
+                      >
+                        {n}
+                      </Button>
+                    ))}
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      下一页
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* TAB 2: Component Library */}
+            <TabsContent value="components" className="mt-0 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant={compFilter === "all" ? "secondary" : "outline"}
+                    onClick={() => setCompFilter("all")}
+                  >
+                    全部组件 {allKindDefs.length}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant={compFilter === "used" ? "secondary" : "outline"}
+                    onClick={() => setCompFilter("used")}
+                  >
+                    已使用 {usedKindCount}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant={compFilter === "unused" ? "secondary" : "outline"}
+                    onClick={() => setCompFilter("unused")}
+                  >
+                    未启用 {allKindDefs.length - usedKindCount}
                   </Button>
                 </div>
-              );
-            })}
-          </div>
+                <span className="text-xs text-muted-foreground">
+                  左侧选组件 → 右侧切换预览已绑定的真实工具
+                </span>
+              </div>
+
+              <div className="grid items-start gap-4 lg:grid-cols-[296px_minmax(0,1fr)]">
+                <aside className="space-y-4">
+                  {groups.map((g) => {
+                    const items = g.items.filter((item) => {
+                      const used = (kindCounts.get(item.kind) ?? 0) > 0;
+                      if (compFilter === "used" && !used) return false;
+                      if (compFilter === "unused" && used) return false;
+                      return true;
+                    });
+                    if (!items.length) return null;
+                    return (
+                      <section key={g.title} className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1 text-[11.5px] font-medium text-muted-foreground">
+                          <span>{g.title}</span>
+                          <span className="tabular-nums">{items.length}</span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {items.map((item) => {
+                            const cnt = kindCounts.get(item.kind) ?? 0;
+                            const active = compSelected === item.kind;
+                            return (
+                              <Button
+                                key={item.kind}
+                                variant="outline"
+                                size="fit"
+                                className={cn(
+                                  "w-full justify-start gap-3 rounded-xl p-2 text-left",
+                                  active
+                                    ? "border-teal-600/70 bg-teal-600/8"
+                                    : "bg-card hover:border-teal-600/40",
+                                )}
+                                onClick={() => {
+                                  setCompSelected(item.kind);
+                                  setCompAppId(null);
+                                  setCompMode(item.kind === "table" ? "table" : "chart");
+                                }}
+                              >
+                                <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
+                                  <Thumb kind={item.kind} className="h-[40px]! w-[68px]!" />
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-[13px] font-semibold">
+                                      {types[item.kind]}
+                                    </span>
+                                    <Badge
+                                      variant={cnt > 0 ? "secondary" : "outline"}
+                                      className="shrink-0 text-[11px] tabular-nums"
+                                    >
+                                      {cnt > 0 ? `${cnt} 工具` : "未启用"}
+                                    </Badge>
+                                  </div>
+                                  <div className="truncate text-[11.5px] font-normal text-muted-foreground">
+                                    {item.hint}
+                                  </div>
+                                </div>
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </aside>
+
+                <section className="min-w-0 overflow-hidden rounded-xl border bg-card">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="size-2 rounded-full"
+                          style={{ backgroundColor: KIND_COLOR[compSelected] }}
+                        />
+                        <h3 className="text-[16px] font-semibold">{types[compSelected]}</h3>
+                        <Badge variant="outline" className="text-[11.5px]">
+                          {KIND_DESC[compSelected].bestFor}
+                        </Badge>
+                        <Badge variant="secondary" className="font-mono text-[11px]">
+                          {compSelected}
+                        </Badge>
+                      </div>
+                      <p className="text-[12.5px] text-muted-foreground">
+                        {KIND_DESC[compSelected].summary}
+                      </p>
+                    </div>
+                    {activeCompApp && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => openPreview(activeCompApp)}
+                      >
+                        <Eye />
+                        打开预览抽屉
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-5 p-5">
+                    {/* Preview Stage */}
+                    <div className="overflow-hidden rounded-xl border bg-background">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2.5">
+                        <div className="flex flex-wrap items-baseline gap-2 min-w-0">
+                          <span className="text-[13.5px] font-semibold">
+                            {activeCompApp
+                              ? activeCompApp.name
+                              : `${types[compSelected]} · 抽象样式示意`}
+                          </span>
+                          {activeCompApp ? (
+                            <span className="font-mono text-[11.5px] text-muted-foreground">
+                              {toolMap.get(activeCompApp.toolId)?.name}
+                            </span>
+                          ) : (
+                            <Badge variant="outline" className="text-[11px]">
+                              不含业务假数据
+                            </Badge>
+                          )}
+                        </div>
+                        {activeCompApp && activeCompApp.kind !== "table" && (
+                          <Tabs
+                            value={compMode}
+                            onValueChange={(v) => setCompMode(v as "chart" | "table")}
+                          >
+                            <TabsList className="h-7">
+                              <TabsTrigger value="chart" className="text-xs">
+                                图表
+                              </TabsTrigger>
+                              <TabsTrigger value="table" className="text-xs">
+                                数据
+                              </TabsTrigger>
+                            </TabsList>
+                          </Tabs>
+                        )}
+                      </div>
+                      <div className="p-4">
+                        {!activeCompApp ? (
+                          <div className="flex flex-col items-center justify-center py-6">
+                            <Thumb kind={compSelected} className="h-[180px]! w-full! max-w-[340px]" />
+                            <span className="mt-2 text-xs text-muted-foreground">
+                              {KIND_DESC[compSelected].bestFor}
+                            </span>
+                          </div>
+                        ) : compBusy ? (
+                          <div className="flex h-[220px] items-center justify-center text-xs text-muted-foreground">
+                            正在查询真实工具数据…
+                          </div>
+                        ) : compError ? (
+                          <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
+                            {compError}
+                          </div>
+                        ) : compRows && compRows.length > 0 ? (
+                          <>
+                            <Plot
+                              c={activeCompApp}
+                              rows={compRows}
+                              raw={compMode === "table"}
+                            />
+                            {compTruncated && (
+                              <div className="mt-2 text-right text-[11.5px] text-muted-foreground">
+                                结果已按工具行数上限截断
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex h-[180px] items-center justify-center text-xs text-muted-foreground">
+                            该工具当前返回 0 行数据
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Bound tools switcher */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold">
+                          已绑定「{types[compSelected]}」的工具（{activeCompApps.length}）
+                        </span>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            tools.length
+                              ? choose(tools[0].id)
+                              : dispatch({ type: "SET_PAGE", page: "tools" })
+                          }
+                        >
+                          <Plus />
+                          新建应用
+                        </Button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {activeCompApps.map((a) => {
+                          const isSelected = activeCompApp?.id === a.id;
+                          const st = appPublishStatus(a, ws.publishedApps);
+                          return (
+                            <Button
+                              key={a.id}
+                              variant="outline"
+                              size="fit"
+                              className={cn(
+                                "w-full flex-col items-start gap-1 rounded-lg px-3.5 py-2.5 text-left",
+                                isSelected
+                                  ? "border-teal-600/70 bg-teal-600/8"
+                                  : "bg-background hover:border-teal-600/40",
+                              )}
+                              onClick={() => {
+                                setCompAppId(a.id);
+                                setCompMode(a.kind === "table" ? "table" : "chart");
+                              }}
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="truncate text-[13px] font-semibold">
+                                  {a.name}
+                                </span>
+                                <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
+                                  {STATUS_META[st].label}
+                                </span>
+                              </div>
+                              <div className="flex w-full items-center gap-1.5 font-mono text-[11.5px] font-normal text-muted-foreground">
+                                <span className="truncate">
+                                  {toolMap.get(a.toolId)?.name ?? a.toolId}
+                                </span>
+                                <span>· v{a.revision}</span>
+                              </div>
+                            </Button>
+                          );
+                        })}
+                        <Button
+                          variant="outline"
+                          size="fit"
+                          className={cn(
+                            "w-full flex-col items-start gap-1 rounded-lg border-dashed px-3.5 py-2.5 text-left",
+                            !activeCompApp && "border-teal-600/70 bg-teal-600/8",
+                          )}
+                          onClick={() => setCompAppId("__sample__")}
+                        >
+                          <span className="text-[13px] font-medium">查看抽象样式示意</span>
+                          <span className="text-[11.5px] font-normal text-muted-foreground">
+                            不依赖业务数据预览组件默认形态
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </TabsContent>
+          </Tabs>
+
+          {/* Preview Drawer (Sheet) */}
+          <Sheet
+            open={Boolean(previewApp)}
+            onOpenChange={(open) => {
+              if (!open) setPreviewAppId(null);
+            }}
+          >
+            <SheetContent className="w-full sm:max-w-[680px] p-0 gap-0 flex flex-col">
+              {previewApp && (
+                <>
+                  <SheetHeader className="border-b px-5 py-4 pr-12">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <SheetTitle className="text-[16px] font-semibold">
+                        {previewApp.name}
+                      </SheetTitle>
+                      <Badge variant="secondary" className="gap-1 text-[11px]">
+                        <span
+                          className="size-1.5 rounded-full"
+                          style={{ backgroundColor: KIND_COLOR[previewApp.kind] }}
+                        />
+                        {types[previewApp.kind]}
+                      </Badge>
+                      {renderStatusBadge(previewApp)}
+                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        v{previewApp.revision}
+                      </span>
+                    </div>
+                    <SheetDescription className="font-mono text-xs">
+                      {previewTool?.name ?? previewApp.toolId}
+                      {previewLinks.length > 0
+                        ? ` · 已关联 ${previewLinks.map((e) => e.slug).join("、")}`
+                        : " · 未绑定端点"}
+                    </SheetDescription>
+                  </SheetHeader>
+
+                  <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                    {/* Simulated chat embed card */}
+                    <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span>模拟对话内嵌视图（真实 SQL 查询结果）</span>
+                        <div className="flex items-center gap-2">
+                          {previewApp.kind !== "table" && (
+                            <Tabs
+                              value={drawerTab}
+                              onValueChange={(v) => {
+                                setDrawerTab(v as "chart" | "table");
+                                setDrawerTablePage(1);
+                              }}
+                            >
+                              <TabsList className="h-7">
+                                <TabsTrigger value="chart" className="text-xs">
+                                  图表
+                                </TabsTrigger>
+                                <TabsTrigger value="table" className="text-xs">
+                                  数据
+                                </TabsTrigger>
+                              </TabsList>
+                            </Tabs>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            disabled={drawerBusy}
+                            onClick={() => void runDrawerQuery(previewApp, drawerParams, true)}
+                          >
+                            <RefreshCw className={cn(drawerBusy && "animate-spin")} />
+                            {drawerBusy ? "查询中…" : "刷新数据"}
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-hidden rounded-xl border bg-card">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+                          <span className="text-[13.5px] font-semibold">
+                            {previewApp.name}
+                          </span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {drawerRows
+                              ? `${drawerRows.length} 行${drawerTruncated ? " · 已截断" : ""}`
+                              : "未运行"}
+                          </span>
+                        </div>
+                        <div className="p-3.5">
+                          {drawerBusy ? (
+                            <div className="flex h-[220px] items-center justify-center text-xs text-muted-foreground">
+                              正在调用工具查询实时数据…
+                            </div>
+                          ) : drawerError ? (
+                            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+                              {drawerError}
+                            </div>
+                          ) : drawerRows && drawerRows.length > 0 ? (
+                            <>
+                              <Plot
+                                c={previewApp}
+                                rows={drawerSliceRows}
+                                raw={drawerTab === "table"}
+                              />
+                              {drawerTab === "table" &&
+                                drawerRows.length > PREVIEW_TABLE_PAGE_SIZE && (
+                                  <div className="mt-2.5 flex items-center justify-between border-t pt-2.5 text-xs text-muted-foreground tabular-nums">
+                                    <span>
+                                      第 {drawerSafeTablePage} / {drawerTotalTablePages} 页 · 共{" "}
+                                      {drawerRows.length} 条
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={drawerSafeTablePage <= 1}
+                                        onClick={() =>
+                                          setDrawerTablePage((p) => Math.max(1, p - 1))
+                                        }
+                                      >
+                                        上一页
+                                      </Button>
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={
+                                          drawerSafeTablePage >= drawerTotalTablePages
+                                        }
+                                        onClick={() =>
+                                          setDrawerTablePage((p) =>
+                                            Math.min(drawerTotalTablePages, p + 1),
+                                          )
+                                        }
+                                      >
+                                        下一页
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+                            </>
+                          ) : drawerRows ? (
+                            <div className="flex h-[160px] items-center justify-center text-xs text-muted-foreground">
+                              查询成功，但当前筛选条件下返回 0 行
+                            </div>
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-2 py-6">
+                              <Thumb
+                                kind={previewApp.kind}
+                                className="h-[110px]! w-full! max-w-[220px]"
+                              />
+                              <span className="text-xs text-muted-foreground">
+                                请填写下方必填参数后点击「运行真实数据」
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Tool params input */}
+                    {previewTool && previewTool.params.length > 0 && (
+                      <div className={box}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">查询参数 · JSON</span>
+                          <span className="text-[11.5px] text-muted-foreground">
+                            {previewTool.params
+                              .map((p) => p.name + (p.required ? " *" : ""))
+                              .join("、")}
+                          </span>
+                        </div>
+                        <Textarea
+                          className="min-h-16 font-mono text-xs"
+                          value={drawerParams}
+                          onChange={(e) => setDrawerParams(e.target.value)}
+                        />
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={drawerBusy}
+                          onClick={() =>
+                            void runDrawerQuery(previewApp, drawerParams, true)
+                          }
+                        >
+                          <Play />
+                          运行真实数据
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Resource description (matches backend chartDescription) */}
+                    <div className="space-y-1.5 rounded-xl border bg-card px-4 py-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">MCP 资源描述（自动生成）</span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => {
+                            const text = formatChartDescription(previewApp);
+                            void navigator.clipboard
+                              .writeText(text)
+                              .then(() => toast.success("已复制资源描述"))
+                              .catch(() => toast.error("复制失败"));
+                          }}
+                        >
+                          <Copy />
+                          复制
+                        </Button>
+                      </div>
+                      <p className="leading-relaxed text-muted-foreground">
+                        {formatChartDescription(previewApp)}
+                      </p>
+                    </div>
+
+                    {/* Field mapping table */}
+                    <div className="overflow-hidden rounded-xl border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2 text-xs">
+                        <span className="font-semibold">绑定字段与中文化映射</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          共 {Object.keys(previewApp.fieldLabels ?? {}).length} 条映射
+                        </span>
+                      </div>
+                      <Table className="text-xs">
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>角色</TableHead>
+                            <TableHead>原字段名</TableHead>
+                            <TableHead>中文显示名</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {mappedCols(previewApp).map((col) => (
+                            <TableRow key={`${col.role}-${col.key}`}>
+                              <TableCell>
+                                <Badge variant="secondary" className="text-[11px] font-normal">
+                                  {col.role}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="font-mono">{col.key}</TableCell>
+                              <TableCell className="font-medium">{col.label}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+
+                    {/* Paging summary */}
+                    {previewApp.kind === "table" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5 text-xs">
+                        <span className="font-semibold">表格分页配置</span>
+                        <span className="text-muted-foreground font-mono">
+                          {chartPagingSummary(previewApp)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setPreviewAppId(null);
+                          dispatch({
+                            type: "SET_PAGE",
+                            page: "endpoints",
+                            focus: "apps",
+                          });
+                        }}
+                      >
+                        端点管理
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEditor(previewApp, true)}
+                      >
+                        <Copy />
+                        复制
+                      </Button>
+                      {previewLinks.length === 0 && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => void removeApp(previewApp)}
+                        >
+                          <Trash2 />
+                          删除
+                        </Button>
+                      )}
+                    </div>
+                    <Button size="sm" onClick={() => openEditor(previewApp)}>
+                      打开配置编辑器
+                    </Button>
+                  </SheetFooter>
+                </>
+              )}
+            </SheetContent>
+          </Sheet>
         </>
       ) : (
         <>
@@ -406,7 +1746,7 @@ export default function Apps() {
                   对话预览
                 </Button>
                 <Button
-                  disabled={busy || !!errorText || !c.name.trim()}
+                  disabled={busy || !!errorText || !!pagingError || !c.name.trim()}
                   onClick={async () => {
                     loading(true);
                     try {
@@ -533,7 +1873,85 @@ export default function Apps() {
                 {style ? (
                   <>
                     {c.kind === "table" ? (
-                      <div className={muted}>表格按字段顺序展示原始值。</div>
+                      <div className="space-y-3">
+                        <div className={muted}>表格按字段顺序展示原始值。</div>
+                        <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label className="text-xs font-medium text-foreground">
+                              开启游标分页
+                            </Label>
+                            <Switch
+                              checked={Boolean(c.paging?.enabled)}
+                              onCheckedChange={(enabled) =>
+                                patch({
+                                  paging: enabled
+                                    ? {
+                                        enabled: true,
+                                        cursorField: c.paging?.cursorField ?? "",
+                                      }
+                                    : {
+                                        enabled: false,
+                                        cursorField: c.paging?.cursorField ?? "",
+                                      },
+                                })
+                              }
+                            />
+                          </div>
+                          {!c.paging?.enabled ? (
+                            <p className={muted}>
+                              关闭时仅使用前端本地分页（10 / 20 / 50 条/页）。
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              <div className="space-y-1.5">
+                                <Label className="text-xs font-medium text-foreground">
+                                  主键 / 游标列
+                                </Label>
+                                <FieldSelect
+                                  label="选择主键或唯一列"
+                                  value={c.paging.cursorField ?? ""}
+                                  options={cursorFieldOptions}
+                                  change={(cursorField) =>
+                                    patch({
+                                      paging: { enabled: true, cursorField },
+                                    })
+                                  }
+                                />
+                              </div>
+                              <p className={muted}>
+                                约定工具入参名为 <code className="font-mono">cursor</code>，每页条数沿用原查询的 <code className="font-mono">limit</code> 参数。
+                              </p>
+                              {!hasCursorParam && (
+                                <div className="space-y-1.5 rounded-md border border-amber-500/30 bg-amber-500/8 p-2 text-xs text-amber-700 dark:text-amber-300">
+                                  <p>
+                                    当前工具尚未声明 <code className="font-mono">cursor</code> 入参，请在「工具开发」添加可选参数后，在 SQL 中补齐：
+                                  </p>
+                                  <div className="flex items-center gap-1.5">
+                                    <code className="min-w-0 flex-1 truncate rounded bg-background/80 px-1.5 py-1 font-mono text-[11px] text-foreground">
+                                      {`{{if .cursor}} AND ${c.paging.cursorField || "id"} < :cursor {{end}}`}
+                                    </code>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      className="shrink-0 bg-background"
+                                      onClick={() => {
+                                        const snippet = `{{if .cursor}} AND ${c.paging?.cursorField || "id"} < :cursor {{end}}`;
+                                        void navigator.clipboard
+                                          .writeText(snippet)
+                                          .then(() => toast.success("已复制游标 SQL 片段"))
+                                          .catch(() => toast.error("复制失败，请手动复制"));
+                                      }}
+                                    >
+                                      <Copy />
+                                      复制
+                                    </Button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     ) : (
                       <>
                         <Label className="grid gap-1">
@@ -568,16 +1986,18 @@ export default function Apps() {
                 ) : (
                   <>
                     {!noX(c.kind) && (
-                      <Label className="grid gap-1">
-                        {c.kind === "table"
-                          ? "首列"
-                          : c.kind === "row"
-                            ? "Y 轴 · 分类"
-                            : c.kind === "scatter"
-                              ? "X 轴 · 数值"
-                              : ["line", "area", "bar", "stack", "combo"].includes(c.kind)
-                                ? "X 轴 · 维度"
-                                : "分类字段"}
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-medium text-foreground">
+                          {c.kind === "table"
+                            ? "首列"
+                            : c.kind === "row"
+                              ? "Y 轴 · 分类"
+                              : c.kind === "scatter"
+                                ? "X 轴 · 数值"
+                                : ["line", "area", "bar", "stack", "combo"].includes(c.kind)
+                                  ? "X 轴 · 维度"
+                                  : "分类字段"}
+                        </Label>
                         <FieldSelect
                           label="选择维度"
                           value={c.x}
@@ -588,56 +2008,60 @@ export default function Apps() {
                             patch({ x, y: c.y.filter((y) => y !== x) })
                           }
                         />
-                      </Label>
-                    )}
-                    <div>
-                      {c.kind === "table"
-                        ? "其他列"
-                        : noX(c.kind)
-                          ? "指标 · 最后一行"
-                          : c.kind === "row"
-                            ? "X 轴 · 指标"
-                            : c.kind === "combo"
-                              ? "指标（最后一项显示为折线右轴）"
-                              : single(c.kind)
-                                ? "数值字段"
-                                : "Y 轴 · 指标"}
-                    </div>
-                    {c.y.map((y, i) => (
-                      <div key={i} className="flex gap-1 items-center">
-                        <FieldSelect
-                          label={"字段 " + (i + 1)}
-                          value={y}
-                          options={[y, ...remaining]}
-                          change={(field) =>
-                            patch({
-                              y: c.y.map((v, j) => (j === i ? field : v)),
-                            })
-                          }
-                        />
-                        {(c.y.length > 1 || c.kind === "table") && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label="移除字段"
-                            onClick={() =>
-                              patch({ y: c.y.filter((k) => k !== y) })
-                            }
-                          >
-                            <Trash2 />
-                          </Button>
-                        )}
                       </div>
-                    ))}
-                    {remaining.length > 0 &&
-                      (!single(c.kind) || !c.y.length) && (
-                        <FieldSelect
-                          label="＋ 添加字段"
-                          value=""
-                          options={remaining}
-                          change={(field) => patch({ y: [...c.y, field] })}
-                        />
-                      )}
+                    )}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium text-foreground">
+                        {c.kind === "table"
+                          ? "其他列"
+                          : noX(c.kind)
+                            ? "指标 · 最后一行"
+                            : c.kind === "row"
+                              ? "X 轴 · 指标"
+                              : c.kind === "combo"
+                                ? "指标（最后一项显示为折线右轴）"
+                                : single(c.kind)
+                                  ? "数值字段"
+                                  : "Y 轴 · 指标"}
+                      </Label>
+                      <div className="space-y-1.5">
+                        {c.y.map((y, i) => (
+                          <div key={i} className="flex gap-1 items-center">
+                            <FieldSelect
+                              label={"字段 " + (i + 1)}
+                              value={y}
+                              options={[y, ...remaining]}
+                              change={(field) =>
+                                patch({
+                                  y: c.y.map((v, j) => (j === i ? field : v)),
+                                })
+                              }
+                            />
+                            {(c.y.length > 1 || c.kind === "table") && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label="移除字段"
+                                onClick={() =>
+                                  patch({ y: c.y.filter((k) => k !== y) })
+                                }
+                              >
+                                <Trash2 />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                        {remaining.length > 0 &&
+                          (!single(c.kind) || !c.y.length) && (
+                            <FieldSelect
+                              label="＋ 添加字段"
+                              value=""
+                              options={remaining}
+                              change={(field) => patch({ y: [...c.y, field] })}
+                            />
+                          )}
+                      </div>
+                    </div>
                     <p className={muted}>
                       按 SQL 返回顺序展示，不进行二次聚合。
                     </p>
@@ -648,6 +2072,30 @@ export default function Apps() {
                     )}
                   </>
                 )}
+                <div className="space-y-1 border-t pt-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">
+                      资源描述（自动生成）
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="复制资源描述"
+                      onClick={() => {
+                        const text = formatChartDescription(c);
+                        void navigator.clipboard
+                          .writeText(text)
+                          .then(() => toast.success("已复制资源描述"))
+                          .catch(() => toast.error("复制失败"));
+                      }}
+                    >
+                      <Copy />
+                    </Button>
+                  </div>
+                  <p className="leading-relaxed text-muted-foreground">
+                    {formatChartDescription(c)}
+                  </p>
+                </div>
               </div>
             </div>
           )}

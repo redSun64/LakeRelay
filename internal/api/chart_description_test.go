@@ -46,3 +46,16 @@ func TestChartDescriptionResource(t *testing.T) {
 		t.Fatal("missing chart description")
 	}
 }
+
+func TestBuildChartRuntimeMeta(t *testing.T) {
+	tv := model.ToolVersion{Name: "ehs_sj_ticket"}
+	if got := buildChartRuntimeMeta(model.Chart{}, tv); got.Paging.Mode != "local" {
+		t.Fatalf("expected local when paging disabled: %+v", got)
+	}
+	if got := buildChartRuntimeMeta(model.Chart{Paging: &model.ChartPaging{Enabled: false, CursorField: "id"}}, tv); got.Paging.Mode != "local" {
+		t.Fatalf("expected local when enabled=false: %+v", got)
+	}
+	if got := buildChartRuntimeMeta(model.Chart{Paging: &model.ChartPaging{Enabled: true, CursorField: "ticket_code"}}, tv); got.Paging.Mode != "cursor" || got.Paging.CursorParam != "cursor" || got.Paging.CursorField != "ticket_code" {
+		t.Fatalf("unexpected cursor meta: %+v", got)
+	}
+}

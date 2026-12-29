@@ -220,6 +220,45 @@ export function ToolsPage() {
     });
   }, [workspace.tools, filterConn, search]);
 
+  const appToolIds = useMemo(
+    () => new Set((workspace.charts ?? []).map((a) => a.toolId)),
+    [workspace.charts],
+  );
+
+  const groupedTools = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      name: string;
+      kind?: (typeof workspace.connections)[number]["kind"];
+      items: ToolDef[];
+    }> = [];
+    const byKey = new Map<string, (typeof groups)[number]>();
+    for (const t of filteredTools) {
+      const conn = workspace.connections.find((c) => c.id === t.connectionId);
+      const key = conn?.id ?? "__other__";
+      let g = byKey.get(key);
+      if (!g) {
+        g = {
+          key,
+          name: conn?.name ?? "未绑定数据源",
+          kind: conn?.kind,
+          items: [],
+        };
+        byKey.set(key, g);
+        groups.push(g);
+      }
+      g.items.push(t);
+    }
+    return groups;
+  }, [filteredTools, workspace.connections]);
+
+  function toolShortTitle(tool: ToolDef): string {
+    const desc = (tool.description ?? "").trim();
+    if (!desc) return tool.name;
+    const first = desc.split(/[。；;\r\n]/)[0]?.trim();
+    return first || tool.name;
+  }
+
   const activeTool =
     filteredTools.find((t) => t.id === state.selectedToolId) ||
     filteredTools[0] ||
@@ -778,7 +817,7 @@ export function ToolsPage() {
   };
 
   return (
-    <div className="grid items-start grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="grid items-start grid-cols-1 gap-4 lg:grid-cols-[276px_minmax(0,1fr)]">
       {/* Left compact list — mirrors database-mcp-studio */}
       <aside className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-3">
         <div className="flex items-center justify-between gap-2">
@@ -888,37 +927,105 @@ export function ToolsPage() {
           </SelectContent>
         </Select>
 
-        <div className="min-w-0 space-y-0.5 max-h-[68vh] overflow-x-hidden overflow-y-auto">
-          {filteredTools.map((tool) => {
-            const active = draft?.id === tool.id;
-            const conn = workspace.connections.find(
-              (c) => c.id === tool.connectionId,
-            );
-            return (
-              <Tooltip key={tool.id}>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="surface"
-                    size="fit"
-                    aria-pressed={active}
-                    onClick={() => dispatch({ type: "SELECT_TOOL", id: tool.id })}
-                    className="w-full rounded-md px-2.5 py-2 text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-left font-mono text-2xs">
-                      {tool.name}
-                    </span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="right" className="grid gap-1">
-                  <span className="break-all font-mono">{tool.name}</span>
-                  <span className="break-all">
-                    {conn?.name ?? "—"} · {tool.status === "published" ? "已发布" : tool.status === "modified" ? "已修改" : "草稿"}
-                    {tool.createdBy === "agent" ? " · Agent 创建" : ""}
+        <div className="min-w-0 space-y-3 max-h-[68vh] overflow-x-hidden overflow-y-auto pr-0.5">
+          {groupedTools.map((group) => (
+            <div key={group.key} className="space-y-1">
+              {filterConn === "all" && groupedTools.length > 1 && (
+                <div className="flex items-center justify-between gap-2 px-1.5 pt-1 text-[11px] font-medium tracking-[0.02em] text-muted-foreground">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    {group.kind && <DbIcon kind={group.kind} size="xs" />}
+                    <span className="truncate">{group.name}</span>
                   </span>
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
+                  <span className="shrink-0 tabular-nums">
+                    {group.items.length}
+                  </span>
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {group.items.map((tool) => {
+                  const active = draft?.id === tool.id;
+                  const conn = workspace.connections.find(
+                    (c) => c.id === tool.connectionId,
+                  );
+                  const shortTitle = toolShortTitle(tool);
+                  const hasTitle =
+                    Boolean(tool.description?.trim()) && shortTitle !== tool.name;
+                  const hasApp = appToolIds.has(tool.id) || tool.hasApp;
+                  const statusDot =
+                    tool.status === "published"
+                      ? "bg-emerald-500"
+                      : tool.status === "modified"
+                        ? "bg-amber-500"
+                        : "bg-slate-400";
+                  const statusText =
+                    tool.status === "published"
+                      ? "已发布"
+                      : tool.status === "modified"
+                        ? "已修改"
+                        : "草稿";
+                  return (
+                    <Tooltip key={tool.id}>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="surface"
+                          size="fit"
+                          aria-pressed={active}
+                          onClick={() =>
+                            dispatch({ type: "SELECT_TOOL", id: tool.id })
+                          }
+                          className={cn(
+                            "w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors",
+                            "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                            "aria-pressed:bg-teal-600/8 aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-teal-600/25",
+                          )}
+                        >
+                          <div className="flex w-full min-w-0 items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "size-1.5 shrink-0 rounded-full",
+                                statusDot,
+                              )}
+                            />
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-[12.5px] leading-[18px]",
+                                active
+                                  ? "font-semibold text-teal-800 dark:text-teal-200"
+                                  : "font-medium text-foreground",
+                              )}
+                            >
+                              {hasTitle ? shortTitle : tool.name}
+                            </span>
+                            {hasApp && (
+                              <BarChart3 className="size-3 shrink-0 text-teal-600/80 dark:text-teal-400" />
+                            )}
+                          </div>
+                          {hasTitle && (
+                            <span className="min-w-0 truncate pl-3 font-mono text-[11px] leading-[15px] text-muted-foreground tabular-nums">
+                              {tool.name}
+                            </span>
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right" className="grid max-w-xs gap-1">
+                        <span className="font-medium break-words">
+                          {shortTitle}
+                        </span>
+                        <span className="break-all font-mono text-[11px] opacity-80">
+                          {tool.name}
+                        </span>
+                        <span className="text-[11px] opacity-80">
+                          {conn?.name ?? "—"} · {statusText}
+                          {hasApp ? " · 已配置 MCP App" : ""}
+                          {tool.createdBy === "agent" ? " · Agent 创建" : ""}
+                        </span>
+                      </TooltipContent>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           {filteredTools.length === 0 && (
             <div className="rounded-md border border-dashed p-5 text-center text-2xs text-muted-foreground">
               该数据源下暂无工具

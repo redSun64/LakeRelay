@@ -167,8 +167,12 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
 		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params)}
+		if tv.Kind == "sql" {
+			openWorld := false
+			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &openWorld}
+		}
 		if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
-			s.attachChart(server, tool, chart, mc.release.ID)
+			s.attachChartForTool(server, tool, chart, mc.release.ID, tv)
 		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, mc, tv, req)
