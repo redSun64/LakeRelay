@@ -45,10 +45,20 @@ function isNumericValue(v: unknown): boolean {
   return false;
 }
 
+function isChartZh(): boolean {
+  if (typeof document !== "undefined" && document.documentElement.lang) {
+    return document.documentElement.lang.toLowerCase().startsWith("zh");
+  }
+  if (typeof navigator !== "undefined") {
+    return (navigator.language || "").toLowerCase().startsWith("zh");
+  }
+  return false;
+}
+
 function formatNumber(v: unknown): string {
   const n = Number(v);
   if (!Number.isFinite(n)) return String(v ?? "—");
-  return n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  return n.toLocaleString(isChartZh() ? "zh-CN" : "en-US", { maximumFractionDigits: 2 });
 }
 
 function formatWithUnit(v: unknown, unit: string): string {
@@ -140,6 +150,7 @@ const enumValueLabels: Record<string, Record<string, string>> = {
 
 function formatCellText(key: string, val: unknown): string {
   const raw = String(val);
+  if (!isChartZh()) return raw;
   const mapped = enumValueLabels[key]?.[raw];
   return mapped ?? raw;
 }

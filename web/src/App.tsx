@@ -54,6 +54,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { ConfirmHost, askConfirm } from "@/components/confirm-dialog";
 import { AppearanceMenu } from "@/components/appearance-menu";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { CommandPalette } from "@/components/command-palette";
 import { ChangeRequestsDrawer } from "@/components/change-requests-drawer";
 import { ExportTasksDrawer } from "@/components/export-tasks-drawer";
@@ -466,6 +467,7 @@ function StudioShell() {
               )}
             </Button>
 
+            <LanguageSwitcher />
             <AppearanceMenu />
 
             <Button

@@ -2,6 +2,37 @@ import { accountID } from "@/Account";
 import { toast } from "sonner";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { SEED_WORKSPACES } from "@/data/seed";
+import { getLocale, translateText } from "@/lib/i18n";
+
+const SEED_TEXT_KEYS = new Set([
+  "description",
+  "comment",
+  "summary",
+  "sampleValue",
+  "defaultValue",
+  "note",
+  "title",
+  "cdcNote",
+  "previewHtml",
+  "lastCheckedAt",
+]);
+
+function localizeSeed<T>(value: T): T {
+  if (getLocale() !== "en") return value;
+  if (Array.isArray(value)) return value.map(localizeSeed) as unknown as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof v === "string" && SEED_TEXT_KEYS.has(k)) {
+        out[k] = translateText(v, "en");
+      } else {
+        out[k] = localizeSeed(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, eventsUrl, setProductionMode, setAccessToken, rememberAccessToken, restoreAccessToken } from "@/lib/api";
@@ -1020,7 +1051,7 @@ function reducer(state: StudioState, action: Action): StudioState {
       };
     case "RESET_DEMO":
       return {
-        workspaces: SEED_WORKSPACES,
+        workspaces: localizeSeed(SEED_WORKSPACES),
         activeWorkspaceId: SEED_WORKSPACES[0].id,
         activePage: "overview",
         selectedPipelineId: null,
@@ -1173,7 +1204,7 @@ function loadInitialState(): StudioState {
     // ignore corrupt local state
   }
   return {
-    workspaces: SEED_WORKSPACES,
+    workspaces: localizeSeed(SEED_WORKSPACES),
     activeWorkspaceId: SEED_WORKSPACES[0].id,
     activePage: "overview",
     selectedPipelineId: null,

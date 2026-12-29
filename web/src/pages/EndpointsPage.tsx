@@ -38,6 +38,7 @@ import { PREBUILT_TOOL_OPTIONS } from "@/data/seed";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { msg } from "@/lib/i18n";
 import type { EndpointDef } from "@/types/studio";
 
 async function copyText(text: string, label: string) {
@@ -56,8 +57,8 @@ export function EndpointsPage() {
   const [connSearch, setConnSearch] = useState("");
   const [selectedConnId, setSelectedConnId] = useState("");
   const [clientTab, setClientTab] = useState<"cursor" | "claude" | "adk" | "langgraph">("cursor");
-  const [releaseNote, setReleaseNote] = useState(
-    production ? "同步最新草稿工具" : "同步最新草稿工具、预置工具包与 MCP App 资源",
+  const [releaseNote, setReleaseNote] = useState(() =>
+    msg(production ? "同步最新草稿工具" : "同步最新草稿工具、预置工具包与 MCP App 资源"),
   );
   const [tokenLabel, setTokenLabel] = useState("default-client");
   const [createOpen, setCreateOpen] = useState(false);
@@ -309,13 +310,13 @@ export function EndpointsPage() {
                   key={item.id}
                   onClick={() => setActiveId(item.id)}
                   className={cn(
-                    "w-full rounded-lg border px-2.5 py-2 text-left transition-colors",
+                    "block w-full min-w-0 overflow-hidden rounded-lg border px-2.5 py-2 text-left transition-colors",
                     selected
                       ? "border-teal-600/40 bg-teal-600/8"
                       : "border-transparent hover:bg-muted/60",
                   )}
                 >
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <Radio
                       className={cn(
                         "h-3.5 w-3.5 shrink-0",
@@ -324,7 +325,7 @@ export function EndpointsPage() {
                     />
                     <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{item.name}</span>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[12px] text-muted-foreground tabular-nums">
+                  <div className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[12px] text-muted-foreground tabular-nums">
                     <span className="truncate">{item.slug}</span>
                     <span className="shrink-0">{count} 工具</span>
                   </div>
@@ -613,11 +614,11 @@ try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?other
 
                         {/* 自定义工具 */}
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[12px] font-semibold">
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                            <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold">
                               自定义工具 ({activeCustomTools.length})
                             </span>
-                            <span className="text-[12px] text-muted-foreground">
+                            <span className="min-w-0 truncate text-[12px] text-muted-foreground">
                               来自「工具开发」的发布 / 草稿工具
                             </span>
                           </div>
@@ -873,10 +874,10 @@ try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?other
 
               <Tabs value={clientTab} onValueChange={(v) => setClientTab(v as typeof clientTab)}>
                 <TabsList className="grid h-7 w-full grid-cols-4">
-                  <TabsTrigger value="cursor" className="text-[12px]">Cursor</TabsTrigger>
-                  <TabsTrigger value="claude" className="text-[12px]">Claude</TabsTrigger>
-                  <TabsTrigger value="adk" className="text-[12px]">ADK</TabsTrigger>
-                  <TabsTrigger value="langgraph" className="text-[12px]">LangGraph</TabsTrigger>
+                  <TabsTrigger value="cursor" className="px-1 text-[11px]">Cursor</TabsTrigger>
+                  <TabsTrigger value="claude" className="px-1 text-[11px]">Claude</TabsTrigger>
+                  <TabsTrigger value="adk" className="px-1 text-[11px]">ADK</TabsTrigger>
+                  <TabsTrigger value="langgraph" className="px-1 text-[11px]">LangGraph</TabsTrigger>
                 </TabsList>
               </Tabs>
               <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/25 p-2.5 font-mono text-[12px] leading-relaxed">

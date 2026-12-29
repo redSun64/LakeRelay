@@ -28,6 +28,23 @@ const switcher = document.getElementById("view-switch")!;
 const pager = document.getElementById("pager")!;
 const buttons = Array.from(switcher.querySelectorAll<HTMLButtonElement>("button[data-mode]"));
 
+const isZh = (() => {
+  try {
+    const qp = new URLSearchParams(location.search).get("lang")?.toLowerCase();
+    if (qp) return qp.startsWith("zh");
+  } catch {
+    // ignore URL errors
+  }
+  return (navigator.language || "").toLowerCase().startsWith("zh");
+})();
+const txt = (en: string, zh: string) => (isZh ? zh : en);
+document.documentElement.lang = isZh ? "zh-CN" : "en";
+switcher.setAttribute("aria-label", txt("View switch", "视图切换"));
+for (const b of buttons) {
+  b.textContent = b.dataset.mode === "table" ? txt("Table", "数据") : txt("Chart", "图表");
+}
+host.textContent = txt("Waiting for tool result…", "等待工具返回数据…");
+
 document.querySelector("h3")!.textContent = config.name;
 const app = new App({ name: "LakeRelay", version: "1.0.0" }, {});
 let dispose: (() => void) | undefined;
@@ -194,7 +211,7 @@ async function fetchServerPage(direction: "prev" | "next") {
     });
     const sc = res.structuredContent as StructuredResult | undefined;
     if (res.isError || !sc || !Array.isArray(sc.rows)) {
-      throw new Error("分页请求未返回有效数据");
+      throw new Error(txt("Pagination request returned invalid data", "分页请求未返回有效数据"));
     }
     serverPageIndex = nextPageIndex;
     cursorStack = nextStack;
@@ -205,9 +222,9 @@ async function fetchServerPage(direction: "prev" | "next") {
     // If host denies serverTools or tool lacks paging support, gracefully fall back to local paging.
     if (/403|428|not supported|method not found|denied/i.test(msg)) {
       serverDisabled = true;
-      serverError = "当前宿主不支持远端翻页，已切换本地分页";
+      serverError = txt("Remote paging not supported by host; switched to local paging", "当前宿主不支持远端翻页，已切换本地分页");
     } else {
-      serverError = `翻页失败：${msg}`;
+      serverError = txt(`Pagination failed: ${msg}`, `翻页失败：${msg}`);
     }
   } finally {
     serverBusy = false;
@@ -238,9 +255,17 @@ function renderPager(showTable: boolean) {
   if (useServer) {
     const p = getPaging();
     const info = document.createElement("span");
-    const modeText = p.mode === "cursor" ? "游标分页" : p.mode === "offset" ? "偏移分页" : "服务端分页";
-    const totalText = currentTotal !== undefined ? ` / 共 ${currentTotal} 条` : "";
-    info.textContent = `第 ${serverPageIndex + 1} 页 · 本页 ${allRows.length} 条${totalText} · ${modeText}`;
+    const modeText =
+      p.mode === "cursor"
+        ? txt("Cursor paging", "游标分页")
+        : p.mode === "offset"
+          ? txt("Offset paging", "偏移分页")
+          : txt("Server paging", "服务端分页");
+    const totalText = currentTotal !== undefined ? txt(` / ${currentTotal} total`, ` / 共 ${currentTotal} 条`) : "";
+    info.textContent = txt(
+      `Page ${serverPageIndex + 1} · ${allRows.length} rows${totalText} · ${modeText}`,
+      `第 ${serverPageIndex + 1} 页 · 本页 ${allRows.length} 条${totalText} · ${modeText}`,
+    );
     left.append(info);
 
     if (serverError) {
@@ -252,13 +277,13 @@ function renderPager(showTable: boolean) {
 
     const prevBtn = document.createElement("button");
     prevBtn.type = "button";
-    prevBtn.textContent = "上一页";
+    prevBtn.textContent = txt("Prev", "上一页");
     prevBtn.disabled = serverBusy || serverPageIndex <= 0;
     prevBtn.onclick = () => void fetchServerPage("prev");
 
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
-    nextBtn.textContent = serverBusy ? "加载中…" : "下一页";
+    nextBtn.textContent = serverBusy ? txt("Loading…", "加载中…") : txt("Next", "下一页");
     nextBtn.disabled = serverBusy || !currentHasMore;
     nextBtn.onclick = () => void fetchServerPage("next");
 
@@ -269,7 +294,10 @@ function renderPager(showTable: boolean) {
     const start = (localPage - 1) * localPageSize + 1;
     const end = Math.min(allRows.length, localPage * localPageSize);
     const info = document.createElement("span");
-    info.textContent = `第 ${start}–${end} / ${allRows.length} 条${currentTruncated ? "（已按工具上限截断）" : ""}`;
+    info.textContent = txt(
+      `${start}–${end} of ${allRows.length}${currentTruncated ? " (truncated)" : ""}`,
+      `第 ${start}–${end} / ${allRows.length} 条${currentTruncated ? "（已按工具上限截断）" : ""}`,
+    );
     left.append(info);
 
     if (serverError) {
@@ -281,11 +309,11 @@ function renderPager(showTable: boolean) {
 
     if (allRows.length > 10) {
       const sizeSel = document.createElement("select");
-      sizeSel.setAttribute("aria-label", "每页条数");
+      sizeSel.setAttribute("aria-label", txt("Rows per page", "每页条数"));
       for (const sz of [10, 20, 50]) {
         const opt = document.createElement("option");
         opt.value = String(sz);
-        opt.textContent = `${sz} 条/页`;
+        opt.textContent = txt(`${sz} / page`, `${sz} 条/页`);
         opt.selected = sz === localPageSize;
         sizeSel.append(opt);
       }
@@ -300,7 +328,7 @@ function renderPager(showTable: boolean) {
     if (totalPages > 1) {
       const prevBtn = document.createElement("button");
       prevBtn.type = "button";
-      prevBtn.textContent = "上一页";
+      prevBtn.textContent = txt("Prev", "上一页");
       prevBtn.disabled = localPage <= 1;
       prevBtn.onclick = () => {
         if (localPage > 1) {
@@ -314,7 +342,7 @@ function renderPager(showTable: boolean) {
 
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
-      nextBtn.textContent = "下一页";
+      nextBtn.textContent = txt("Next", "下一页");
       nextBtn.disabled = localPage >= totalPages;
       nextBtn.onclick = () => {
         if (localPage < totalPages) {
@@ -361,14 +389,14 @@ app.ontoolresult = (result) => {
   notice.hidden = true;
   pager.hidden = true;
   if (result.isError || !Array.isArray(rows)) {
-    setEmpty("未收到有效的工具结果");
+    setEmpty(txt("No valid tool result received", "未收到有效的工具结果"));
     return;
   }
   const typedRows = rows as Row[];
   if (!typedRows.length) {
-    meta.textContent = "共 0 条记录";
+    meta.textContent = txt("0 rows", "共 0 条记录");
     meta.hidden = false;
-    setEmpty("当前筛选条件下暂无数据");
+    setEmpty(txt("No data for the current filters", "当前筛选条件下暂无数据"));
     return;
   }
 
@@ -383,15 +411,15 @@ app.ontoolresult = (result) => {
   if (isSingleKpi) {
     meta.hidden = true;
   } else {
-    const parts = [`${typedRows.length} 条记录`];
-    if (!autoTableMode && config.unit) parts.push(`单位 ${config.unit}`);
-    if (currentTruncated) parts.push("已截断");
+    const parts = [txt(`${typedRows.length} rows`, `${typedRows.length} 条记录`)];
+    if (!autoTableMode && config.unit) parts.push(txt(`Unit: ${config.unit}`, `单位 ${config.unit}`));
+    if (currentTruncated) parts.push(txt("Truncated", "已截断"));
     meta.textContent = parts.join(" · ");
     meta.hidden = false;
   }
 
   if (autoTableMode) {
-    notice.textContent = "自动表格视图";
+    notice.textContent = txt("Auto table view", "自动表格视图");
     notice.hidden = false;
   }
 
@@ -410,5 +438,5 @@ app.ontoolresult = (result) => {
 };
 
 app.connect().catch(() => {
-  setEmpty("无法连接 MCP 客户端");
+  setEmpty(txt("Unable to connect to MCP host", "无法连接 MCP 客户端"));
 });

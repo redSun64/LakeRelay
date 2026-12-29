@@ -1754,13 +1754,11 @@ export function ToolsPage() {
                   <div className="flex items-center justify-between gap-4 border-t pt-2.5">
                     <div className="space-y-0.5">
                       <div className="text-[12.5px] font-medium text-foreground">
-                        返回实际执行语句（
-                        {draft.kind === "sql"
+                        返回实际执行语句 ({draft.kind === "sql"
                           ? "SQL"
                           : draft.kind === "http"
                             ? "HTTP"
-                            : "命令"}
-                        ）
+                            : "命令"})
                       </div>
                       <div className="text-[12px] text-muted-foreground">
                         默认关闭（避免暴露内部表名或增加

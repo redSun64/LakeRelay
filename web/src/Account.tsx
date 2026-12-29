@@ -12,6 +12,7 @@ import {
 import { PasswordDialog } from "./PasswordDialog";
 import logo from "./studio-icon.svg";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -104,7 +105,10 @@ export function Gate({ children }: { children: ReactNode }) {
   if (state?.user?.ID && !state.empty)
     return <Current.Provider value={state.user}>{children}</Current.Provider>;
   return (
-    <main className="grid min-h-screen place-items-center bg-muted/30 px-4 py-10">
+    <main className="relative grid min-h-screen place-items-center bg-muted/30 px-4 py-10">
+      <div className="absolute top-4 right-4">
+        <LanguageSwitcher />
+      </div>
       <div className="w-full max-w-[400px]">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
           <img className="size-12" src={logo} alt="" />

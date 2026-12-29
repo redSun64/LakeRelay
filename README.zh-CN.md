@@ -5,6 +5,8 @@
 # LakeRelay
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-007B71.svg)](LICENSE)
+[![UI: EN / 中文](https://img.shields.io/badge/UI-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-2563eb.svg)](#产品截图)
+[![Helm Chart](https://img.shields.io/badge/Helm-charts%2Flakerelay-0f172a.svg)](charts/lakerelay/README.md)
 
 **从数据管道到 AI 智能体可调用的工具。**
 
@@ -109,14 +111,26 @@ unset ADS_ENDPOINT_TOKEN
 
 订单接入 PostgreSQL 后，可以用 dlt 批量同步，或用 OLake 采集变更。把已支付订单的过滤逻辑放入 dbt 模型，用 Dagster 定时调度，再让工具查询模型并发布新版本。保持工具名 `store_sales` 和参数 `store` 不变，智能体就能沿用原来的调用方式。参考[订单清洗模型](fixtures/models/stg_orders.sql)和[销售汇总模型](fixtures/models/mart_store_sales.sql)。
 
+## 核心亮点
+
+- **中英双语界面与 MCP Apps**：工作台、登录页与嵌入式图表均支持 English / 简体中文，自动识别浏览器语言并支持顶栏一键切换。
+- **交互式 MCP Apps（13 种图表）**：支持折线、面积、柱状、堆叠、条形、双轴、散点、饼、环、漏斗、指标卡、仪表盘与表格；支持字段显示名映射、服务端/游标分页、明暗色自适应、字段不匹配自动降级表格，以及 `_meta.chartExport` 图表导出直出。
+- **直连租户行级隔离**：针对 MySQL / MariaDB 直连工具提供索引友好谓词自动改写，支持端点级 HMAC-SHA256 动态身份头映射与单租户固定绑定，详见 [docs/MCP_TENANT_CHART.md](docs/MCP_TENANT_CHART.md)。
+- **免重传异步导入与完整导出导入**：文件导入支持异步任务与统一后台任务抽屉；支持导出导入含 MCP Apps 与端点发布快照的完整工作空间包，并自动处理跨空间 slug 冲突。
+- **生产部署与镜像精简**：提供独立 [Helm Chart](charts/lakerelay/README.md)（Studio + Dagster + init Job）、事务安全的工作空间删除，以及精简后的运行时镜像（支持自定义 `GOPROXY` 构建参数）。
+
 ## 产品截图
 
 <table>
-<tr><th>1 · 查看订单数据</th><th>2 · 编写 SQL 工具</th><th>3 · 授权并发布端点</th></tr>
+<tr><th>1 · 工作台总览</th><th>2 · 查看数据目录</th></tr>
 <tr>
-<td><a href="docs/images/catalog.png"><img src="docs/images/catalog.png" alt="DuckDB catalog with three orders"></a></td>
-<td><a href="docs/images/tools.png"><img src="docs/images/tools.png" alt="Store sales SQL and input binding"></a></td>
-<td><a href="docs/images/endpoints.png"><img src="docs/images/endpoints.png" alt="Sales Analytics endpoint with one authorized tool"></a></td>
+<td><a href="docs/images/workbench.png"><img src="docs/images/workbench.png" alt="LakeRelay Workbench showing quick actions, recent workflow runs, and data assets"></a></td>
+<td><a href="docs/images/catalog.png"><img src="docs/images/catalog.png" alt="DuckDB Catalog with orders table preview, schema tab, and lineage actions"></a></td>
+</tr>
+<tr><th>3 · 编写与测试 SQL 工具</th><th>4 · 授权并发布 MCP 端点</th></tr>
+<tr>
+<td><a href="docs/images/tools.png"><img src="docs/images/tools.png" alt="SQL tool editor with parameterized query, inline execution results, and UI Preview"></a></td>
+<td><a href="docs/images/endpoints.png"><img src="docs/images/endpoints.png" alt="MCP Endpoints page with source-grouped tool grants, Cursor/Claude/ADK/LangGraph configs, and release snapshots"></a></td>
 </tr>
 </table>
 
@@ -207,6 +221,8 @@ docs/                 # 技术栈、多数据源、DuckLake 方案、许可清�
 ## 文档导航
 
 - [技术栈与架构决策](docs/TECH_STACK.md)
+- [直连租户隔离与图表导出直出](docs/MCP_TENANT_CHART.md)
+- [Kubernetes 独立部署（Helm Chart）](charts/lakerelay/README.md)
 - [Dagster 调度架构](docs/DAGSTER_ARCHITECTURE.md)
 - [CDC 生产接入（OLake Go v1.3.2）](docs/CDC_PRODUCTION.md)
 - [DuckLake 正式接入与恢复设计](docs/DUCKLAKE_INTEGRATION.md)
