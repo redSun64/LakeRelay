@@ -12,33 +12,44 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-const mcpAppStyles = `:root{color-scheme:light dark;--bg:#ffffff;--fg:#0f172a;--fg-muted:#64748b;--border:#e2e8f0;--surface:#f8fafc;--track:#f1f5f9;--row-hover:#f8fafc;--active-bg:#ffffff;--active-shadow:0 1px 2px rgba(15,23,42,.08)}
-@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--fg:#f1f5f9;--fg-muted:#94a3b8;--border:#334155;--surface:#1e293b;--track:#1e293b;--row-hover:#1e293b;--active-bg:#334155;--active-shadow:0 1px 2px rgba(0,0,0,.35)}}
+const mcpAppStyles = `:root{color-scheme:light dark;--bg:#ffffff;--fg:#0f172a;--fg-muted:#64748b;--border:rgba(15,23,42,.08);--surface:#f8fafc;--track:rgba(15,23,42,.045);--row-hover:rgba(15,23,42,.028);--active-bg:#ffffff;--active-shadow:0 1px 2px rgba(15,23,42,.08);--accent:#2563eb;--notice-bg:rgba(37,99,235,.06);--notice-fg:#1d4ed8}
+@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--fg:#f1f5f9;--fg-muted:#94a3b8;--border:rgba(148,163,184,.16);--surface:#1e293b;--track:rgba(148,163,184,.12);--row-hover:rgba(148,163,184,.07);--active-bg:#334155;--active-shadow:0 1px 2px rgba(0,0,0,.35);--accent:#60a5fa;--notice-bg:rgba(96,165,250,.12);--notice-fg:#93c5fd}}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","MiSans","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.app{display:flex;flex-direction:column;height:100%;padding:16px 20px 18px;gap:14px}
-.head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.title-wrap{min-width:0;flex:1}
-h3{margin:0;font-size:15px;font-weight:600;line-height:1.4;letter-spacing:-.01em;color:var(--fg)}
-.meta{margin-top:2px;font-size:12px;color:var(--fg-muted);font-variant-numeric:tabular-nums}
-.seg{display:inline-flex;align-items:center;padding:3px;border-radius:9px;background:var(--track);border:1px solid var(--border);gap:2px;flex-shrink:0}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.5 "Geist Variable","MiSans VF","MiSans","PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:"cv02","cv03","cv04","cv11"}
+.app{display:flex;flex-direction:column;padding:14px 16px 12px;gap:10px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.title-wrap{min-width:0;flex:1;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+h3{margin:0;font-size:14.5px;font-weight:600;line-height:1.4;letter-spacing:-.015em;color:var(--fg)}
+.meta{font-size:12px;color:var(--fg-muted);font-variant-numeric:tabular-nums}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--notice-bg);color:var(--notice-fg);font-size:11.5px;font-weight:500;line-height:1.4}
+.badge[hidden]{display:none}
+.seg{display:inline-flex;align-items:center;padding:2px;border-radius:8px;background:var(--track);gap:2px;flex-shrink:0}
 .seg[hidden]{display:none}
-.seg button{appearance:none;border:0;background:transparent;color:var(--fg-muted);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:6px 12px;border-radius:6px;cursor:pointer;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.seg button{appearance:none;border:0;background:transparent;color:var(--fg-muted);font:inherit;font-size:12px;font-weight:500;line-height:1;padding:5px 11px;border-radius:6px;cursor:pointer;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .seg button:hover{color:var(--fg)}
-.seg button:focus-visible{outline:2px solid #3b6cf5;outline-offset:1px}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .seg button[aria-pressed="true"]{background:var(--active-bg);color:var(--fg);box-shadow:var(--active-shadow)}
-#plot{flex:1;min-height:300px;width:100%;overflow:auto;border:1px solid var(--border);border-radius:12px;background:var(--bg);padding:12px 12px 8px}
-#plot.is-table{padding:0}
-#plot.is-empty{display:grid;place-items:center;color:var(--fg-muted);font-size:13px;padding:24px;text-align:center}
-.kpi{display:grid;place-content:center;text-align:center;height:100%;min-height:240px;gap:10px}
-.kpi-label{font-size:13px;color:var(--fg-muted)}
-.kpi-value{font-size:40px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--fg)}
-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
-thead th{position:sticky;top:0;z-index:1;padding:10px 14px;background:var(--surface);color:var(--fg-muted);font-size:12px;font-weight:600;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
-tbody td{padding:9px 14px;border-bottom:1px solid var(--border);color:var(--fg);text-align:left;white-space:nowrap}
+#plot{width:100%;height:290px;overflow:auto;background:transparent}
+#plot.is-gauge{height:230px}
+#plot.is-kpi{height:auto;min-height:112px}
+#plot.is-table{height:auto;max-height:360px;border-top:1px solid var(--border);margin:0 -16px -12px;width:calc(100% + 32px)}
+#plot.is-empty{height:auto;min-height:108px;display:grid;place-items:center;color:var(--fg-muted);font-size:13px;padding:20px;text-align:center}
+.kpi{display:flex;flex-direction:column;gap:12px;padding:6px 0 4px}
+.kpi-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.kpi-label{font-size:12.5px;color:var(--fg-muted);font-weight:500}
+.kpi-value{font-size:36px;font-weight:600;line-height:1.1;letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:var(--fg)}
+.kpi-unit{font-size:14px;font-weight:500;color:var(--fg-muted)}
+.kpi-sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:10px 16px;padding-top:10px;border-top:1px solid var(--border)}
+.kpi-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi-item-label{font-size:11.5px;color:var(--fg-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-item-value{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+thead th{position:sticky;top:0;z-index:1;padding:8px 14px;background:var(--surface);color:var(--fg-muted);font-size:11.5px;font-weight:600;letter-spacing:.01em;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+tbody td{padding:7.5px 14px;border-bottom:1px solid var(--border);color:var(--fg);text-align:left;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
 tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--row-hover)}
-th.num,td.num{text-align:right}`
+th.num,td.num{text-align:right}
+td.is-null{color:var(--fg-muted)}`
 
 func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, releaseID string) {
 	const mime = "text/html;profile=mcp-app"
@@ -62,7 +73,7 @@ func (s *Server) attachChart(server *mcp.Server, tool *mcp.Tool, c model.Chart, 
 			return nil, err
 		}
 		title := html.EscapeString(c.Name)
-		page := `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><div class="meta" id="meta" hidden></div></div><div class="seg" id="view-switch" role="group" aria-label="视图切换" hidden><button type="button" data-mode="chart" aria-pressed="true">图表</button><button type="button" data-mode="table" aria-pressed="false">数据</button></div></header><div id="plot" class="is-empty">等待工具返回数据…</div></main><script type="application/json" id="config">` + string(cfg) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
+		page := `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><span class="meta" id="meta" hidden></span><span class="badge" id="notice" hidden></span></div><div class="seg" id="view-switch" role="group" aria-label="视图切换" hidden><button type="button" data-mode="chart" aria-pressed="true">图表</button><button type="button" data-mode="table" aria-pressed="false">数据</button></div></header><div id="plot" class="is-empty">等待工具返回数据…</div></main><script type="application/json" id="config">` + string(cfg) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: mime, Text: page, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}, "openai/widgetDescription": chartDescription(c)}}}}, nil
 	})
 }

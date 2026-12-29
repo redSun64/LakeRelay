@@ -85,7 +85,9 @@ function Plot({
   raw?: boolean;
 }) {
   if (raw || c.kind === "table") {
-    const keys = raw ? Object.keys(rows[0] ?? {}) : [c.x, ...c.y];
+    const keys = (raw ? Object.keys(rows[0] ?? {}) : [c.x, ...c.y]).filter(
+      Boolean,
+    );
     return (
       <div className="max-h-[330px] overflow-auto">
         <Table className="text-xs">
@@ -123,7 +125,13 @@ function ChartSurface({ c, rows }: { c: Chart; rows: Row[] }) {
       host.replaceChildren();
     };
   }, [c, rows]);
-  return <div ref={el} className="h-[330px] overflow-auto text-xs" />;
+  const h =
+    c.kind === "number"
+      ? "min-h-[140px]"
+      : c.kind === "gauge"
+        ? "h-[240px]"
+        : "h-[300px]";
+  return <div ref={el} data-chart-host className={`${h} overflow-auto text-xs`} />;
 }
 
 export default function Apps() {

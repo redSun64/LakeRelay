@@ -1,5 +1,5 @@
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import { type Chart, type Row } from "./schema";
+import { issue, type Chart, type Row } from "./schema";
 import { paint } from "./chart";
 
 const config: Chart = JSON.parse(
@@ -7,6 +7,7 @@ const config: Chart = JSON.parse(
 );
 const host = document.getElementById("plot")!;
 const meta = document.getElementById("meta")!;
+const notice = document.getElementById("notice")!;
 const switcher = document.getElementById("view-switch")!;
 const buttons = Array.from(
   switcher.querySelectorAll<HTMLButtonElement>("button[data-mode]"),
@@ -28,6 +29,13 @@ function updateButtons(raw: boolean) {
   }
 }
 
+function plotClass(showTable: boolean) {
+  if (showTable) return "is-table";
+  if (config.kind === "number") return "is-kpi";
+  if (config.kind === "gauge") return "is-gauge";
+  return "";
+}
+
 app.ontoolresult = (result) => {
   dispose?.();
   dispose = undefined;
@@ -35,26 +43,42 @@ app.ontoolresult = (result) => {
     ?.rows;
   switcher.hidden = true;
   meta.hidden = true;
+  notice.hidden = true;
   if (result.isError || !Array.isArray(rows)) {
     setEmpty("未收到有效的工具结果");
     return;
   }
   const typedRows = rows as Row[];
-  const parts = [`共 ${typedRows.length} 条记录`];
-  if (config.unit) parts.push(`单位：${config.unit}`);
+  if (!typedRows.length) {
+    meta.textContent = "共 0 条记录";
+    meta.hidden = false;
+    setEmpty("当前筛选条件下暂无数据");
+    return;
+  }
+
+  const isTableOnly = config.kind === "table";
+  const chartErr = isTableOnly ? "" : issue(config, typedRows);
+  const autoTable = !isTableOnly && Boolean(chartErr);
+  const parts = [`${typedRows.length} 条记录`];
+  if (!autoTable && config.unit) parts.push(`单位 ${config.unit}`);
   meta.textContent = parts.join(" · ");
   meta.hidden = false;
 
-  const isTableOnly = config.kind === "table";
-  let raw = isTableOnly;
+  if (autoTable) {
+    notice.textContent = "自动表格视图";
+    notice.hidden = false;
+  }
+
+  let raw = isTableOnly || autoTable;
   const draw = () => {
     dispose?.();
-    const showTable = raw || isTableOnly;
-    host.className = showTable ? "is-table" : "";
+    dispose = undefined;
+    const showTable = raw || isTableOnly || autoTable;
+    host.className = plotClass(showTable);
     dispose = paint(host, config, typedRows, showTable);
     updateButtons(showTable);
   };
-  if (!isTableOnly && typedRows.length > 0) {
+  if (!isTableOnly && !autoTable) {
     switcher.hidden = false;
     for (const button of buttons) {
       button.onclick = () => {

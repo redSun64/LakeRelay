@@ -405,3 +405,60 @@ samp {
     animation: none;
   }
 }
+
+[data-chart-host] .kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 4px;
+}
+[data-chart-host] .kpi-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+[data-chart-host] .kpi-label {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+[data-chart-host] .kpi-value {
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+[data-chart-host] .kpi-unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+[data-chart-host] .kpi-sub {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 10px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+[data-chart-host] .kpi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+[data-chart-host] .kpi-item-label {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-chart-host] .kpi-item-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
