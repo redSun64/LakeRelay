@@ -13,6 +13,10 @@ func TestChartDescription(t *testing.T) {
 	if got := chartDescription(c); got != "分组统计，柱状图，维度 dim_value，指标 cnt" {
 		t.Fatal(got)
 	}
+	cl := model.Chart{Name: "分组统计", Kind: "row", X: "dim_value", Y: []string{"cnt"}, Unit: "项", FieldLabels: map[string]string{"dim_value": "分类", "cnt": "数量"}}
+	if got := chartDescription(cl); got != "分组统计，条形图，维度 分类，指标 数量，单位 项" {
+		t.Fatal(got)
+	}
 	if got := chartDescription(model.Chart{Name: "清单", Kind: "table"}); got != "清单，数据表" {
 		t.Fatal(got)
 	}

@@ -59,10 +59,16 @@ app.ontoolresult = (result) => {
   const isTableOnly = config.kind === "table";
   const chartErr = isTableOnly ? "" : issue(config, typedRows);
   const autoTable = !isTableOnly && Boolean(chartErr);
-  const parts = [`${typedRows.length} 条记录`];
-  if (!autoTable && config.unit) parts.push(`单位 ${config.unit}`);
-  meta.textContent = parts.join(" · ");
-  meta.hidden = false;
+  const isSingleKpi =
+    !autoTable && config.kind === "number" && typedRows.length === 1;
+  if (isSingleKpi) {
+    meta.hidden = true;
+  } else {
+    const parts = [`${typedRows.length} 条记录`];
+    if (!autoTable && config.unit) parts.push(`单位 ${config.unit}`);
+    meta.textContent = parts.join(" · ");
+    meta.hidden = false;
+  }
 
   if (autoTable) {
     notice.textContent = "自动表格视图";

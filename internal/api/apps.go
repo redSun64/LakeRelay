@@ -32,6 +32,14 @@ func validChart(c model.Chart) bool {
 			return false
 		}
 	}
+	if len(c.FieldLabels) > 200 {
+		return false
+	}
+	for k, v := range c.FieldLabels {
+		if k == "" || len(k) > 128 || len(v) > 128 {
+			return false
+		}
+	}
 	return true
 }
 func (s *Server) handleSaveChart(w http.ResponseWriter, r *http.Request) {

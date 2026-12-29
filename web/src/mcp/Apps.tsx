@@ -32,7 +32,7 @@ import { askConfirm } from "@/components/confirm-dialog";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
 import { Gallery, handoff, transfer, mapping } from "./Gallery";
-import { issue, fields, types, noX, single, type Chart, type Row } from "./schema";
+import { issue, fields, types, noX, single, fieldLabel, type Chart, type Row } from "./schema";
 import { paint } from "./chart";
 
 import {
@@ -94,7 +94,7 @@ function Plot({
           <TableHeader>
             <TableRow>
               {keys.map((k) => (
-                <TableHead key={k}>{k}</TableHead>
+                <TableHead key={k}>{fieldLabel(c, k)}</TableHead>
               ))}
             </TableRow>
           </TableHeader>

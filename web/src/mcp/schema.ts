@@ -64,9 +64,14 @@ export type Chart = {
   unit: string;
   smooth: boolean;
   labels: boolean;
+  fieldLabels?: Record<string, string>;
   revision: number;
   updatedAt?: string;
 };
+export function fieldLabel(c: Pick<Chart, "fieldLabels">, key: string): string {
+  const mapped = c.fieldLabels?.[key]?.trim();
+  return mapped || key;
+}
 export type Row = Record<string, string | number | boolean | null>;
 export const noX = (k: Kind) => k === "number" || k === "gauge";
 export const single = (k: Kind) =>

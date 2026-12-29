@@ -13,12 +13,22 @@ func chartDescription(c model.Chart) string {
 	if kind == "" {
 		kind = "图表"
 	}
+	label := func(k string) string {
+		if v := strings.TrimSpace(c.FieldLabels[k]); v != "" {
+			return v
+		}
+		return k
+	}
 	parts := []string{c.Name, kind}
 	if c.X != "" {
-		parts = append(parts, "维度 "+c.X)
+		parts = append(parts, "维度 "+label(c.X))
 	}
 	if len(c.Y) > 0 {
-		parts = append(parts, "指标 "+strings.Join(c.Y, "、"))
+		ys := make([]string, len(c.Y))
+		for i, k := range c.Y {
+			ys[i] = label(k)
+		}
+		parts = append(parts, "指标 "+strings.Join(ys, "、"))
 	}
 	if c.Unit != "" {
 		parts = append(parts, "单位 "+c.Unit)

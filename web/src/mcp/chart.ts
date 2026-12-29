@@ -25,7 +25,7 @@ use([
   TooltipComponent,
   CanvasRenderer,
 ]);
-import { issue, type Chart, type Row } from "./schema";
+import { fieldLabel, issue, type Chart, type Row } from "./schema";
 
 const palette = [
   "#2563eb",
@@ -80,8 +80,88 @@ function gaugeColor(value: number, unit: string): string {
   return "#e11d48";
 }
 
+const enumValueLabels: Record<string, Record<string, string>> = {
+  exam_type: { ONLINE: "线上", OFFLINE: "线下" },
+  exam_result: { PASS: "通过", FAIL: "未通过" },
+  exam_status: { DRAFT: "草稿", PUBLISHED: "已发布", IN_PROGRESS: "进行中", COMPLETED: "已完成", CLOSED: "已关闭" },
+  task_status: {
+    DRAFT: "草稿",
+    PENDING_APPROVAL: "待审核",
+    APPROVED: "已通过",
+    REJECTED: "已驳回",
+    PUBLISHED: "已发布",
+    IN_PROGRESS: "进行中",
+    COMPLETED: "已完成",
+    OVERDUE: "已逾期",
+    CANCELLED: "已取消",
+  },
+  task_category: { INTERNAL: "内部培训", EXTERNAL: "相关方培训" },
+  assign_status: {
+    ASSIGNED: "已分配",
+    ACCEPTED: "已接收",
+    IN_PROGRESS: "进行中",
+    COMPLETED: "已完成",
+    TIMEOUT: "已超时",
+    EXEMPT: "已豁免",
+  },
+  duty_status: { IN_PROGRESS: "履职中", COMPLETED: "已完成", OVERDUE: "已逾期", CLOSED: "已关闭" },
+  certificate_status: { VALID: "有效", EXPIRED: "已过期" },
+  model_type: { COMPANY: "公司级", PERSONAL: "个人级" },
+  target_type: { enterprise: "企业", personal: "个人" },
+  sign_status: { pending: "待签署", signed: "已签署", invalid: "已作废" },
+  ticket_status: {
+    draft: "草稿",
+    wait_approval: "待审批",
+    approval: "审批中",
+    rejected: "已驳回",
+    perform: "进行中",
+    pause: "暂停",
+    shutdown: "停工",
+    obsolete: "作废",
+    closed: "作业已完成",
+  },
+  status: {
+    approving: "审批中",
+    active: "生效中",
+    rejected: "已驳回",
+    lifted: "已解除",
+    draft: "草稿",
+    approval: "审批中",
+    effective: "已生效",
+    used: "已使用",
+    closed: "已关闭",
+    wait_approval: "待审批",
+    perform: "进行中",
+    pause: "暂停",
+    shutdown: "停工",
+    obsolete: "作废",
+  },
+};
+
+function formatCellText(key: string, val: unknown): string {
+  const raw = String(val);
+  const mapped = enumValueLabels[key]?.[raw];
+  return mapped ?? raw;
+}
+
+function isHiddenTechCol(key: string, allKeys: string[]): boolean {
+  if (/^(id|tenant_id|.*_id)$/i.test(key)) return true;
+  if (key === "dim_code" && allKeys.includes("dim_value")) return true;
+  return false;
+}
+
+function kpiPriority(key: string): number {
+  if (/rate|pct/i.test(key)) return 1;
+  if (/pending|overdue|exception|active|effective|on_site/i.test(key)) return 2;
+  if (/approved|signed|completed|qualified|passed|avg_/i.test(key)) return 3;
+  if (/closed|invalid|revoked|cancelled|draft/i.test(key)) return 9;
+  return 5;
+}
+
 function renderTable(el: HTMLElement, c: Chart, rows: Row[], raw: boolean) {
-  const keys = (raw ? Object.keys(rows[0] || {}) : [c.x, ...c.y]).filter(Boolean);
+  const rawKeys = (raw ? Object.keys(rows[0] || {}) : [c.x, ...c.y]).filter(Boolean);
+  const filteredKeys = raw ? rawKeys.filter((k) => !isHiddenTechCol(k, rawKeys)) : rawKeys;
+  const keys = filteredKeys.length > 0 ? filteredKeys : rawKeys;
   const numericCols = new Set(
     keys.filter(
       (k) =>
@@ -94,7 +174,7 @@ function renderTable(el: HTMLElement, c: Chart, rows: Row[], raw: boolean) {
   const headRow = thead.insertRow();
   for (const k of keys) {
     const th = document.createElement("th");
-    th.textContent = k;
+    th.textContent = fieldLabel(c, k);
     if (numericCols.has(k)) th.className = "num";
     headRow.append(th);
   }
@@ -108,10 +188,10 @@ function renderTable(el: HTMLElement, c: Chart, rows: Row[], raw: boolean) {
         td.textContent = "—";
         td.className = numericCols.has(k) ? "num is-null" : "is-null";
       } else if (numericCols.has(k)) {
-        td.textContent = formatNumber(val);
+        td.textContent = /rate|pct/i.test(k) ? `${formatNumber(val)}%` : formatNumber(val);
         td.className = "num";
       } else {
-        const text = String(val);
+        const text = formatCellText(k, val);
         td.textContent = text;
         if (text.length > 24) td.title = text;
       }
@@ -122,13 +202,17 @@ function renderTable(el: HTMLElement, c: Chart, rows: Row[], raw: boolean) {
 
 function renderKpi(el: HTMLElement, c: Chart, rows: Row[]) {
   const metric = c.y[0];
+  const metricLabel = fieldLabel(c, metric);
   const lastRow = rows.at(-1) ?? {};
   const box = document.createElement("div");
   box.className = "kpi";
 
-  const lbl = document.createElement("div");
-  lbl.className = "kpi-label";
-  lbl.textContent = metric;
+  if (metricLabel && metricLabel !== c.name) {
+    const lbl = document.createElement("div");
+    lbl.className = "kpi-label";
+    lbl.textContent = metricLabel;
+    box.append(lbl);
+  }
 
   const main = document.createElement("div");
   main.className = "kpi-main";
@@ -143,7 +227,7 @@ function renderKpi(el: HTMLElement, c: Chart, rows: Row[]) {
     unitEl.textContent = c.unit;
     main.append(unitEl);
   }
-  box.append(lbl, main);
+  box.append(main);
 
   // Surface up to 4 sibling numeric summary fields when the tool returns a single summary row.
   if (rows.length === 1) {
@@ -151,22 +235,24 @@ function renderKpi(el: HTMLElement, c: Chart, rows: Row[]) {
       .filter(
         ([k, v]) =>
           k !== metric &&
-          !/^(id|.*_id)$/i.test(k) &&
+          !/^(id|tenant_id|.*_id)$/i.test(k) &&
           v != null &&
           v !== "" &&
           isNumericValue(v),
       )
+      .sort(([ka], [kb]) => kpiPriority(ka) - kpiPriority(kb))
       .slice(0, 4);
     if (extras.length > 0) {
       const grid = document.createElement("div");
       grid.className = "kpi-sub";
       for (const [k, v] of extras) {
+        const label = fieldLabel(c, k);
         const item = document.createElement("div");
         item.className = "kpi-item";
         const kEl = document.createElement("div");
         kEl.className = "kpi-item-label";
-        kEl.textContent = k;
-        kEl.title = k;
+        kEl.textContent = label;
+        kEl.title = label;
         const vEl = document.createElement("div");
         vEl.className = "kpi-item-value";
         vEl.textContent = /rate|pct/i.test(k)
@@ -294,18 +380,19 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
   if (gauge) {
     const rawLast = Number(rows.at(-1)?.[metric] ?? 0);
     const val = Number.isFinite(rawLast) ? rawLast : 0;
+    const metricLabel = fieldLabel(c, metric);
     const max = isPct || (val >= 0 && val <= 100) ? 100 : Math.max(100, Math.ceil(val * 1.2));
     const color = gaugeColor(val, c.unit);
     plot.setOption({
       textStyle: { fontFamily },
       tooltip: {
         ...tooltipBase,
-        formatter: () => `${metric}\n${formatWithUnit(val, c.unit)}`,
+        formatter: () => `${metricLabel}\n${formatWithUnit(val, c.unit)}`,
       },
       series: [
         {
           type: "gauge",
-          name: metric,
+          name: metricLabel,
           startAngle: 205,
           endAngle: -25,
           center: ["50%", "60%"],
@@ -318,21 +405,22 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
           axisTick: { show: false },
           splitLine: { show: false },
           axisLabel: { show: false },
-          title: { show: true, offsetCenter: [0, "18%"], color: muted, fontSize: 12, fontFamily },
+          title: { show: metricLabel !== c.name, offsetCenter: [0, "18%"], color: muted, fontSize: 12, fontFamily },
           detail: {
             valueAnimation: true,
             fontSize: 32,
             fontWeight: 600,
             fontFamily,
             color: fg,
-            offsetCenter: [0, "-10%"],
+            offsetCenter: [0, metricLabel !== c.name ? "-10%" : "0%"],
             formatter: () => formatWithUnit(val, c.unit),
           },
-          data: [{ value: val, name: metric }],
+          data: [{ value: val, name: metricLabel }],
         },
       ],
     });
   } else if (funnel) {
+    const metricLabel = fieldLabel(c, metric);
     plot.setOption({
       textStyle: { fontFamily },
       color: palette,
@@ -346,7 +434,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       series: [
         {
           type: "funnel",
-          name: metric,
+          name: metricLabel,
           top: 16,
           bottom: 36,
           left: "12%",
@@ -370,6 +458,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       ],
     });
   } else if (pie) {
+    const metricLabel = fieldLabel(c, metric);
     plot.setOption({
       textStyle: { fontFamily },
       color: palette,
@@ -383,7 +472,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       series: [
         {
           type: "pie",
-          name: metric,
+          name: metricLabel,
           radius: c.kind === "ring" ? ["46%", "72%"] : "70%",
           center: ["50%", "44%"],
           itemStyle: {
@@ -419,14 +508,14 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       grid: { top: 24, bottom: showLegend ? 38 : 12, left: 10, right: 24, containLabel: true },
       xAxis: {
         type: "value",
-        name: c.x,
+        name: fieldLabel(c, c.x),
         nameTextStyle: { color: muted, fontSize: 11, fontFamily },
         axisLabel: { color: muted, fontSize: 11, fontFamily },
         splitLine: { lineStyle: { color: split, type: "dashed" } },
       },
       yAxis: valueAxis,
       series: c.y.map((k) => ({
-        name: k,
+        name: fieldLabel(c, k),
         type: "scatter",
         symbolSize: 10,
         label: { show: c.labels, color: fg, position: "top", fontSize: 11, fontFamily },
@@ -437,7 +526,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       })),
     });
   } else if (combo) {
-    const lineMetric = c.y[c.y.length - 1];
+    const lineMetric = fieldLabel(c, c.y[c.y.length - 1]);
     plot.setOption({
       textStyle: { fontFamily },
       color: palette,
@@ -458,7 +547,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       series: c.y.map((k, idx) => {
         const isLine = idx === c.y.length - 1;
         return {
-          name: k,
+          name: fieldLabel(c, k),
           type: isLine ? "line" : "bar",
           yAxisIndex: isLine ? 1 : 0,
           smooth: isLine ? c.smooth : false,
@@ -496,7 +585,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       xAxis: horizontal ? valueAxis : categoryAxis,
       yAxis: horizontal ? categoryAxis : valueAxis,
       series: c.y.map((k, sIdx) => ({
-        name: k,
+        name: fieldLabel(c, k),
         type: c.kind === "line" || area ? "line" : "bar",
         smooth: c.smooth,
         symbolSize: 6,
