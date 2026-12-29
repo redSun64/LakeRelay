@@ -76,6 +76,49 @@ func TestDeleteWorkspaceRemovesAllData(t *testing.T) {
 	}
 }
 
+func TestDeleteWorkspaceRejectsBusy(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "ads.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ws, err := st.CreateWorkspace(ctx, model.Workspace{Slug: "busy", Name: "Busy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := st.CreateConnection(ctx, model.Connection{
+		WorkspaceID: ws.ID, Name: "src", Kind: "postgres", Dialect: "postgres", Purpose: "sync",
+		Host: "127.0.0.1", Port: 5432, Database: "erp", Schema: "public", Username: "ads",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := st.CreateSyncJob(ctx, model.SyncJob{
+		WorkspaceID: ws.ID, ConnectionID: conn.ID, Name: "job", SourceSchema: "public",
+		SourceTable: "orders", TargetTable: "raw_orders", PrimaryKey: "id", CursorField: "updated_at",
+		Mode: "incremental", StorageMode: "local",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateSyncJobRuntime(ctx, ws.ID, job.ID, "running", model.NowISO(), "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteWorkspace(ctx, ws.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("expected ErrBusy while sync job is running, got %v", err)
+	}
+	if _, err := st.GetWorkspace(ctx, ws.ID); err != nil {
+		t.Fatalf("busy workspace should remain: %v", err)
+	}
+	if err := st.UpdateSyncJobRuntime(ctx, ws.ID, job.ID, "success", model.NowISO(), "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteWorkspace(ctx, ws.ID); err != nil {
+		t.Fatalf("delete after job stopped: %v", err)
+	}
+}
+
 func TestRestoreReleaseCreatesCurrentSnapshot(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(filepath.Join(t.TempDir(), "ads.db"))
