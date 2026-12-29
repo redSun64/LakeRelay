@@ -1,3 +1,4 @@
+import { EndpointIdentity, tenantScope, mappingSummary } from "@/components/endpoint-identity";
 import { useMemo, useState } from "react";
 import {
   Copy,
@@ -233,6 +234,7 @@ export function EndpointsPage() {
     (sum, item) => sum + item.toolIds.length + item.prebuiltToolKeys.length,
     0,
   );
+  const protectedEndpoints = production ? workspace.endpoints.filter(e=>tenantScope(workspace,e).length) : [];
   const canPublish = workspace.endpoints.length > 0 && (draftOrModCount > 0 || workspace.releases.length === 0 || totalAuthTools > 0);
 
   return (
@@ -346,6 +348,7 @@ export function EndpointsPage() {
                 </div>
                 <p className="mt-0.5 truncate text-[12px] text-muted-foreground">{ep.description}</p>
               </div>
+              {production && <EndpointIdentity key={ep.id} ep={ep} workspace={workspace} refresh={refreshWorkspace}/>}
               <div className="text-right text-[12px] text-muted-foreground tabular-nums">
                 <div>{ep.callsToday.toLocaleString()} 次/今日</div>
                 <div className="text-[12px]">平均 {ep.avgLatencyMs} ms</div>
@@ -479,6 +482,9 @@ export function EndpointsPage() {
 
               {production&&<TabsContent value="apps" className="p-4"><div className="space-y-2 border-t pt-4">
                   <div className="flex justify-between items-center"><Label>MCP Apps · {ep.appIds.length}</Label><Button size="sm" variant="ghost" onClick={()=>dispatch({type:"SET_PAGE",page:"apps"})}>管理应用</Button></div>
+                  <Label className="flex gap-2 items-center"><Checkbox checked={!!ep.chartExport} onCheckedChange={async v=>{
+ try{await api.updateEndpoint(workspace.id,ep.id,{chartExport:v===true});await refreshWorkspace(workspace.id);toast.success("发布后生效")}catch(err){toast.error(String(err))}
+ }}/>允许导出数据库名、SQL 和图表配置（发布后生效）</Label>
                   {!ep.toolIds.length && <p className="text-xs text-muted-foreground">先授权工具，再选择随端点发布的应用。</p>}
                   {ep.toolIds.map(id=>{
                     const choices=(workspace.charts??[]).filter(c=>c.toolId===id)
@@ -942,6 +948,11 @@ try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?other
                 : `当前有 ${draftOrModCount} 个草稿/修改工具；发布前客户端继续使用旧快照。`}
               </p>
             </div>
+            {protectedEndpoints.length>0&&<div className="space-y-2 rounded-lg bg-muted/40 p-3 text-xs">
+              <div className="font-medium">租户隔离检查 · {protectedEndpoints.length} 个端点</div>
+              {protectedEndpoints.map(e=><div key={e.id} className="break-all">{e.name}<div className="text-muted-foreground font-mono">{mappingSummary(e)}</div></div>)}
+              <p className="leading-5 text-muted-foreground">发布时检查身份映射和关联表，检查失败将保留当前版本。</p>
+            </div>}
             <Input
               value={releaseNote}
               onChange={(e) => setReleaseNote(e.target.value)}
@@ -958,7 +969,7 @@ try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?other
                   production &&
                   !(await askConfirm({
                     title: "发布新快照",
-                    description: `• 影响端点：${workspace.endpoints.length} 个\n• 已授权工具总数：${totalAuthTools} 个\n• 草稿/待发布修改工具：${draftOrModCount} 个\n• 发布说明：${summary}\n\n发布后新会话将立即切换到此不可变快照。`,
+                    description: `• 影响端点：${workspace.endpoints.length} 个\n• 已授权工具总数：${totalAuthTools} 个\n• 草稿/待发布修改工具：${draftOrModCount} 个\n${protectedEndpoints.map(e=>`• ${e.name}：${mappingSummary(e)}\n`).join("")}• 发布说明：${summary}\n\n发布后新会话将立即切换到此不可变快照。`,
                     confirmLabel: "确认发布",
                   }))
                 ) {

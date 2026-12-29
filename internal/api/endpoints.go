@@ -15,14 +15,16 @@ import (
 var endpointSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type endpointPayload struct {
-	ID               string   `json:"id"`
-	Slug             string   `json:"slug"`
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	AuthMode         string   `json:"authMode"`
-	ToolIDs          []string `json:"toolIds"`
-	PrebuiltToolKeys []string `json:"prebuiltToolKeys"`
-	AppIDs           []string `json:"appIds"`
+	TenantMapping    model.TenantMapping `json:"tenantMapping"`
+	ID               string              `json:"id"`
+	Slug             string              `json:"slug"`
+	Name             string              `json:"name"`
+	Description      string              `json:"description"`
+	AuthMode         string              `json:"authMode"`
+	ToolIDs          []string            `json:"toolIds"`
+	PrebuiltToolKeys []string            `json:"prebuiltToolKeys"`
+	ChartExport      bool                `json:"chartExport"`
+	AppIDs           []string            `json:"appIds"`
 }
 
 func (s *Server) handleListEndpoints(w http.ResponseWriter, r *http.Request) {
@@ -97,8 +99,13 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
+	mapping, err := p.TenantMapping.Normalize(p.AuthMode)
+	if err != nil {
+		writeError(w, 422, "validation_error", err.Error())
+		return
+	}
 	ep, err := s.store.CreateEndpoint(r.Context(), model.Endpoint{
-		ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs, AppIDs: p.AppIDs,
+		TenantMapping: mapping, ChartExport: p.ChartExport, ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs, AppIDs: p.AppIDs,
 	})
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "conflict", "端点标识已存在")
@@ -125,12 +132,14 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name             *string   `json:"name"`
-		Description      *string   `json:"description"`
-		AuthMode         *string   `json:"authMode"`
-		ToolIDs          *[]string `json:"toolIds"`
-		PrebuiltToolKeys *[]string `json:"prebuiltToolKeys"`
-		AppIDs           *[]string `json:"appIds"`
+		Name             *string              `json:"name"`
+		Description      *string              `json:"description"`
+		AuthMode         *string              `json:"authMode"`
+		ToolIDs          *[]string            `json:"toolIds"`
+		PrebuiltToolKeys *[]string            `json:"prebuiltToolKeys"`
+		TenantMapping    *model.TenantMapping `json:"tenantMapping"`
+		ChartExport      *bool                `json:"chartExport"`
+		AppIDs           *[]string            `json:"appIds"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "请求 JSON 非法: "+err.Error())
@@ -167,6 +176,18 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 	if req.PrebuiltToolKeys != nil && len(*req.PrebuiltToolKeys) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", "预置工具包将在二期开放")
 		return
+	}
+	if req.TenantMapping != nil {
+		ep.TenantMapping = *req.TenantMapping
+	}
+	mapping, mapErr := ep.TenantMapping.Normalize(ep.AuthMode)
+	if mapErr != nil {
+		writeError(w, 422, "validation_error", mapErr.Error())
+		return
+	}
+	ep.TenantMapping = mapping
+	if req.ChartExport != nil {
+		ep.ChartExport = *req.ChartExport
 	}
 	if req.AppIDs != nil {
 		ep.AppIDs = *req.AppIDs
@@ -298,7 +319,12 @@ func (s *Server) handleCreateRelease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "至少需要在一个端点中授权一个工具后才能发布")
 		return
 	}
-	rel, err := s.store.CreateRelease(r.Context(), store.ReleaseInput{WorkspaceID: ws.ID, Summary: req.Summary, Author: principalFrom(r).Actor})
+	check, err := s.checkTenantEndpoints(r.Context(), ws.ID, endpoints)
+	if err != nil {
+		writeError(w, 422, "validation_error", err.Error())
+		return
+	}
+	rel, err := s.store.CreateRelease(r.Context(), store.ReleaseInput{TenantCheck: check, WorkspaceID: ws.ID, Summary: req.Summary, Author: principalFrom(r).Actor})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return

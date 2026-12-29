@@ -10,14 +10,17 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at,
+const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.chart_export, e.tenant_mapping, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at,
 COALESCE((SELECT r.version FROM releases r WHERE r.workspace_id = e.workspace_id AND r.is_current = 1 LIMIT 1), '')`
 
 func scanEndpoint(row interface{ Scan(...any) error }) (model.Endpoint, error) {
 	var e model.Endpoint
-	var tools, prebuilt, apps string
-	err := row.Scan(&e.ID, &e.WorkspaceID, &e.Slug, &e.Name, &e.Description, &e.AuthMode, &tools, &prebuilt, &apps, &e.CallsToday, &e.AvgLatencyMs, &e.CreatedAt, &e.UpdatedAt, &e.PublishedVersion)
+	var tools, prebuilt, apps, mapping string
+	err := row.Scan(&e.ID, &e.WorkspaceID, &e.Slug, &e.Name, &e.Description, &e.AuthMode, &tools, &prebuilt, &apps, &e.ChartExport, &mapping, &e.CallsToday, &e.AvgLatencyMs, &e.CreatedAt, &e.UpdatedAt, &e.PublishedVersion)
 	if err != nil {
+		return e, err
+	}
+	if err := json.Unmarshal([]byte(mapping), &e.TenantMapping); err != nil {
 		return e, err
 	}
 	_ = json.Unmarshal([]byte(tools), &e.ToolIDs)
@@ -110,9 +113,9 @@ func (s *Store) CreateEndpoint(ctx context.Context, e model.Endpoint) (model.End
 	if e.AppIDs == nil {
 		e.AppIDs = []string{}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO endpoints (id, workspace_id, slug, name, description, auth_mode, tool_ids_json, prebuilt_tool_keys_json, app_ids_json, calls_today, avg_latency_ms, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-		e.ID, e.WorkspaceID, e.Slug, e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), now, now)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO endpoints (id, workspace_id, slug, name, description, auth_mode, tool_ids_json, prebuilt_tool_keys_json, app_ids_json, chart_export, tenant_mapping, calls_today, avg_latency_ms, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+		e.ID, e.WorkspaceID, e.Slug, e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), e.ChartExport, commonJSON(e.TenantMapping), now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return model.Endpoint{}, ErrConflict
@@ -138,8 +141,8 @@ func (s *Store) UpdateEndpoint(ctx context.Context, e model.Endpoint) (model.End
 	if e.AppIDs == nil {
 		e.AppIDs = []string{}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE endpoints SET name=?, description=?, auth_mode=?, tool_ids_json=?, prebuilt_tool_keys_json=?, app_ids_json=?, updated_at=? WHERE workspace_id=? AND id=?`,
-		e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), now, e.WorkspaceID, e.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE endpoints SET name=?, description=?, auth_mode=?, tool_ids_json=?, prebuilt_tool_keys_json=?, app_ids_json=?, chart_export=?, tenant_mapping=?, updated_at=? WHERE workspace_id=? AND id=?`,
+		e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), e.ChartExport, commonJSON(e.TenantMapping), now, e.WorkspaceID, e.ID)
 	if err != nil {
 		return e, err
 	}

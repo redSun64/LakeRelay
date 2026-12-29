@@ -249,6 +249,7 @@ func (s *Server) routes() http.Handler {
 			ws.Get("/endpoints/{endpointId}", s.handleGetEndpoint)
 			ws.Patch("/endpoints/{endpointId}", s.handleUpdateEndpoint)
 			ws.Delete("/endpoints/{endpointId}", s.handleDeleteEndpoint)
+			ws.Post("/endpoints/{endpointId}/tenant-check", s.handleTestMapping)
 			ws.Post("/endpoints/{endpointId}/tokens", s.handleIssueEndpointToken)
 			ws.Delete("/endpoints/{endpointId}/tokens/{tokenId}", s.handleRevokeEndpointToken)
 			ws.Get("/releases", s.handleListReleases)

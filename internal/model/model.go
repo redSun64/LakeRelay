@@ -141,6 +141,8 @@ type EndpointToken struct {
 }
 
 type Endpoint struct {
+	TenantMapping    TenantMapping   `json:"tenantMapping"`
+	ChartExport      bool            `json:"chartExport"`
 	ID               string          `json:"id"`
 	WorkspaceID      string          `json:"workspaceId"`
 	Slug             string          `json:"slug"`
@@ -172,6 +174,8 @@ type Release struct {
 }
 
 type ReleaseEndpoint struct {
+	TenantMapping    TenantMapping    `json:"tenantMapping"`
+	ChartExport      bool             `json:"chartExport"`
 	Apps             map[string]Chart `json:"apps,omitempty"`
 	ID               string           `json:"id"`
 	Slug             string           `json:"slug"`
@@ -293,38 +297,46 @@ type TableMeta struct {
 
 // Connection is an external database connection. Purpose is mutually exclusive:
 // "direct" exposes read-only SQL/MCP tools; "sync" feeds dlt ingestion only.
+type TenantPolicy struct {
+	Enabled        bool              `json:"enabled"`
+	DefaultColumn  string            `json:"defaultColumn"`
+	ColumnAliases  []string          `json:"columnAliases"`
+	PublicTables   []string          `json:"publicTables"`
+	TableOverrides map[string]string `json:"tableOverrides"`
+}
 type Connection struct {
-	ID                string      `json:"id"`
-	WorkspaceID       string      `json:"workspaceId"`
-	Name              string      `json:"name"`
-	Role              string      `json:"role"`
-	Kind              string      `json:"kind"`
-	Family            string      `json:"family,omitempty"`
-	Dialect           string      `json:"dialect"`
-	EndpointLabel     string      `json:"endpointLabel"`
-	Host              string      `json:"host,omitempty"`
-	Port              int         `json:"port,omitempty"`
-	Database          string      `json:"database,omitempty"`
-	Schema            string      `json:"schema,omitempty"`
-	Username          string      `json:"username,omitempty"`
-	SecretRef         string      `json:"secretRef,omitempty"`
-	EncryptedPassword string      `json:"-"`
-	HasPassword       bool        `json:"hasPassword,omitempty"`
-	Purpose           string      `json:"purpose,omitempty"`
-	SSLMode           string      `json:"sslMode,omitempty"`
-	QueryTimeoutSec   int         `json:"queryTimeoutSec,omitempty"`
-	PoolSize          int         `json:"poolSize,omitempty"`
-	Status            string      `json:"status"`
-	StatusMessage     string      `json:"statusMessage,omitempty"`
-	LastCheckedAt     string      `json:"lastCheckedAt"`
-	CDCSupported      bool        `json:"cdcSupported"`
-	ReadOnly          bool        `json:"readOnly"`
-	AllowDirectQuery  bool        `json:"allowDirectQuery"`
-	AllowSync         bool        `json:"allowSync"`
-	Revision          int         `json:"revision"`
-	Tables            []TableMeta `json:"tables"`
-	CreatedAt         string      `json:"createdAt,omitempty"`
-	UpdatedAt         string      `json:"updatedAt,omitempty"`
+	TenantPolicy      TenantPolicy `json:"tenantPolicy"`
+	ID                string       `json:"id"`
+	WorkspaceID       string       `json:"workspaceId"`
+	Name              string       `json:"name"`
+	Role              string       `json:"role"`
+	Kind              string       `json:"kind"`
+	Family            string       `json:"family,omitempty"`
+	Dialect           string       `json:"dialect"`
+	EndpointLabel     string       `json:"endpointLabel"`
+	Host              string       `json:"host,omitempty"`
+	Port              int          `json:"port,omitempty"`
+	Database          string       `json:"database,omitempty"`
+	Schema            string       `json:"schema,omitempty"`
+	Username          string       `json:"username,omitempty"`
+	SecretRef         string       `json:"secretRef,omitempty"`
+	EncryptedPassword string       `json:"-"`
+	HasPassword       bool         `json:"hasPassword,omitempty"`
+	Purpose           string       `json:"purpose,omitempty"`
+	SSLMode           string       `json:"sslMode,omitempty"`
+	QueryTimeoutSec   int          `json:"queryTimeoutSec,omitempty"`
+	PoolSize          int          `json:"poolSize,omitempty"`
+	Status            string       `json:"status"`
+	StatusMessage     string       `json:"statusMessage,omitempty"`
+	LastCheckedAt     string       `json:"lastCheckedAt"`
+	CDCSupported      bool         `json:"cdcSupported"`
+	ReadOnly          bool         `json:"readOnly"`
+	AllowDirectQuery  bool         `json:"allowDirectQuery"`
+	AllowSync         bool         `json:"allowSync"`
+	Revision          int          `json:"revision"`
+	Tables            []TableMeta  `json:"tables"`
+	CreatedAt         string       `json:"createdAt,omitempty"`
+	UpdatedAt         string       `json:"updatedAt,omitempty"`
 }
 
 type SyncColumnMapping struct {

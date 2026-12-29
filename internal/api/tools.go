@@ -171,6 +171,7 @@ func maxRowsForTool(raw json.RawMessage) int {
 }
 
 type toolExecResult struct {
+	Database string `json:"-"`
 	engine.QueryResult
 	RenderedSQL string         `json:"renderedSql"`
 	SQL         string         `json:"sql"`
@@ -207,7 +208,7 @@ func (s *Server) executeToolConfig(ctx context.Context, wsID string, pins []mode
 			res.Truncated = true
 		}
 		return toolExecResult{
-			QueryResult: res.QueryResult, RenderedSQL: res.RenderedSQL, SQL: res.SQL, Bindings: res.Bindings,
+			Database: conn.Database, QueryResult: res.QueryResult, RenderedSQL: res.RenderedSQL, SQL: res.SQL, Bindings: res.Bindings,
 			Hits: res.Hits, Total: res.Total, LatencyMs: res.LatencyMs,
 		}, nil
 	}

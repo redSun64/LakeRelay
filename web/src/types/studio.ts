@@ -61,7 +61,15 @@ export interface TableSchema {
   sampleRows: Record<string, string | number | boolean | null>[];
 }
 
+export interface TenantPolicy {
+ enabled:boolean
+ defaultColumn:string
+ columnAliases:string[]
+ publicTables:string[]
+ tableOverrides:Record<string,string>
+}
 export interface Connection {
+ tenantPolicy?:TenantPolicy;
   id: string;
   name: string;
   role: "source" | "destination";
@@ -493,7 +501,9 @@ export interface EndpointToken {
   revoked: boolean;
 }
 
+export type TenantMapping = {mode:"header";tenantHeader:string;signatureHeader:string}|{mode:"fixed";fixedTenant:string}
 export interface EndpointDef {
+  tenantMapping?: Partial<Record<"tenantHeader"|"signatureHeader"|"fixedTenant",string>> & {mode?:"header"|"fixed"};
   id: string;
   slug: string;
   name: string;
@@ -502,6 +512,7 @@ export interface EndpointDef {
   toolIds: string[];
   /** 连接级预置工具键：`<connectionId>::<baseKey>` */
   prebuiltToolKeys: string[];
+  chartExport?:boolean;
   appIds: string[];
   tokens: EndpointToken[];
   callsToday: number;

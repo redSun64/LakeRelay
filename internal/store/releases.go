@@ -6,12 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
+type TenantCheck struct {
+	Endpoints          []model.Endpoint
+	Tools, Connections map[string]int
+}
 type ReleaseInput struct {
+	TenantCheck *TenantCheck
 	WorkspaceID string
 	Summary     string
 	Author      string
@@ -49,6 +55,24 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 	if err != nil {
 		return model.Release{}, err
 	}
+	if check := in.TenantCheck; check != nil {
+		changed := fmt.Errorf("端点、工具或数据源已更新，请重新发布")
+		if len(endpoints) != len(check.Endpoints) {
+			return model.Release{}, changed
+		}
+		for i, ep := range endpoints {
+			before := check.Endpoints[i]
+			if ep.ID != before.ID || ep.AuthMode != before.AuthMode || ep.TenantMapping != before.TenantMapping || !slices.Equal(ep.ToolIDs, before.ToolIDs) {
+				return model.Release{}, changed
+			}
+		}
+		for id, revision := range check.Connections {
+			var current int
+			if err := tx.QueryRowContext(ctx, "SELECT revision FROM connections WHERE workspace_id=? AND id=?", in.WorkspaceID, id).Scan(&current); err != nil || revision != current {
+				return model.Release{}, changed
+			}
+		}
+	}
 	assets, err := s.listAssetsTx(ctx, tx, in.WorkspaceID)
 	if err != nil {
 		return model.Release{}, err
@@ -71,7 +95,7 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 		return model.Release{}, err
 	}
 	for _, ep := range endpoints {
-		re := model.ReleaseEndpoint{ID: ep.ID, Slug: ep.Slug, Name: ep.Name, AuthMode: ep.AuthMode, ToolIDs: append([]string{}, ep.ToolIDs...), PrebuiltToolKeys: append([]string{}, ep.PrebuiltToolKeys...)}
+		re := model.ReleaseEndpoint{TenantMapping: ep.TenantMapping, ChartExport: ep.ChartExport, ID: ep.ID, Slug: ep.Slug, Name: ep.Name, AuthMode: ep.AuthMode, ToolIDs: append([]string{}, ep.ToolIDs...), PrebuiltToolKeys: append([]string{}, ep.PrebuiltToolKeys...)}
 		re.Apps, err = ChartBindings(charts, ep)
 		if err != nil {
 			return model.Release{}, err
@@ -91,6 +115,9 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 			}
 			if err != nil {
 				return model.Release{}, err
+			}
+			if in.TenantCheck != nil && in.TenantCheck.Tools[t.ID] != t.Revision {
+				return model.Release{}, fmt.Errorf("工具已更新，请重新发布")
 			}
 			_ = json.Unmarshal([]byte(params), &t.Params)
 			var maxVer int

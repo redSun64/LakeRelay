@@ -365,6 +365,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(endpoint),
     }),
+  checkMapping: (ws:string,id:string,mapping:unknown) =>
+    request<{ok:boolean}>(`/workspaces/${encodeURIComponent(ws)}/endpoints/${encodeURIComponent(id)}/tenant-check`, {method:"POST",body:JSON.stringify(mapping)}),
   updateEndpoint: (ws: string, id: string, patch: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/workspaces/${encodeURIComponent(ws)}/endpoints/${encodeURIComponent(id)}`, {
       method: "PATCH",

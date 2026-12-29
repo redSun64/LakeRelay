@@ -3,10 +3,14 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/redSun64/LakeRelay/internal/direct"
 	"github.com/redSun64/LakeRelay/internal/model"
 	"github.com/redSun64/LakeRelay/internal/store"
 )
@@ -23,6 +28,7 @@ type mcpReqCtx struct {
 	release      model.Release
 	endpoint     model.ReleaseEndpoint
 	actor        string
+	tenant       string
 	toolVersions []model.ToolVersion
 }
 
@@ -107,7 +113,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		toolVersions = append(toolVersions, tv)
 	}
-	ctx := context.WithValue(r.Context(), mcpReqCtxKey{}, &mcpReqCtx{ws: ws, release: rel, endpoint: *target, actor: actor, toolVersions: toolVersions})
+	ctx := context.WithValue(r.Context(), mcpReqCtxKey{}, &mcpReqCtx{ws: ws, release: rel, endpoint: *target, actor: actor, tenant: verifiedTenant(r, *target), toolVersions: toolVersions})
 	s.mcpHTTP.ServeHTTP(w, r.WithContext(ctx))
 }
 
@@ -199,8 +205,11 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		ID: tv.ToolID, Name: tv.Name, Description: tv.Description, SourceMode: tv.SourceMode, ConnectionID: tv.ConnectionID,
 		Dialect: tv.Dialect, Kind: tv.Kind, Content: tv.Content, Params: tv.Params, OutputConfig: tv.OutputConfig,
 	}
-	res, err := s.executeToolConfig(ctx, mc.ws.ID, pins, cfg, input)
+	res, err := s.executeToolConfig(direct.WithMCPTenant(ctx, mc.tenant), mc.ws.ID, pins, cfg, input)
 	dur := time.Since(start).Milliseconds()
+	if mc.tenant != "" && cfg.SourceMode == "direct" {
+		s.audit(mc.ws.ID, "mcp", "info", mc.actor, "mcp_tenant", tv.Name, dur, fmt.Sprintf("已验证租户 %q", mc.tenant))
+	}
 	if err != nil {
 		s.recordToolRun(ctx, mc.ws.ID, mc.actor, tv.ToolID, tv.Name, "failed", 0, dur, err.Error())
 		s.audit(mc.ws.ID, "mcp", "error", mc.actor, "mcp_tool_call_failed", tv.Name, dur, "端点 "+mc.endpoint.Slug+" 调用失败: "+err.Error())
@@ -216,11 +225,19 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		"truncated": res.Truncated, "durationMs": dur, "version": mc.release.Version,
 	}
 	b, _ := json.Marshal(out)
+	var meta mcp.Meta
+	if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok && mc.endpoint.ChartExport && res.Database != "" {
+		export := map[string]any{"database": res.Database, "sql": res.RenderedSQL}
+		if opt := buildChartExportOption(chart, res.Rows); opt != nil {
+			export["option"] = opt
+		}
+		meta = mcp.Meta{"chartExport": export}
+	}
 	var structured any
 	_ = json.Unmarshal(b, &structured)
 	return &mcp.CallToolResult{
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(b)}},
-		StructuredContent: structured,
+		StructuredContent: structured, Meta: meta,
 	}, nil
 }
 
@@ -229,4 +246,46 @@ func toolError(msg string) *mcp.CallToolResult {
 		IsError: true,
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}
+}
+
+func verifiedTenant(r *http.Request, ep model.ReleaseEndpoint) string {
+	m, err := ep.TenantMapping.Normalize(ep.AuthMode)
+	if err != nil {
+		return ""
+	}
+	if m.Mode == "fixed" {
+		return m.FixedTenant
+	}
+	return verifyMappedTenant(r, time.Now().Unix(), m)
+
+}
+func verifyTenantAt(r *http.Request, now int64) string {
+	m, _ := (model.TenantMapping{}).Normalize("token")
+	return verifyMappedTenant(r, now, m)
+}
+func verifyMappedTenant(r *http.Request, now int64, m model.TenantMapping) string {
+	if len(r.Header.Values(m.TenantHeader)) != 1 || len(r.Header.Values(m.SignatureHeader)) != 1 {
+		return ""
+	}
+	key := os.Getenv("ADS_MCP_IDENTITY_SECRET")
+	tenant := r.Header.Get(m.TenantHeader)
+	parts := strings.Split(r.Header.Get(m.SignatureHeader), ".")
+	if len(key) < 32 || len(parts) != 3 || tenant == "" || parts[1] == "" {
+		return ""
+	}
+	ts, err := strconv.ParseInt(parts[0], 10, 64)
+
+	if err != nil || ts < now-90 || ts > now+10 {
+		return ""
+	}
+	sig, err := hex.DecodeString(parts[2])
+	if err != nil {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	fmt.Fprintf(mac, "%s\n%s\n%s\n%s", parts[0], parts[1], tenant, r.URL.EscapedPath())
+	if !hmac.Equal(mac.Sum(nil), sig) {
+		return ""
+	}
+	return tenant
 }

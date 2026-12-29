@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {TenantSettings,detect} from "./tenant-settings";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pick } from "@/components/workbench";
@@ -337,6 +338,8 @@ export function ConnectionDialog(props: Props) {
     cards[next]?.focus();
   }
 
+  const directMysql = production && driver?.dialect === "mysql" &&
+    (props.existing ? props.existing.allowDirectQuery : !props.purpose && props.usage !== "sync" && driver.supportsDirect);
   return (
     <Dialog
       open
@@ -346,12 +349,13 @@ export function ConnectionDialog(props: Props) {
     >
       <DialogContent
         className={cn(
-          "max-h-[90dvh] overflow-y-auto",
-          driver ? "sm:max-w-lg" : "sm:max-w-3xl",
+          directMysql
+            ? "max-h-[94dvh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-2xl lg:has-[section[data-isolation=on]]:max-w-[min(1160px,94vw)]"
+            : cn("max-h-[90dvh] overflow-y-auto", driver ? "sm:max-w-lg" : "sm:max-w-3xl"),
         )}
       >
-        <DialogHeader>
-          <DialogTitle className="flex flex-wrap items-center gap-2">
+        <DialogHeader className={directMysql ? "border-b px-6 py-4 text-left" : undefined}>
+          <DialogTitle className={cn("flex flex-wrap items-center gap-2", directMysql && "text-lg font-semibold")}>
             {driver && <DbIcon kind={driver.kind} size="sm" />}
             <span>
               {props.existing ? "编辑数据源" : "添加数据源"}
@@ -371,8 +375,8 @@ export function ConnectionDialog(props: Props) {
               </Button>
             )}
           </DialogTitle>
-          <DialogDescription>
-            {driver
+          <DialogDescription className={directMysql ? "text-[13px] leading-5" : undefined}>
+            {directMysql ? "分析直连 · SQL 与 MCP 工具只读访问指定数据库" : driver
               ? production
                 ? props.usage === "analytics"
                   ? "分析直连数据源：支持 PostgreSQL/Kingbase、MySQL/MariaDB/OceanBase、SQL Server，只读 SQL 与 MCP 工具，必须指定数据库。"
@@ -903,7 +907,11 @@ function Form({
   const [auth, setAuth] = useState(c?.httpAuth ?? "bearer"),
     [tested, test] = useState(false);
   const [password, setPassword] = useState("");
-  const [testedTables, setTestedTables] = useState<Connection["tables"]>(c?.tables ?? []);
+  const [policy,setPolicy]=useState<NonNullable<Connection["tenantPolicy"]>>({
+ enabled:c?.tenantPolicy?.enabled??false,defaultColumn:c?.tenantPolicy?.defaultColumn||"tenant_id",columnAliases:c?.tenantPolicy?.columnAliases??[],publicTables:c?.tenantPolicy?.publicTables??[],tableOverrides:c?.tenantPolicy?.tableOverrides??{}
+ });
+ const mysqlDirect=production&&direct&&d.dialect==="mysql";
+ const [testedTables, setTestedTables] = useState<Connection["tables"]>(c?.tables ?? []);
   const [testing, setTesting] = useState(false);
   const tools = w.tools.filter((t) => t.connectionId === c?.id),
     pipes = w.pipelines.filter((p) => p.sourceId === c?.id);
@@ -986,6 +994,7 @@ function Form({
       queryTimeoutSec: +timeout,
       secretRef: password ? "" : c?.secretRef,
       purpose: direct ? "direct" : "sync",
+      tenantPolicy:mysqlDirect?policy:undefined,
       tables: production ? testedTables : (c?.tables ?? []),
     };
     if (production) {
@@ -1040,12 +1049,14 @@ function Form({
 
   return (
     <>
-      <div className="space-y-3 text-xs [&_label]:grid [&_label]:gap-1" onChange={() => test(false)}>
+      <div className={mysqlDirect ? cn("min-h-0 overflow-y-auto", policy.enabled && "lg:grid lg:grid-cols-[40%_60%] lg:overflow-hidden") : "contents"}>
+      <div className={cn("space-y-3 text-xs [&_label]:grid [&_label]:gap-1", mysqlDirect && "min-w-0 px-6 py-5 [&_input]:text-[13px]", mysqlDirect && policy.enabled && "lg:overflow-y-auto")} onChange={() => test(false)}>
+        {mysqlDirect && <h3 className="text-sm font-semibold">连接信息</h3>}
         <label>
           连接名称
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {production && d.boundary && (
+        {production && !mysqlDirect && d.boundary && (
           <p className="rounded-md border bg-muted/25 px-2.5 py-2 text-[11.5px] leading-[17px] text-muted-foreground">
             能力边界：{d.boundary}
           </p>
@@ -1181,11 +1192,11 @@ function Form({
           </>
         )}
 
-        {meta.helperNote && (
+        {!mysqlDirect && meta.helperNote && (
           <p className="text-[12px] leading-[18px] text-muted-foreground">{meta.helperNote}</p>
         )}
 
-        <div className="space-y-1">
+        {!mysqlDirect && <div className="space-y-1">
           连接用途
           <div className="flex h-9 items-center rounded-lg border bg-muted/30 px-3 text-[13px] text-muted-foreground">
             {direct
@@ -1196,7 +1207,7 @@ function Form({
                   ? "入仓同步 · dlt（不暴露为直连工具）"
                   : "同步入仓 · dlt / OLake CDC（不暴露为直连工具）"}
           </div>
-        </div>
+        </div>}
         {c && (
           <p className="sub">
             保存后沿用原连接 ID · 已关联 {pipes.length} 个同步任务、{tools.length} 个工具
@@ -1275,8 +1286,11 @@ function Form({
             )}
           </CollapsibleContent>
         </Collapsible>
+        {mysqlDirect && d.boundary && <p className="text-xs leading-5 text-muted-foreground">{d.boundary}</p>}
       </div>
-      <DialogFooter>
+      {mysqlDirect && <TenantSettings p={policy} set={setPolicy} tables={testedTables ?? []} />}
+      </div>
+      <DialogFooter className={mysqlDirect ? "m-0 flex-row flex-wrap justify-end bg-muted/25 px-6 py-3" : undefined}>
         {!c && (
           <Button variant="ghost" onClick={back}>
             上一步
@@ -1324,7 +1338,12 @@ function Form({
                       queryTimeoutSec: +timeout,
                       poolSize: +pool,
                     });
-                    setTestedTables((res.tables || []) as unknown as Connection["tables"]);
+                    if(mysqlDirect&&policy.enabled){
+ const next=detect((res.tables??[]) as unknown as NonNullable<Connection["tables"]>,policy);
+ setPolicy(next);
+ toast.success("推荐租户字段 "+next.defaultColumn+"，请核对后保存");
+ }
+ setTestedTables((res.tables || []) as unknown as Connection["tables"]);
                     test(true);
                     toast.success(res.message || "连接测试通过");
                   } catch (e) {
@@ -1339,7 +1358,7 @@ function Form({
               test(true);
             }}
           >
-            {tested ? (
+            {mysqlDirect&&policy.enabled?(testing?"探测中…":"测试并自动探测"):tested ? (
               <>
                 <Check />
                 测试通过

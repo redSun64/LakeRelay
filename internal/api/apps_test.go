@@ -32,6 +32,7 @@ func TestPublishedApp(t *testing.T) {
 	ep := obj{"slug": "metrics", "authMode": "token", "toolIds": []any{tool["id"]}, "appIds": []string{id, id}}
 	do("POST", "endpoints", ep, 422)
 	ep["appIds"] = []string{id}
+	ep["chartExport"] = true
 	endpoint := do("POST", "endpoints", ep, 201)
 	token := do("POST", "endpoints/"+endpoint["id"].(string)+"/tokens", obj{"label": "test"}, 201)["token"].(string)
 	do("POST", "releases", obj{"summary": "Chart"}, 201)
@@ -44,7 +45,7 @@ func TestPublishedApp(t *testing.T) {
 		t.Fatalf("metadata %d %s", code, body)
 	}
 	_, snapshot, err := e.st.GetCurrentRelease(context.Background(), "default")
-	if err != nil || snapshot.Endpoints[0].Apps[tool["id"].(string)].Name != "Trend" {
+	if err != nil || !snapshot.Endpoints[0].ChartExport || snapshot.Endpoints[0].Apps[tool["id"].(string)].Name != "Trend" {
 		t.Fatal("draft affected snapshot", err)
 	}
 }

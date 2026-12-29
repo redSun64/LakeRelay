@@ -15,27 +15,28 @@ import (
 )
 
 type connectionPayload struct {
-	ID              string            `json:"id"`
-	Name            string            `json:"name"`
-	Kind            string            `json:"kind"`
-	Dialect         string            `json:"dialect"`
-	EndpointLabel   string            `json:"endpointLabel"`
-	Host            string            `json:"host"`
-	Port            any               `json:"port"`
-	Database        string            `json:"database"`
-	Schema          string            `json:"schema"`
-	Username        string            `json:"username"`
-	SecretRef       *string           `json:"secretRef"`
-	Password        string            `json:"password"`
-	Purpose         string            `json:"purpose"`
-	AllowDirect     *bool             `json:"allowDirectQuery"`
-	AllowSync       *bool             `json:"allowSync"`
-	SSLMode         string            `json:"sslMode"`
-	QueryTimeoutSec int               `json:"queryTimeoutSec"`
-	PoolSize        int               `json:"poolSize"`
-	Revision        int               `json:"revision"`
-	Status          string            `json:"status"`
-	Tables          []model.TableMeta `json:"tables"`
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	Kind            string              `json:"kind"`
+	Dialect         string              `json:"dialect"`
+	EndpointLabel   string              `json:"endpointLabel"`
+	Host            string              `json:"host"`
+	Port            any                 `json:"port"`
+	Database        string              `json:"database"`
+	Schema          string              `json:"schema"`
+	Username        string              `json:"username"`
+	SecretRef       *string             `json:"secretRef"`
+	Password        string              `json:"password"`
+	Purpose         string              `json:"purpose"`
+	AllowDirect     *bool               `json:"allowDirectQuery"`
+	AllowSync       *bool               `json:"allowSync"`
+	SSLMode         string              `json:"sslMode"`
+	QueryTimeoutSec int                 `json:"queryTimeoutSec"`
+	PoolSize        int                 `json:"poolSize"`
+	Revision        int                 `json:"revision"`
+	Status          string              `json:"status"`
+	TenantPolicy    *model.TenantPolicy `json:"tenantPolicy"`
+	Tables          []model.TableMeta   `json:"tables"`
 }
 
 func parsePort(v any, fallback int) int {
@@ -134,6 +135,11 @@ func (p *connectionPayload) toModel(wsID string, existing *model.Connection) mod
 		Username: username, SecretRef: secretRef, Purpose: purpose,
 		SSLMode: sslMode, QueryTimeoutSec: timeoutSec, PoolSize: poolSize,
 		Revision: p.Revision, Status: strings.TrimSpace(p.Status),
+	}
+	if p.TenantPolicy != nil {
+		c.TenantPolicy = *p.TenantPolicy
+	} else if existing != nil {
+		c.TenantPolicy = existing.TenantPolicy
 	}
 	if p.Tables != nil {
 		c.Tables = p.Tables

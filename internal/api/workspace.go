@@ -24,7 +24,8 @@ var openapiYAML []byte
 var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type builtinConnection struct {
-	ID                   string `json:"id"`
+	TenantPolicy         model.TenantPolicy `json:"tenantPolicy"`
+	ID                   string             `json:"id"`
 	Name                 string `json:"name"`
 	Role                 string `json:"role"`
 	Kind                 string `json:"kind"`
@@ -247,7 +248,7 @@ func (s *Server) buildWorkspaceState(r *http.Request, ws model.Workspace) (works
 			Username: c.Username, SecretRef: c.SecretRef, HasPassword: c.HasPassword, Purpose: c.Purpose, SSLMode: c.SSLMode,
 			QueryTimeoutSec: c.QueryTimeoutSec, PoolSize: c.PoolSize, Revision: c.Revision, StatusMessage: c.StatusMessage, Status: c.Status,
 			CDCSupported: c.CDCSupported, ReadOnly: true, AllowDirectQuery: c.AllowDirectQuery, AllowSync: c.AllowSync,
-			LastCheckedAt: c.LastCheckedAt, Tables: tables,
+			LastCheckedAt: c.LastCheckedAt, Tables: tables, TenantPolicy: c.TenantPolicy,
 		})
 	}
 	modelsList, err := s.store.ListModels(ctx, ws.ID)

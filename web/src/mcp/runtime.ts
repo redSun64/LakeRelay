@@ -15,9 +15,7 @@ type RuntimeMeta = {
   };
 };
 
-const config: Chart = JSON.parse(
-  document.getElementById("config")!.textContent!,
-);
+const config: Chart = JSON.parse(document.getElementById("config")!.textContent!);
 const runtimeEl = document.getElementById("runtime");
 const runtimeMeta: RuntimeMeta = runtimeEl?.textContent
   ? JSON.parse(runtimeEl.textContent)
@@ -28,9 +26,7 @@ const meta = document.getElementById("meta")!;
 const notice = document.getElementById("notice")!;
 const switcher = document.getElementById("view-switch")!;
 const pager = document.getElementById("pager")!;
-const buttons = Array.from(
-  switcher.querySelectorAll<HTMLButtonElement>("button[data-mode]"),
-);
+const buttons = Array.from(switcher.querySelectorAll<HTMLButtonElement>("button[data-mode]"));
 
 document.querySelector("h3")!.textContent = config.name;
 const app = new App({ name: "LakeRelay", version: "1.0.0" }, {});
@@ -83,10 +79,7 @@ function canServerPage(): boolean {
   );
 }
 
-function extractNextCursor(
-  sc: StructuredResult,
-  rows: Row[],
-): string | number | undefined {
+function extractNextCursor(sc: StructuredResult, rows: Row[]): string | number | undefined {
   if (typeof sc.nextCursor === "string" || typeof sc.nextCursor === "number") {
     return sc.nextCursor === "" ? undefined : sc.nextCursor;
   }
@@ -122,17 +115,10 @@ function plotClass(showTable: boolean) {
   return "";
 }
 
-function applyResultData(
-  sc: StructuredResult | undefined,
-  rows: Row[],
-  resetPaging: boolean,
-) {
+function applyResultData(sc: StructuredResult | undefined, rows: Row[], resetPaging: boolean) {
   allRows = rows;
   currentTruncated = Boolean(sc?.truncated);
-  currentTotal =
-    typeof sc?.total === "number" && Number.isFinite(sc.total)
-      ? sc.total
-      : undefined;
+  currentTotal = typeof sc?.total === "number" && Number.isFinite(sc.total) ? sc.total : undefined;
   currentNextCursor = sc ? extractNextCursor(sc, rows) : undefined;
   const explicitMore =
     typeof sc?.hasMore === "boolean"
@@ -141,18 +127,12 @@ function applyResultData(
         ? sc.has_more
         : undefined;
   const p = getPaging();
-  const limitVal = readPositiveInt(
-    lastArgs.limit ?? lastArgs.page_size ?? lastArgs.pageSize,
-    0,
-  );
+  const limitVal = readPositiveInt(lastArgs.limit ?? lastArgs.page_size ?? lastArgs.pageSize, 0);
   currentHasMore =
     explicitMore !== undefined
       ? explicitMore
       : currentTruncated ||
-        (p.mode === "cursor" &&
-          Boolean(currentNextCursor) &&
-          limitVal > 0 &&
-          rows.length >= limitVal);
+        (p.mode === "cursor" && Boolean(currentNextCursor) && limitVal > 0 && rows.length >= limitVal);
 
   if (resetPaging) {
     localPage = 1;
@@ -194,18 +174,12 @@ async function fetchServerPage(direction: "prev" | "next") {
     if (limitKey && pageSize > 0) args[limitKey] = pageSize;
   } else if (p.mode === "offset" && p.offsetParam) {
     const baseOffset = Number(lastArgs[p.offsetParam] ?? 0) || 0;
-    nextPageIndex =
-      direction === "next"
-        ? serverPageIndex + 1
-        : Math.max(0, serverPageIndex - 1);
+    nextPageIndex = direction === "next" ? serverPageIndex + 1 : Math.max(0, serverPageIndex - 1);
     args[p.offsetParam] = baseOffset + nextPageIndex * pageSize;
     if (limitKey) args[limitKey] = pageSize;
   } else if (p.mode === "page" && p.pageParam) {
     const basePage = readPositiveInt(lastArgs[p.pageParam], 1);
-    nextPageIndex =
-      direction === "next"
-        ? serverPageIndex + 1
-        : Math.max(0, serverPageIndex - 1);
+    nextPageIndex = direction === "next" ? serverPageIndex + 1 : Math.max(0, serverPageIndex - 1);
     args[p.pageParam] = basePage + nextPageIndex;
     if (limitKey) args[limitKey] = pageSize;
   }
@@ -264,12 +238,7 @@ function renderPager(showTable: boolean) {
   if (useServer) {
     const p = getPaging();
     const info = document.createElement("span");
-    const modeText =
-      p.mode === "cursor"
-        ? "游标分页"
-        : p.mode === "offset"
-          ? "偏移分页"
-          : "服务端分页";
+    const modeText = p.mode === "cursor" ? "游标分页" : p.mode === "offset" ? "偏移分页" : "服务端分页";
     const totalText = currentTotal !== undefined ? ` / 共 ${currentTotal} 条` : "";
     info.textContent = `第 ${serverPageIndex + 1} 页 · 本页 ${allRows.length} 条${totalText} · ${modeText}`;
     left.append(info);
@@ -410,8 +379,7 @@ app.ontoolresult = (result) => {
   autoTableMode = !isTableOnly && Boolean(chartErr);
   showRawMode = isTableOnly || autoTableMode;
 
-  const isSingleKpi =
-    !autoTableMode && config.kind === "number" && typedRows.length === 1;
+  const isSingleKpi = !autoTableMode && config.kind === "number" && typedRows.length === 1;
   if (isSingleKpi) {
     meta.hidden = true;
   } else {

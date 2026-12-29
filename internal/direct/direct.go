@@ -270,6 +270,17 @@ func executeReadOnly(ctx context.Context, c model.Connection, password, sqlText 
 		}
 		_, _ = tx.ExecContext(qctx, "SET LOCAL statement_timeout = '"+strconv.FormatInt(ms, 10)+"ms'")
 	}
+	if tenant, mcp := ctx.Value(mcpTenantKey{}).(string); mcp && c.TenantPolicy.Enabled {
+		if tenant == "" || family != model.FamilyMySQL || c.Database == "" {
+			return engine.QueryResult{}, fmt.Errorf("租户隔离需要有效身份及 MySQL 数据库")
+		}
+		sqlText, err = rewriteTenantSQL(c, tenant, sqlText, func(names []string) ([]model.TableMeta, error) {
+			return tenantColumns(qctx, tx, c.Database, names)
+		})
+		if err != nil {
+			return engine.QueryResult{}, err
+		}
+	}
 	res, err := queryRows(qctx, tx, sqlText, args, maxRows+1)
 	if err != nil {
 		if qctx.Err() != nil {
@@ -577,7 +588,7 @@ func introspectMySQL(ctx context.Context, q queryer, c model.Connection) ([]mode
 		SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE,
 		       (c.IS_NULLABLE = 'YES'), (c.COLUMN_KEY = 'PRI'),
 		       COALESCE(t.TABLE_ROWS, 0), COALESCE(t.DATA_LENGTH + t.INDEX_LENGTH, 0),
-		       COALESCE(t.TABLE_COMMENT, '')
+		       COALESCE(t.TABLE_COMMENT, ''), COALESCE(c.COLUMN_COMMENT, '')
 		FROM information_schema.COLUMNS c
 		JOIN information_schema.TABLES t
 		  ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
@@ -592,10 +603,10 @@ func introspectMySQL(ctx context.Context, q queryer, c model.Connection) ([]mode
 	byTable := map[string]*model.TableMeta{}
 	order := []string{}
 	for rows.Next() {
-		var sch, tbl, col, typ, comment string
+		var sch, tbl, col, typ, comment, columnComment string
 		var nullable, pk bool
 		var rowCount, sizeBytes int64
-		if err := rows.Scan(&sch, &tbl, &col, &typ, &nullable, &pk, &rowCount, &sizeBytes, &comment); err != nil {
+		if err := rows.Scan(&sch, &tbl, &col, &typ, &nullable, &pk, &rowCount, &sizeBytes, &comment, &columnComment); err != nil {
 			return nil, err
 		}
 		key := tableKey(sch, tbl)
@@ -608,7 +619,7 @@ func introspectMySQL(ctx context.Context, q queryer, c model.Connection) ([]mode
 			byTable[key] = tm
 			order = append(order, key)
 		}
-		tm.Columns = append(tm.Columns, model.Column{Name: col, Type: normalizeMySQLType(typ), Nullable: nullable, PrimaryKey: pk})
+		tm.Columns = append(tm.Columns, model.Column{Name: col, Comment: columnComment, Type: normalizeMySQLType(typ), Nullable: nullable, PrimaryKey: pk})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

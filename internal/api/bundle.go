@@ -230,7 +230,7 @@ func sanitizeBundleConn(c model.Connection) map[string]any {
 		"host": c.Host, "port": c.Port, "database": c.Database, "schema": c.Schema,
 		"username": c.Username, "sslMode": c.SSLMode,
 		"queryTimeoutSec": c.QueryTimeoutSec, "poolSize": c.PoolSize,
-		"allowDirectQuery": c.AllowDirectQuery, "allowSync": c.AllowSync,
+		"allowDirectQuery": c.AllowDirectQuery, "allowSync": c.AllowSync, "tenantPolicy": c.TenantPolicy,
 		"credentialsStripped": true,
 	}
 }
@@ -238,7 +238,7 @@ func sanitizeBundleConn(c model.Connection) map[string]any {
 func sanitizeBundleEndpoint(ep model.Endpoint) map[string]any {
 	return map[string]any{
 		"id": ep.ID, "name": ep.Name, "slug": ep.Slug,
-		"description": ep.Description, "toolIds": ep.ToolIDs, "appIds": ep.AppIDs,
+		"description": ep.Description, "toolIds": ep.ToolIDs, "appIds": ep.AppIDs, "chartExport": ep.ChartExport, "tenantMapping": ep.TenantMapping,
 		"authMode": ep.AuthMode, "publishedVersion": ep.PublishedVersion,
 		"credentialsStripped": true,
 	}
@@ -1291,6 +1291,9 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				}
 				if has && conflictMode == "overwrite" {
 					c.ID = ex.ID
+					if ex.TenantPolicy.Enabled {
+						c.TenantPolicy = ex.TenantPolicy
+					}
 					if err := model.NormalizeConnection(&c); err != nil {
 						warnings = append(warnings, fmt.Sprintf("连接 %s 跳过: %v", c.Name, err))
 						skipped["connections"]++
@@ -1826,6 +1829,8 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					re.Slug = target.Slug
 					re.Name = target.Name
 					re.AuthMode = target.AuthMode
+					re.ChartExport = target.ChartExport
+					re.TenantMapping = target.TenantMapping
 					remappedTools := make([]string, 0, len(re.ToolIDs))
 					for _, tid := range re.ToolIDs {
 						if m, ok := toolIDMap[tid]; ok {
