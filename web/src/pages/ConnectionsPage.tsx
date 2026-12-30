@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import {
@@ -186,43 +186,27 @@ export function ConnectionsPage() {
     }
     return (
       <Card className="overflow-hidden py-0 gap-0">
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b bg-muted/20 px-5 py-4">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {isAnalytics ? (
-                <Database className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              ) : (
-                <ArrowRightLeft className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              )}
-              <CardTitle className="text-[14.5px] leading-5">
-                {isAnalytics ? "分析直连数据源（SQL & MCP）" : "同步数据源（数据集成 / CDC）"}
-              </CardTitle>
-              <Badge
-                variant="outline"
-                className={
-                  isAnalytics
-                    ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                }
-              >
-                {isAnalytics ? "直连只读" : "入仓专用"}
-              </Badge>
-              <Badge variant="secondary" className="tabular-nums">
-                {totalCount}
-              </Badge>
-            </div>
-            <CardDescription className="text-[12px] leading-[18px]">
-              {isAnalytics
-                ? "按数据库实例统一管理连接与凭据、勾选多个数据库。MySQL 支持工具级跨库授权，PG / 金仓 / SQL Server 按单库独立执行。"
-                : "数据库可留空，支持 dlt / OLake CDC 抽取与 Kafka / S3 / MongoDB / HTTP 等接入源；不直接暴露为 MCP 工具。"}
-            </CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b bg-muted/20 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            {isAnalytics ? (
+              <Database className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            ) : (
+              <ArrowRightLeft className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <CardTitle className="text-[14.5px] leading-5">
+              {isAnalytics ? "分析直连数据源" : "同步数据源"}
+            </CardTitle>
+            <Badge variant="secondary" className="tabular-nums">
+              {totalCount}
+            </Badge>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="relative w-56 max-w-full">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="h-8 pl-8 text-[12.5px]"
                 placeholder={isAnalytics ? "搜索直连数据源..." : "搜索同步数据源..."}
+                aria-label={isAnalytics ? "搜索直连数据源" : "搜索同步数据源"}
                 value={q}
                 onChange={(e) => search(e.target.value)}
               />
@@ -286,11 +270,13 @@ export function ConnectionsPage() {
                                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                                 )}
                               </Button>
-                              <button
+                              <Button
                                 type="button"
+                                variant="surface"
+                                size="fit"
                                 disabled={!!q.trim()}
                                 onClick={toggleGroup}
-                                className="flex min-w-0 items-center gap-2.5 text-left"
+                                className="flex min-w-0 items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
                               >
                                 <DbIcon kind={first.kind} size="md" />
                                 <div className="min-w-0">
@@ -309,7 +295,7 @@ export function ConnectionsPage() {
                                     {driverName(first.kind)}
                                   </div>
                                 </div>
-                              </button>
+                              </Button>
                             </div>
                           </TableCell>
                           <TableCell>
@@ -372,10 +358,12 @@ export function ConnectionsPage() {
                             >
                               <TableCell className={isGroup ? "pl-9" : undefined}>
                                 {isGroup ? (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="surface"
+                                    size="fit"
                                     onClick={() => view(c.id)}
-                                    className="flex items-center gap-2 text-left"
+                                    className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left"
                                   >
                                     <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/55" />
                                     <div className="min-w-0">
@@ -383,12 +371,14 @@ export function ConnectionsPage() {
                                         {c.name}
                                       </div>
                                     </div>
-                                  </button>
+                                  </Button>
                                 ) : (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="surface"
+                                    size="fit"
                                     onClick={() => view(c.id)}
-                                    className="flex items-center gap-2.5 text-left"
+                                    className="flex items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
                                   >
                                     <DbIcon kind={c.kind} size="md" />
                                     <div>
@@ -399,7 +389,7 @@ export function ConnectionsPage() {
                                         {driverName(c.kind)}
                                       </div>
                                     </div>
-                                  </button>
+                                  </Button>
                                 )}
                               </TableCell>
                               <TableCell>
@@ -470,7 +460,7 @@ export function ConnectionsPage() {
                                 />
                               </TableCell>
                               <TableCell className="text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
                           <Button
                             variant="outline"
                             size="xs"
@@ -582,7 +572,7 @@ export function ConnectionsPage() {
     <>
       <Head
         title="数据源"
-        description="两类连接用途互斥，不共用同一条连接记录；同一业务库如需同时直连查询与同步入仓，请分别创建（便于隔离只读查询与同步账号/备库）。"
+        description="按用途分别管理分析直连（SQL & MCP）与数据同步（CDC / 入仓）连接，隔离只读查询与同步账号。"
       >
         <Button
           size="sm"
@@ -658,7 +648,7 @@ export function ConnectionsPage() {
                       </Badge>
                     </div>
                     <div className="text-[11.5px] font-normal text-muted-foreground">
-                      库可留空 · 支持 14 种源 · 不暴露为 MCP
+                      库可留空 · 支持批同步与 CDC · 不暴露为 MCP
                     </div>
                   </div>
                 </div>

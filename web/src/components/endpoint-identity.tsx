@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { KeyRound, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronDown, KeyRound, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { CopyButton } from "@/components/studio-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -15,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { EndpointDef, TenantMapping, Workspace } from "@/types/studio";
 
 export function tenantScope(workspace: Workspace, ep: EndpointDef) {
@@ -96,6 +98,25 @@ export function EndpointIdentityPanel({
 
   const secretSource =
     ep.identitySecretSource || (ep.hasIdentitySecret ? "endpoint" : "");
+
+  const hasCustomOrActive =
+    scope.length > 0 ||
+    Boolean(ep.hasIdentitySecret) ||
+    Boolean(revealedSecret) ||
+    form.mode === "fixed" ||
+    form.tenantHeader !== "X-Tenant-Id" ||
+    form.signatureHeader !== "X-Identity-Assertion";
+
+  const [panelOpen, setPanelOpen] = useState(hasCustomOrActive);
+
+  useEffect(() => {
+    setPanelOpen(hasCustomOrActive);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ep.id]);
+
+  useEffect(() => {
+    if (feedback) setPanelOpen(true);
+  }, [feedback]);
 
   function change(next: Partial<typeof form>) {
     setForm((prev) => ({ ...prev, ...next }));
@@ -217,31 +238,50 @@ export function EndpointIdentityPanel({
   }
 
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
-              <ShieldCheck className="h-4 w-4 text-teal-600" />
-              租户身份映射与签名密钥
-            </h3>
-            {scope.length > 0 ? (
-              <Badge variant="secondary" className="tabular-nums">
-                已关联 {scope.length} 个隔离数据源
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="font-normal text-muted-foreground">
-                未启用行级隔离
-              </Badge>
-            )}
+    <Collapsible open={panelOpen} onOpenChange={setPanelOpen} className="rounded-xl border bg-card">
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          className="flex h-auto w-full items-start justify-between gap-3 rounded-xl p-4 text-left"
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
+                <ShieldCheck className="h-4 w-4 text-teal-600" />
+                租户身份映射与签名密钥
+              </h3>
+              {scope.length > 0 ? (
+                <Badge variant="secondary" className="tabular-nums">
+                  已关联 {scope.length} 个隔离数据源
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  未启用行级隔离
+                </Badge>
+              )}
+              {!panelOpen && hasCustomOrActive && (
+                <Badge variant="outline" className="font-mono text-[11px] font-normal">
+                  {mappingSummary(ep)}
+                  {ep.hasIdentitySecret ? " · 已配密钥" : ""}
+                </Badge>
+              )}
+            </div>
+            <p className="text-[12px] font-normal whitespace-normal text-muted-foreground">
+              {scope.length > 0
+                ? `检测到 ${scope.reduce((n, s) => n + s.names.length, 0)} 个隔离工具；映射变更需重新发布后生效，签名密钥轮换立即生效。`
+                : "当绑定的直连数据源开启行级隔离后自动生效；可按需展开预配置。"}
+            </p>
           </div>
-          <p className="text-[12px] text-muted-foreground">
-            {scope.length > 0
-              ? `检测到 ${scope.reduce((n, s) => n + s.names.length, 0)} 个隔离工具；映射变更需重新发布后生效，签名密钥轮换立即生效。`
-              : "可预先配置动态身份头与端点签名密钥；当绑定的直连数据源开启行级隔离后会自动生效。"}
-          </p>
-        </div>
-      </div>
+          <ChevronDown
+            className={cn(
+              "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+              panelOpen && "rotate-180",
+            )}
+          />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="space-y-4 border-t p-4">
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -375,7 +415,7 @@ export function EndpointIdentityPanel({
                 <Input
                   type="password"
                   autoComplete="new-password"
-                  className="min-w-60 flex-1 font-mono"
+                  className="min-w-0 flex-1 font-mono sm:min-w-60"
                   placeholder="输入至少 32 字节的签名密钥（与调用方保持一致）"
                   value={manualSecret}
                   onChange={(e) => setManualSecret(e.target.value)}
@@ -416,14 +456,14 @@ export function EndpointIdentityPanel({
 
       {scope.length > 0 && (
         <div className="overflow-hidden rounded-lg border divide-y">
-          <div className="grid grid-cols-2 gap-3 bg-muted/40 px-3.5 py-2 text-[12px] font-medium text-muted-foreground">
+          <div className="hidden grid-cols-2 gap-3 bg-muted/40 px-3.5 py-2 text-[12px] font-medium text-muted-foreground sm:grid">
             <span>隔离数据源 / 工具</span>
             <span>身份来源 → 默认租户字段</span>
           </div>
           {scope.map(({ connection: c, names }) => (
             <div
               key={c.id}
-              className="grid grid-cols-2 items-center gap-3 px-3.5 py-2.5 text-[12.5px]"
+              className="grid grid-cols-1 items-center gap-2 px-3.5 py-2.5 text-[12.5px] sm:grid-cols-2 sm:gap-3"
             >
               <div className="min-w-0">
                 <div className="truncate font-medium">{c.name}</div>
@@ -474,6 +514,7 @@ export function EndpointIdentityPanel({
           </Button>
         </div>
       </div>
-    </section>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

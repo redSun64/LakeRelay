@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ChevronDown,
   History,
   KeyRound,
   Link2,
@@ -24,6 +25,7 @@ import { CopyButton, PageHeader } from "@/components/studio-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -95,6 +97,7 @@ export function EndpointsPage() {
   const [metaName, setMetaName] = useState("");
   const [metaDesc, setMetaDesc] = useState("");
   const [metaSaving, setMetaSaving] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
 
   const ep =
     workspace.endpoints.find((e) => e.id === activeId) ??
@@ -104,6 +107,7 @@ export function EndpointsPage() {
   useEffect(() => {
     setMetaName(ep?.name ?? "");
     setMetaDesc(ep?.description ?? "");
+    setMetaOpen(false);
   }, [ep?.id, ep?.name, ep?.description]);
 
   const draftOrModCount = workspace.tools.filter(
@@ -322,7 +326,7 @@ export function EndpointsPage() {
     <>
       <PageHeader
         title="MCP 端点与发布快照"
-        description="按场景拆分多个端点，统一管理接入地址、凭据、租户签名密钥、工具授权与不可变发布快照。"
+        description="按场景拆分端点，管理接入凭据、租户隔离映射、工具授权与不可变发布快照。"
         actions={
           workspace.endpoints.length > 0 ? (
             <>
@@ -428,7 +432,7 @@ export function EndpointsPage() {
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+            <div className="max-h-56 flex-1 space-y-1.5 overflow-y-auto p-2 xl:max-h-none">
               {workspace.endpoints.map((item) => {
                 const selected = ep?.id === item.id;
                 const count = item.toolIds.length + item.prebuiltToolKeys.length;
@@ -527,13 +531,8 @@ export function EndpointsPage() {
                 {/* Tab 1: Tools Authorization (full-width 2-column picker) */}
                 <TabsContent value="tools" className="space-y-4 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[13.5px] font-semibold">
-                        按数据源授权工具
-                      </div>
-                      <p className="text-[12px] text-muted-foreground">
-                        先在左侧选择数据源，再勾选其下的工具；可切换「仅已授权」快速核对或移除。
-                      </p>
+                    <div className="text-[13.5px] font-semibold">
+                      按数据源授权工具
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="flex items-center rounded-lg border bg-muted/25 p-0.5">
@@ -727,7 +726,14 @@ export function EndpointsPage() {
 
                           {activeGroup.prebuilt.length > 0 && (
                             <div className="space-y-2 border-t pt-3">
-                              {production && <p className="text-xs leading-5 text-muted-foreground">按库授权，发布后生效。执行 SQL 可读取此库中账号有权访问的业务表，支持动态 MCP Apps 图表，最多 500 行。{activeGroup.conn.tenantPolicy?.enabled ? "按 MySQL 租户规则过滤。" : "未启用行级隔离，请使用权限受限的只读账号。"}</p>}
+                              {production && (
+                                <p className="text-xs leading-5 text-muted-foreground">
+                                  按库授权，发布后生效。执行 SQL 可读取该库中账号有权访问的业务表，单次最多 500 行。
+                                  {activeGroup.conn.tenantPolicy?.enabled
+                                    ? "已启用 MySQL 租户规则过滤。"
+                                    : "未启用行级隔离，请使用权限受限的只读账号。"}
+                                </p>
+                              )}
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-[12px] font-semibold tabular-nums">
                                   预置只读工具 ({activePrebuilt.length})
@@ -876,12 +882,13 @@ export function EndpointsPage() {
                           ，仅对该端点有效。
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                         <Input
                           value={tokenLabel}
                           onChange={(e) => setTokenLabel(e.target.value)}
                           placeholder="凭据备注（如 mcp-client）"
-                          className="w-48"
+                          aria-label="凭据备注"
+                          className="w-full sm:w-48"
                         />
                         <Button
                           size="sm"
@@ -1060,67 +1067,100 @@ export function EndpointsPage() {
                   )}
 
                   {/* 4. Basic Metadata + Danger Zone */}
-                  <section className="space-y-4 rounded-xl border bg-card p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-[14px] font-semibold">基本信息</h3>
+                  <Collapsible
+                    open={metaOpen || metaDirty}
+                    onOpenChange={setMetaOpen}
+                    className="rounded-xl border bg-card"
+                  >
+                    <CollapsibleTrigger asChild>
                       <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!metaDirty || metaSaving}
-                        onClick={handleSaveMeta}
+                        type="button"
+                        variant="ghost"
+                        className="flex h-auto w-full items-center justify-between gap-3 rounded-xl p-4 text-left"
                       >
-                        {metaSaving ? "保存中…" : "保存修改"}
-                      </Button>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label className="text-[12px]">端点标识（Slug）</Label>
-                        <Input value={ep.slug} className="font-mono" disabled />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label className="text-[12px]">展示名称</Label>
-                        <Input
-                          value={metaName}
-                          onChange={(e) => setMetaName(e.target.value)}
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <h3 className="text-[14px] font-semibold">基本信息与端点管理</h3>
+                          <Badge variant="outline" className="font-mono text-[11px] font-normal">
+                            {ep.slug}
+                          </Badge>
+                          {metaDirty && (
+                            <Badge variant="secondary" className="text-[11px]">
+                              有未保存修改
+                            </Badge>
+                          )}
+                        </div>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                            (metaOpen || metaDirty) && "rotate-180",
+                          )}
                         />
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-[12px]">服务说明</Label>
-                      <Input
-                        value={metaDesc}
-                        onChange={(e) => setMetaDesc(e.target.value)}
-                      />
-                    </div>
-                    {workspace.endpoints.length > 1 && (
-                      <div className="border-t pt-3">
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="space-y-4 border-t p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] text-muted-foreground">
+                          修改展示名称、说明或删除此端点
+                        </span>
                         <Button
-                          variant="destructive"
                           size="sm"
-                          onClick={async () => {
-                            if (
-                              !(await askConfirm({
-                                title: "删除端点",
-                                description: `确认删除端点「${ep.name}」？`,
-                                confirmLabel: "删除",
-                                destructive: true,
-                              }))
-                            )
-                              return;
-                            dispatch({
-                              type: "DELETE_ENDPOINT",
-                              endpointId: ep.id,
-                            });
-                            if (!production)
-                              toast.info(`已删除端点「${ep.name}」`);
-                          }}
+                          variant="outline"
+                          disabled={!metaDirty || metaSaving}
+                          onClick={handleSaveMeta}
                         >
-                          <Trash2 />
-                          删除此端点
+                          {metaSaving ? "保存中…" : "保存修改"}
                         </Button>
                       </div>
-                    )}
-                  </section>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label className="text-[12px]">端点标识（Slug）</Label>
+                          <Input value={ep.slug} className="font-mono" disabled />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-[12px]">展示名称</Label>
+                          <Input
+                            value={metaName}
+                            onChange={(e) => setMetaName(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">服务说明</Label>
+                        <Input
+                          value={metaDesc}
+                          onChange={(e) => setMetaDesc(e.target.value)}
+                        />
+                      </div>
+                      {workspace.endpoints.length > 1 && (
+                        <div className="border-t pt-3">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={async () => {
+                              if (
+                                !(await askConfirm({
+                                  title: "删除端点",
+                                  description: `确认删除端点「${ep.name}」？`,
+                                  confirmLabel: "删除",
+                                  destructive: true,
+                                }))
+                              )
+                                return;
+                              dispatch({
+                                type: "DELETE_ENDPOINT",
+                                endpointId: ep.id,
+                              });
+                              if (!production)
+                                toast.info(`已删除端点「${ep.name}」`);
+                            }}
+                          >
+                            <Trash2 />
+                            删除此端点
+                          </Button>
+                        </div>
+                      )}
+                    </CollapsibleContent>
+                  </Collapsible>
                 </TabsContent>
 
                 {/* Tab 3: MCP Apps Binding */}
