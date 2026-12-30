@@ -21,6 +21,7 @@ import (
 	"github.com/redSun64/LakeRelay/internal/cdcpipeline"
 	"github.com/redSun64/LakeRelay/internal/config"
 	"github.com/redSun64/LakeRelay/internal/dagster"
+	"github.com/redSun64/LakeRelay/internal/direct"
 	"github.com/redSun64/LakeRelay/internal/ducklake"
 	"github.com/redSun64/LakeRelay/internal/engine"
 	"github.com/redSun64/LakeRelay/internal/model"
@@ -29,6 +30,7 @@ import (
 )
 
 type Server struct {
+	pools          direct.Pools
 	cfg            config.Config
 	store          *store.Store
 	engine         *engine.Engine
@@ -117,6 +119,7 @@ func NewServer(cfg config.Config, st *store.Store, eng *engine.Engine, webFS fs.
 func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) Close() {
+	defer s.pools.Close()
 	if s.imports != nil {
 		s.imports.close()
 	}
@@ -184,8 +187,12 @@ func (s *Server) routes() http.Handler {
 			ws.Get("/events", s.handleEvents)
 			ws.Get("/connections", s.handleListConnections)
 			ws.Post("/connections", s.handleCreateConnection)
+			ws.Post("/connection-profiles/discover", s.handleProfile)
+			ws.Post("/connection-profiles/save", s.handleProfile)
+			ws.Post("/tools/database-references", s.handleDatabaseReferences)
 			ws.Post("/connections/test", s.handleTestConnection)
 			ws.Get("/connections/{connectionId}", s.handleGetConnection)
+			ws.Get("/connections/{connectionId}/pool", s.handlePoolStats)
 			ws.Patch("/connections/{connectionId}", s.handleUpdateConnection)
 			ws.Delete("/connections/{connectionId}", s.handleDeleteConnection)
 			ws.Post("/connections/{connectionId}/test", s.handleTestSavedConnection)
@@ -250,6 +257,7 @@ func (s *Server) routes() http.Handler {
 			ws.Patch("/endpoints/{endpointId}", s.handleUpdateEndpoint)
 			ws.Delete("/endpoints/{endpointId}", s.handleDeleteEndpoint)
 			ws.Post("/endpoints/{endpointId}/tenant-check", s.handleTestMapping)
+			ws.Post("/endpoints/{endpointId}/identity-secret/generate", s.handleGenerateIdentitySecret)
 			ws.Post("/endpoints/{endpointId}/tokens", s.handleIssueEndpointToken)
 			ws.Delete("/endpoints/{endpointId}/tokens/{tokenId}", s.handleRevokeEndpointToken)
 			ws.Get("/releases", s.handleListReleases)

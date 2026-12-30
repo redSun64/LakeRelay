@@ -238,7 +238,7 @@ func sanitizeBundleConn(c model.Connection) map[string]any {
 func sanitizeBundleEndpoint(ep model.Endpoint) map[string]any {
 	return map[string]any{
 		"id": ep.ID, "name": ep.Name, "slug": ep.Slug,
-		"description": ep.Description, "toolIds": ep.ToolIDs, "appIds": ep.AppIDs, "chartExport": ep.ChartExport, "tenantMapping": ep.TenantMapping,
+		"description": ep.Description, "toolIds": ep.ToolIDs, "prebuiltToolKeys": ep.PrebuiltToolKeys, "appIds": ep.AppIDs, "chartExport": ep.ChartExport, "tenantMapping": ep.TenantMapping,
 		"authMode": ep.AuthMode, "publishedVersion": ep.PublishedVersion,
 		"credentialsStripped": true,
 	}
@@ -1278,6 +1278,10 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				byName[strings.ToLower(ex.Name)] = ex
 			}
 			for _, c := range conns {
+				if len(c.TenantPolicy.CrossDatabaseConnections) > 0 {
+					c.TenantPolicy.CrossDatabaseConnections = nil
+					warnings = append(warnings, fmt.Sprintf("连接 %s 的跨库授权需在目标空间重新确认", c.Name))
+				}
 				origID := c.ID
 				c.WorkspaceID = ws.ID
 				c.SecretRef = ""
@@ -1564,6 +1568,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 			for _, t := range tools {
 				origID := t.ID
 				t.WorkspaceID = ws.ID
+				t.DatabaseGrants = remapGrants(t.DatabaseGrants, connIDMap)
 				if mapped, ok := connIDMap[t.ConnectionID]; ok {
 					t.ConnectionID = mapped
 				}
@@ -1672,6 +1677,10 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				e.ToolIDs = remapped
+				if len(e.PrebuiltToolKeys) > 0 {
+					warnings = append(warnings, "预置工具需在目标工作空间重新授权并发布")
+					e.PrebuiltToolKeys = nil
+				}
 				appRemapped := make([]string, 0, len(e.AppIDs))
 				for _, aid := range e.AppIDs {
 					if m, ok := appIDMap[aid]; ok {
@@ -1690,6 +1699,7 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				}
 				if has && conflictMode == "overwrite" {
 					e.ID = ex.ID
+					e.IdentitySecretEnc = ex.IdentitySecretEnc
 					if saved, err := s.store.UpdateEndpoint(ctx, e); err == nil {
 						epSlugMap[origSlug] = saved.Slug
 						results["endpoints"]++
@@ -1788,6 +1798,16 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 				tvIDMap := map[string]string{}
 				for _, tv := range br.ToolVersions {
 					origID := tv.ID
+					tv.DatabaseGrants = remapGrants(tv.DatabaseGrants, connIDMap)
+					if tv.SourceMode == "direct" {
+						if mapped, ok := connIDMap[tv.ConnectionID]; ok {
+							tv.ConnectionID = mapped
+						}
+						if _, err := s.store.GetConnection(ctx, ws.ID, tv.ConnectionID); err != nil {
+							warnings = append(warnings, fmt.Sprintf("发布工具 %s 缺少目标工作空间的直连数据源，已跳过该版本", tv.Name))
+							continue
+						}
+					}
 					if mapped, ok := toolIDMap[tv.ToolID]; ok {
 						tv.ToolID = mapped
 					}
@@ -1840,6 +1860,8 @@ func (s *Server) handleBundleImport(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 					re.ToolIDs = remappedTools
+					re.PrebuiltToolKeys = nil
+					re.PrebuiltBindings = nil
 					if len(re.Apps) > 0 {
 						apps := map[string]model.Chart{}
 						for tid, ch := range re.Apps {
@@ -1986,7 +2008,7 @@ func (s *Server) importBundleAsset(ctx context.Context, ws model.Workspace, entr
 		Origin: entry.Origin, Folder: folder, RowCount: entry.RowCount,
 		CompressedSizeMb: float64(sizeBytes) / (1024 * 1024),
 		RawSizeMb:        float64(sizeBytes) / (1024 * 1024),
-		Columns: entry.Columns, CurrentVersion: versionNum,
+		Columns:          entry.Columns, CurrentVersion: versionNum,
 		CurrentVersionID: versionID, UpdatedAt: now,
 	}
 	if asset.Origin == "" {

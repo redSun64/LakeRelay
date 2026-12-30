@@ -17,6 +17,14 @@ This guide covers two capabilities for multi-tenant deployments of **LakeRelay**
 5. Logged-in LakeRelay developers editing, testing, and previewing SQL in the workbench can still inspect all rows accessible to the configured database account. Restrict workbench access to trusted developers.
 6. In **Endpoints & Releases**, associate MCP Apps with an endpoint and optionally enable **Export query definition** (`chartExport`) before publishing. Enabling this exposes the database name and parameterized SQL in the tool result metadata.
 
+
+### Controlled Cross-Database Isolation
+A MySQL/MariaDB direct connection can optionally authorize specific target direct connections in the same workspace and database instance (both with MCP tenant isolation enabled). Queries referencing authorized tables (including `JOIN` and subqueries) inject each table's respective tenant filter while using the primary connection's read-only credentials. Cross-database grants are not transferred automatically on workspace import and must be reconfirmed in the destination workspace.
+
+
+### Shared Multi-Database Profiles & Tool-Level Grants
+A single direct connection profile can manage multiple databases on the same server instance (MySQL/MariaDB, PostgreSQL, KingbaseES, OceanBase, SQL Server). Each database keeps its own connection ID, pool, schema cache, and tenant isolation policy while sharing credentials cleanly. In SQL tool authoring, choose a default execution database and explicitly grant any additional cross-database targets referenced by `JOIN` or subqueries.
+
 ## Endpoint Tenant Identity Mapping
 
 When an endpoint authorizes any tenant-isolated direct tool, the **Tenant Identity Mapping** section appears in **Endpoints & Releases**.

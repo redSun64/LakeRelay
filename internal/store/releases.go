@@ -13,6 +13,7 @@ import (
 )
 
 type TenantCheck struct {
+	PrebuiltBindings   map[string]string
 	Endpoints          []model.Endpoint
 	Tools, Connections map[string]int
 }
@@ -62,7 +63,7 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 		}
 		for i, ep := range endpoints {
 			before := check.Endpoints[i]
-			if ep.ID != before.ID || ep.AuthMode != before.AuthMode || ep.TenantMapping != before.TenantMapping || !slices.Equal(ep.ToolIDs, before.ToolIDs) {
+			if ep.ID != before.ID || ep.AuthMode != before.AuthMode || ep.TenantMapping != before.TenantMapping || !slices.Equal(ep.ToolIDs, before.ToolIDs) || !slices.Equal(ep.PrebuiltToolKeys, before.PrebuiltToolKeys) {
 				return model.Release{}, changed
 			}
 		}
@@ -96,6 +97,16 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 	}
 	for _, ep := range endpoints {
 		re := model.ReleaseEndpoint{TenantMapping: ep.TenantMapping, ChartExport: ep.ChartExport, ID: ep.ID, Slug: ep.Slug, Name: ep.Name, AuthMode: ep.AuthMode, ToolIDs: append([]string{}, ep.ToolIDs...), PrebuiltToolKeys: append([]string{}, ep.PrebuiltToolKeys...)}
+		if len(ep.PrebuiltToolKeys) > 0 {
+			if in.TenantCheck == nil {
+				return model.Release{}, fmt.Errorf("请先检查预置工具")
+			}
+			re.PrebuiltBindings = map[string]string{}
+			for _, key := range ep.PrebuiltToolKeys {
+				id, _, _ := strings.Cut(key, "::")
+				re.PrebuiltBindings[id] = in.TenantCheck.PrebuiltBindings[id]
+			}
+		}
 		re.Apps, err = ChartBindings(charts, ep)
 		if err != nil {
 			return model.Release{}, err
@@ -106,10 +117,10 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 				continue
 			}
 			var t model.Tool
-			var params, outCfg, uiCfg string
+			var grants, params, outCfg, uiCfg string
 			var hasApp, guard int
 			err := tx.QueryRowContext(ctx, `SELECT `+toolCols+` FROM tools WHERE workspace_id = ? AND id = ?`, in.WorkspaceID, toolID).Scan(
-				&t.ID, &t.WorkspaceID, &t.Name, &t.Description, &t.SourceMode, &t.ConnectionID, &t.Dialect, &t.Kind, &t.Content, &params, &hasApp, &t.AppURI, &outCfg, &uiCfg, &guard, &t.Status, &t.Revision, &t.CallsToday, &t.AvgLatencyMs, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt)
+				&t.ID, &t.WorkspaceID, &t.Name, &t.Description, &t.SourceMode, &t.ConnectionID, &t.Dialect, &t.Kind, &t.Content, &grants, &params, &hasApp, &t.AppURI, &outCfg, &uiCfg, &guard, &t.Status, &t.Revision, &t.CallsToday, &t.AvgLatencyMs, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt)
 			if errors.Is(err, sql.ErrNoRows) {
 				return model.Release{}, fmt.Errorf("endpoint %s references missing tool %s", ep.Slug, toolID)
 			}
@@ -134,9 +145,9 @@ func (s *Store) CreateRelease(ctx context.Context, in ReleaseInput) (model.Relea
 			}
 			tvParams, _ := json.Marshal(tv.Params)
 			tvAssets, _ := json.Marshal(tv.Assets)
-			if _, err := tx.ExecContext(ctx, `INSERT INTO tool_versions (id, tool_id, workspace_id, version, name, description, source_mode, connection_id, dialect, kind, content, params_json, output_config_json, assets_json, created_at, created_by)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				tv.ID, tv.ToolID, tv.WorkspaceID, tv.Version, tv.Name, tv.Description, tv.SourceMode, tv.ConnectionID, tv.Dialect, tv.Kind, tv.Content, string(tvParams), outCfg, string(tvAssets), tv.CreatedAt, tv.CreatedBy); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO tool_versions (id, tool_id, workspace_id, version, name, description, source_mode, connection_id, dialect, kind, content, database_grants, params_json, output_config_json, assets_json, created_at, created_by)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				tv.ID, tv.ToolID, tv.WorkspaceID, tv.Version, tv.Name, tv.Description, tv.SourceMode, tv.ConnectionID, tv.Dialect, tv.Kind, tv.Content, grants, string(tvParams), outCfg, string(tvAssets), tv.CreatedAt, tv.CreatedBy); err != nil {
 				return model.Release{}, err
 			}
 			toolVersions[toolID] = tv.ID

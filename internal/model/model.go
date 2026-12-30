@@ -74,28 +74,29 @@ type ToolParam struct {
 }
 
 type Tool struct {
-	ID            string          `json:"id"`
-	WorkspaceID   string          `json:"workspaceId"`
-	Name          string          `json:"name"`
-	Description   string          `json:"description"`
-	SourceMode    string          `json:"sourceMode"`
-	ConnectionID  string          `json:"connectionId"`
-	Dialect       string          `json:"dialect"`
-	Kind          string          `json:"kind"`
-	Content       string          `json:"content"`
-	Params        []ToolParam     `json:"params"`
-	HasApp        bool            `json:"hasApp"`
-	AppURI        string          `json:"appUri,omitempty"`
-	OutputConfig  json.RawMessage `json:"outputConfig,omitempty"`
-	UIConfig      json.RawMessage `json:"uiConfig,omitempty"`
-	ReadOnlyGuard bool            `json:"readOnlyGuard"`
-	Status        string          `json:"status"`
-	Revision      int             `json:"revision"`
-	CallsToday    int             `json:"callsToday"`
-	AvgLatencyMs  float64         `json:"avgLatencyMs"`
-	CreatedBy     string          `json:"createdBy"`
-	CreatedAt     string          `json:"createdAt,omitempty"`
-	UpdatedAt     string          `json:"updatedAt,omitempty"`
+	DatabaseGrants map[string]string `json:"databaseGrants"`
+	ID             string            `json:"id"`
+	WorkspaceID    string            `json:"workspaceId"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	SourceMode     string            `json:"sourceMode"`
+	ConnectionID   string            `json:"connectionId"`
+	Dialect        string            `json:"dialect"`
+	Kind           string            `json:"kind"`
+	Content        string            `json:"content"`
+	Params         []ToolParam       `json:"params"`
+	HasApp         bool              `json:"hasApp"`
+	AppURI         string            `json:"appUri,omitempty"`
+	OutputConfig   json.RawMessage   `json:"outputConfig,omitempty"`
+	UIConfig       json.RawMessage   `json:"uiConfig,omitempty"`
+	ReadOnlyGuard  bool              `json:"readOnlyGuard"`
+	Status         string            `json:"status"`
+	Revision       int               `json:"revision"`
+	CallsToday     int               `json:"callsToday"`
+	AvgLatencyMs   float64           `json:"avgLatencyMs"`
+	CreatedBy      string            `json:"createdBy"`
+	CreatedAt      string            `json:"createdAt,omitempty"`
+	UpdatedAt      string            `json:"updatedAt,omitempty"`
 }
 
 type AssetPin struct {
@@ -111,22 +112,23 @@ type AssetPin struct {
 }
 
 type ToolVersion struct {
-	ID           string          `json:"id"`
-	ToolID       string          `json:"toolId"`
-	WorkspaceID  string          `json:"workspaceId"`
-	Version      int             `json:"version"`
-	Name         string          `json:"name"`
-	Description  string          `json:"description"`
-	SourceMode   string          `json:"sourceMode"`
-	ConnectionID string          `json:"connectionId"`
-	Dialect      string          `json:"dialect"`
-	Kind         string          `json:"kind"`
-	Content      string          `json:"content"`
-	Params       []ToolParam     `json:"params"`
-	OutputConfig json.RawMessage `json:"outputConfig,omitempty"`
-	Assets       []AssetPin      `json:"assets"`
-	CreatedAt    string          `json:"createdAt"`
-	CreatedBy    string          `json:"createdBy"`
+	DatabaseGrants map[string]string `json:"databaseGrants"`
+	ID             string            `json:"id"`
+	ToolID         string            `json:"toolId"`
+	WorkspaceID    string            `json:"workspaceId"`
+	Version        int               `json:"version"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	SourceMode     string            `json:"sourceMode"`
+	ConnectionID   string            `json:"connectionId"`
+	Dialect        string            `json:"dialect"`
+	Kind           string            `json:"kind"`
+	Content        string            `json:"content"`
+	Params         []ToolParam       `json:"params"`
+	OutputConfig   json.RawMessage   `json:"outputConfig,omitempty"`
+	Assets         []AssetPin        `json:"assets"`
+	CreatedAt      string            `json:"createdAt"`
+	CreatedBy      string            `json:"createdBy"`
 }
 
 type EndpointToken struct {
@@ -141,23 +143,26 @@ type EndpointToken struct {
 }
 
 type Endpoint struct {
-	TenantMapping    TenantMapping   `json:"tenantMapping"`
-	ChartExport      bool            `json:"chartExport"`
-	ID               string          `json:"id"`
-	WorkspaceID      string          `json:"workspaceId"`
-	Slug             string          `json:"slug"`
-	Name             string          `json:"name"`
-	Description      string          `json:"description"`
-	AuthMode         string          `json:"authMode"`
-	ToolIDs          []string        `json:"toolIds"`
-	PrebuiltToolKeys []string        `json:"prebuiltToolKeys"`
-	AppIDs           []string        `json:"appIds"`
-	Tokens           []EndpointToken `json:"tokens"`
-	CallsToday       int             `json:"callsToday"`
-	AvgLatencyMs     float64         `json:"avgLatencyMs"`
-	PublishedVersion string          `json:"publishedVersion"`
-	CreatedAt        string          `json:"createdAt,omitempty"`
-	UpdatedAt        string          `json:"updatedAt,omitempty"`
+	TenantMapping        TenantMapping   `json:"tenantMapping"`
+	IdentitySecretEnc    string          `json:"-"`
+	HasIdentitySecret    bool            `json:"hasIdentitySecret"`
+	IdentitySecretSource string          `json:"identitySecretSource,omitempty"`
+	ChartExport          bool            `json:"chartExport"`
+	ID                   string          `json:"id"`
+	WorkspaceID          string          `json:"workspaceId"`
+	Slug                 string          `json:"slug"`
+	Name                 string          `json:"name"`
+	Description          string          `json:"description"`
+	AuthMode             string          `json:"authMode"`
+	ToolIDs              []string        `json:"toolIds"`
+	PrebuiltToolKeys     []string        `json:"prebuiltToolKeys"`
+	AppIDs               []string        `json:"appIds"`
+	Tokens               []EndpointToken `json:"tokens"`
+	CallsToday           int             `json:"callsToday"`
+	AvgLatencyMs         float64         `json:"avgLatencyMs"`
+	PublishedVersion     string          `json:"publishedVersion"`
+	CreatedAt            string          `json:"createdAt,omitempty"`
+	UpdatedAt            string          `json:"updatedAt,omitempty"`
 }
 
 type Release struct {
@@ -174,15 +179,16 @@ type Release struct {
 }
 
 type ReleaseEndpoint struct {
-	TenantMapping    TenantMapping    `json:"tenantMapping"`
-	ChartExport      bool             `json:"chartExport"`
-	Apps             map[string]Chart `json:"apps,omitempty"`
-	ID               string           `json:"id"`
-	Slug             string           `json:"slug"`
-	Name             string           `json:"name"`
-	AuthMode         string           `json:"authMode"`
-	ToolIDs          []string         `json:"toolIds"`
-	PrebuiltToolKeys []string         `json:"prebuiltToolKeys"`
+	PrebuiltBindings map[string]string `json:"prebuiltBindings,omitempty"`
+	TenantMapping    TenantMapping     `json:"tenantMapping"`
+	ChartExport      bool              `json:"chartExport"`
+	Apps             map[string]Chart  `json:"apps,omitempty"`
+	ID               string            `json:"id"`
+	Slug             string            `json:"slug"`
+	Name             string            `json:"name"`
+	AuthMode         string            `json:"authMode"`
+	ToolIDs          []string          `json:"toolIds"`
+	PrebuiltToolKeys []string          `json:"prebuiltToolKeys"`
 }
 
 type ReleaseSnapshot struct {
@@ -298,45 +304,49 @@ type TableMeta struct {
 // Connection is an external database connection. Purpose is mutually exclusive:
 // "direct" exposes read-only SQL/MCP tools; "sync" feeds dlt ingestion only.
 type TenantPolicy struct {
-	Enabled        bool              `json:"enabled"`
-	DefaultColumn  string            `json:"defaultColumn"`
-	ColumnAliases  []string          `json:"columnAliases"`
-	PublicTables   []string          `json:"publicTables"`
-	TableOverrides map[string]string `json:"tableOverrides"`
+	CrossDatabaseConnections map[string]string `json:"crossDatabaseConnections,omitempty"` // database -> approved connection ID
+	Enabled                  bool              `json:"enabled"`
+	DefaultColumn            string            `json:"defaultColumn"`
+	ColumnAliases            []string          `json:"columnAliases"`
+	PublicTables             []string          `json:"publicTables"`
+	TableOverrides           map[string]string `json:"tableOverrides"`
 }
 type Connection struct {
-	TenantPolicy      TenantPolicy `json:"tenantPolicy"`
-	ID                string       `json:"id"`
-	WorkspaceID       string       `json:"workspaceId"`
-	Name              string       `json:"name"`
-	Role              string       `json:"role"`
-	Kind              string       `json:"kind"`
-	Family            string       `json:"family,omitempty"`
-	Dialect           string       `json:"dialect"`
-	EndpointLabel     string       `json:"endpointLabel"`
-	Host              string       `json:"host,omitempty"`
-	Port              int          `json:"port,omitempty"`
-	Database          string       `json:"database,omitempty"`
-	Schema            string       `json:"schema,omitempty"`
-	Username          string       `json:"username,omitempty"`
-	SecretRef         string       `json:"secretRef,omitempty"`
-	EncryptedPassword string       `json:"-"`
-	HasPassword       bool         `json:"hasPassword,omitempty"`
-	Purpose           string       `json:"purpose,omitempty"`
-	SSLMode           string       `json:"sslMode,omitempty"`
-	QueryTimeoutSec   int          `json:"queryTimeoutSec,omitempty"`
-	PoolSize          int          `json:"poolSize,omitempty"`
-	Status            string       `json:"status"`
-	StatusMessage     string       `json:"statusMessage,omitempty"`
-	LastCheckedAt     string       `json:"lastCheckedAt"`
-	CDCSupported      bool         `json:"cdcSupported"`
-	ReadOnly          bool         `json:"readOnly"`
-	AllowDirectQuery  bool         `json:"allowDirectQuery"`
-	AllowSync         bool         `json:"allowSync"`
-	Revision          int          `json:"revision"`
-	Tables            []TableMeta  `json:"tables"`
-	CreatedAt         string       `json:"createdAt,omitempty"`
-	UpdatedAt         string       `json:"updatedAt,omitempty"`
+	ProfileID             string                  `json:"profileId,omitempty"`
+	ProfileName           string                  `json:"profileName,omitempty"`
+	CrossDatabasePolicies map[string]TenantPolicy `json:"-"` // resolved server-side, never persisted
+	TenantPolicy          TenantPolicy            `json:"tenantPolicy"`
+	ID                    string                  `json:"id"`
+	WorkspaceID           string                  `json:"workspaceId"`
+	Name                  string                  `json:"name"`
+	Role                  string                  `json:"role"`
+	Kind                  string                  `json:"kind"`
+	Family                string                  `json:"family,omitempty"`
+	Dialect               string                  `json:"dialect"`
+	EndpointLabel         string                  `json:"endpointLabel"`
+	Host                  string                  `json:"host,omitempty"`
+	Port                  int                     `json:"port,omitempty"`
+	Database              string                  `json:"database,omitempty"`
+	Schema                string                  `json:"schema,omitempty"`
+	Username              string                  `json:"username,omitempty"`
+	SecretRef             string                  `json:"secretRef,omitempty"`
+	EncryptedPassword     string                  `json:"-"`
+	HasPassword           bool                    `json:"hasPassword,omitempty"`
+	Purpose               string                  `json:"purpose,omitempty"`
+	SSLMode               string                  `json:"sslMode,omitempty"`
+	QueryTimeoutSec       int                     `json:"queryTimeoutSec,omitempty"`
+	PoolSize              int                     `json:"poolSize,omitempty"`
+	Status                string                  `json:"status"`
+	StatusMessage         string                  `json:"statusMessage,omitempty"`
+	LastCheckedAt         string                  `json:"lastCheckedAt"`
+	CDCSupported          bool                    `json:"cdcSupported"`
+	ReadOnly              bool                    `json:"readOnly"`
+	AllowDirectQuery      bool                    `json:"allowDirectQuery"`
+	AllowSync             bool                    `json:"allowSync"`
+	Revision              int                     `json:"revision"`
+	Tables                []TableMeta             `json:"tables"`
+	CreatedAt             string                  `json:"createdAt,omitempty"`
+	UpdatedAt             string                  `json:"updatedAt,omitempty"`
 }
 
 type SyncColumnMapping struct {

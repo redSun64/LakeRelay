@@ -221,6 +221,21 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"connections": list})
 }
 
+func (s *Server) handlePoolStats(w http.ResponseWriter, r *http.Request) {
+	ws := workspaceFrom(r)
+	id := chi.URLParam(r, "connectionId")
+	if _, err := s.store.GetConnection(r.Context(), ws.ID, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, 404, "not_found", "连接不存在")
+		} else {
+			writeError(w, 500, "internal_error", err.Error())
+		}
+		return
+	}
+	stats, ok := s.pools.Stats(ws.ID, id)
+	writeJSON(w, 200, map[string]any{"active": ok, "stats": stats})
+}
+
 func (s *Server) handleGetConnection(w http.ResponseWriter, r *http.Request) {
 	ws := workspaceFrom(r)
 	c, err := s.store.GetConnection(r.Context(), ws.ID, chi.URLParam(r, "connectionId"))
@@ -245,6 +260,10 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 	p.ID = ""
 	c := p.toModel(ws.ID, nil)
 	if err := validateConnection(&c); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+		return
+	}
+	if err := s.resolveCrossDatabases(r.Context(), &c, nil); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
@@ -334,6 +353,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
+	if err := s.resolveCrossDatabases(r.Context(), &c, nil); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+		return
+	}
 	if existing.Purpose != c.Purpose {
 		tools, jobs, err := s.store.ConnectionUsage(r.Context(), ws.ID, id)
 		if err != nil {
@@ -363,6 +386,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	s.pools.Invalidate(ws.ID, saved.ID)
 	s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "update_connection", saved.Name, 0, "更新外部连接配置")
 	writeJSON(w, http.StatusOK, saved)
 }
@@ -374,6 +398,40 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
+	}
+	eps, e := s.store.ListEndpoints(r.Context(), ws.ID)
+	if e != nil {
+		writeError(w, 500, "internal_error", e.Error())
+		return
+	}
+	_, snap, releaseErr := s.store.GetCurrentRelease(r.Context(), ws.ID)
+	if releaseErr != nil && !errors.Is(releaseErr, store.ErrNotFound) {
+		writeError(w, 500, "internal_error", releaseErr.Error())
+		return
+	}
+	for _, ep := range snap.Endpoints {
+		eps = append(eps, model.Endpoint{PrebuiltToolKeys: ep.PrebuiltToolKeys})
+	}
+	for _, ep := range eps {
+		for _, key := range ep.PrebuiltToolKeys {
+			if strings.HasPrefix(key, id+"::") {
+				writeError(w, 409, "connection_in_use", "请先撤销预置工具授权并重新发布")
+				return
+			}
+		}
+	}
+	ts, e := s.store.ListTools(r.Context(), ws.ID)
+	if e != nil {
+		writeError(w, 500, "internal_error", e.Error())
+		return
+	}
+	for _, t := range ts {
+		for _, target := range t.DatabaseGrants {
+			if target == id {
+				tools++
+				break
+			}
+		}
 	}
 	if tools > 0 || jobs > 0 {
 		writeError(w, http.StatusConflict, "connection_in_use", fmt.Sprintf("连接仍被 %d 个工具、%d 个同步任务引用，请先移除引用", tools, jobs))
@@ -387,6 +445,7 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	s.pools.Invalidate(ws.ID, id)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 

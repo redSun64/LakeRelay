@@ -66,7 +66,7 @@ func TestTenantMCPChart(t *testing.T) {
 	query := "SELECT 'demo' AS label, amount FROM chart_fixture"
 	tool := post("tools", obj{"name": "demo_chart", "sourceMode": "direct", "kind": "sql", "connectionId": conn.ID, "dialect": "mysql", "content": query, "params": []any{}})
 	app := post("apps", obj{"name": "Totals", "toolId": tool["id"], "kind": "bar", "x": "label", "y": []string{"amount"}})
-	ep := post("endpoints", obj{"slug": "metrics", "authMode": "token", "toolIds": []any{tool["id"]}, "appIds": []any{app["id"]}, "chartExport": true})
+	ep := post("endpoints", obj{"slug": "metrics", "prebuiltToolKeys": []string{conn.ID + "::mysql:list_tables", conn.ID + "::mysql:execute_sql"}, "authMode": "token", "toolIds": []any{tool["id"]}, "appIds": []any{app["id"]}, "chartExport": true})
 	token := post("endpoints/"+ep["id"].(string)+"/tokens", obj{"label": "demo"})["token"].(string)
 	secret := os.Getenv("ADS_MCP_IDENTITY_SECRET")
 	t.Setenv("ADS_MCP_IDENTITY_SECRET", "")
@@ -87,6 +87,30 @@ func TestTenantMCPChart(t *testing.T) {
 			t.Fatal(err)
 		}
 		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "demo_chart", Arguments: obj{}})
+		dynamic, e2 := session.CallTool(ctx, &mcp.CallToolParams{Name: "mysql_execute_sql", Arguments: obj{"sql": query, "chart": obj{"kind": "bar", "x": "label", "y": []string{"amount"}}}})
+		if e2 != nil || dynamic.IsError != (id == "") {
+			t.Fatalf("dynamic %s %v %+v", id, e2, dynamic)
+		}
+		if id != "" {
+			data, _ := json.Marshal(dynamic.StructuredContent)
+			if !strings.Contains(string(data), `"rowCount":1`) || !strings.Contains(string(data), `"kind":"bar"`) || !strings.Contains(string(data), `"amount":`+map[string]string{"1": "12", "2": "25"}[id]) {
+				t.Fatal(string(data))
+			}
+			for _, args := range []obj{
+				{"database": "unknown", "sql": query},
+				{"sql": "select * from outside.chart_fixture"},
+				{"sql": query, "chart": obj{"kind": "bar", "x": "label", "y": []string{"absent"}}},
+			} {
+				denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "mysql_execute_sql", Arguments: args})
+				if err == nil && !denied.IsError {
+					t.Fatal("invalid query accepted", args)
+				}
+			}
+			listed, e3 := session.CallTool(ctx, &mcp.CallToolParams{Name: "mysql_list_tables", Arguments: obj{}})
+			if e3 != nil || listed.IsError {
+				t.Fatal(e3, listed)
+			}
+		}
 		session.Close()
 		if err != nil {
 			t.Fatal(err)

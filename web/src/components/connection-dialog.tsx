@@ -908,6 +908,7 @@ function Form({
     [tested, test] = useState(false);
   const [password, setPassword] = useState("");
   const [policy,setPolicy]=useState<NonNullable<Connection["tenantPolicy"]>>({
+ crossDatabaseConnections:c?.tenantPolicy?.crossDatabaseConnections,
  enabled:c?.tenantPolicy?.enabled??false,defaultColumn:c?.tenantPolicy?.defaultColumn||"tenant_id",columnAliases:c?.tenantPolicy?.columnAliases??[],publicTables:c?.tenantPolicy?.publicTables??[],tableOverrides:c?.tenantPolicy?.tableOverrides??{}
  });
  const mysqlDirect=production&&direct&&d.dialect==="mysql";
@@ -1067,7 +1068,7 @@ function Form({
           </p>
         )}
 
-        {http ? (
+        {c?.profileId ? <p className="text-muted-foreground">共享连接 · {c.profileName} / <span className="font-mono">{c.database}</span>。账号及地址请在共享连接中修改。</p> : http ? (
           <>
             <label>
               {meta.hostLabel}
@@ -1213,13 +1214,23 @@ function Form({
             保存后沿用原连接 ID · 已关联 {pipes.length} 个同步任务、{tools.length} 个工具
           </p>
         )}
-        <Collapsible className="border-t pt-3">
+            {c?.profileId && !meta.showSchemaInMain && !mysqlDirect && d.kind !== "kafka" && d.kind !== "mongodb" && (
+              <label>
+                {meta.schemaLabel || "默认 Schema"}
+                <Input
+                  placeholder={meta.schemaPlaceholder}
+                  value={schema}
+                  onChange={(e) => setSchema(e.target.value)}
+                />
+              </label>
+            )}
+            <Collapsible className="border-t pt-3">
           <CollapsibleTrigger className="flex w-full items-center justify-between text-left text-muted-foreground hover:text-foreground">
             <span>高级设置</span>
             <ChevronDown className="h-3.5 w-3.5 transition-transform [[data-state=open]>&]:rotate-180" />
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-3 space-y-3">
-            {!meta.showSchemaInMain && !http && d.kind !== "kafka" && d.kind !== "mongodb" && (
+            {!c?.profileId && !meta.showSchemaInMain && !http && d.kind !== "kafka" && d.kind !== "mongodb" && (
               <label>
                 {meta.schemaLabel || "默认 Schema"}
                 <Input
@@ -1241,7 +1252,7 @@ function Form({
                 </label>
               )}
             </div>
-            {meta.showSSL && (
+            {!c?.profileId && meta.showSSL && (
               <Pick
                 label="SSL / TLS"
                 options={tlsModesForKind(d.kind).map((x) => [x, "SSL · " + x])}
@@ -1288,7 +1299,7 @@ function Form({
         </Collapsible>
         {mysqlDirect && d.boundary && <p className="text-xs leading-5 text-muted-foreground">{d.boundary}</p>}
       </div>
-      {mysqlDirect && <TenantSettings p={policy} set={setPolicy} tables={testedTables ?? []} />}
+      {mysqlDirect && <TenantSettings saved={c?.database === db.trim() && c.endpointLabel === host.trim() + ":" + (+port || d.port) ? c : undefined} p={policy} set={setPolicy} tables={testedTables ?? []} />}
       </div>
       <DialogFooter className={mysqlDirect ? "m-0 flex-row flex-wrap justify-end bg-muted/25 px-6 py-3" : undefined}>
         {!c && (

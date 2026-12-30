@@ -10,13 +10,13 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-const connectionCols = `id, workspace_id, name, kind, dialect, purpose, host, port, database, schema_name, username, secret_ref, encrypted_password, ssl_mode, query_timeout_sec, pool_size, status, status_message, last_checked_at, tables_json, tenant_policy, revision, created_at, updated_at`
+const connectionCols = `c.id, c.workspace_id, c.name, c.kind, c.dialect, c.purpose, COALESCE(p.host,c.host), COALESCE(p.port,c.port), c.database, c.schema_name, COALESCE(p.username,c.username), COALESCE(p.secret_ref,c.secret_ref), COALESCE(p.encrypted_password,c.encrypted_password), COALESCE(p.ssl_mode,c.ssl_mode), c.query_timeout_sec, c.pool_size, c.status, c.status_message, c.last_checked_at, c.tables_json, c.tenant_policy, c.revision, c.created_at, c.updated_at, c.profile_id, COALESCE(p.name,'') FROM connections c LEFT JOIN connection_profiles p ON p.id=c.profile_id AND p.workspace_id=c.workspace_id`
 
 func scanConnection(row interface{ Scan(...any) error }) (model.Connection, error) {
 	var c model.Connection
 	var tables, policy string
 	err := row.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Kind, &c.Dialect, &c.Purpose, &c.Host, &c.Port, &c.Database, &c.Schema,
-		&c.Username, &c.SecretRef, &c.EncryptedPassword, &c.SSLMode, &c.QueryTimeoutSec, &c.PoolSize, &c.Status, &c.StatusMessage, &c.LastCheckedAt, &tables, &policy, &c.Revision, &c.CreatedAt, &c.UpdatedAt)
+		&c.Username, &c.SecretRef, &c.EncryptedPassword, &c.SSLMode, &c.QueryTimeoutSec, &c.PoolSize, &c.Status, &c.StatusMessage, &c.LastCheckedAt, &tables, &policy, &c.Revision, &c.CreatedAt, &c.UpdatedAt, &c.ProfileID, &c.ProfileName)
 	if err != nil {
 		return c, err
 	}
@@ -57,7 +57,7 @@ func itoaInt(n int) string {
 }
 
 func (s *Store) ListConnections(ctx context.Context, wsID string) ([]model.Connection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+connectionCols+` FROM connections WHERE workspace_id = ? ORDER BY created_at ASC`, wsID)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+connectionCols+` WHERE c.workspace_id = ? ORDER BY c.created_at ASC`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (s *Store) ListConnections(ctx context.Context, wsID string) ([]model.Conne
 }
 
 func (s *Store) GetConnection(ctx context.Context, wsID, id string) (model.Connection, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+connectionCols+` FROM connections WHERE workspace_id = ? AND id = ?`, wsID, id)
+	row := s.db.QueryRowContext(ctx, `SELECT `+connectionCols+` WHERE c.workspace_id = ? AND c.id = ?`, wsID, id)
 	c, err := scanConnection(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
@@ -83,6 +83,14 @@ func (s *Store) GetConnection(ctx context.Context, wsID, id string) (model.Conne
 }
 
 func (s *Store) CreateConnection(ctx context.Context, c model.Connection) (model.Connection, error) {
+	return createConnection(ctx, s.db, c)
+}
+
+type connectionWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func createConnection(ctx context.Context, db connectionWriter, c model.Connection) (model.Connection, error) {
 	now := model.NowISO()
 	if c.ID == "" {
 		c.ID = NewID("conn")
@@ -117,7 +125,7 @@ func (s *Store) CreateConnection(ctx context.Context, c model.Connection) (model
 		c.PoolSize = 8
 	}
 	tables, _ := json.Marshal(c.Tables)
-	_, err := s.db.ExecContext(ctx, `INSERT INTO connections (id, workspace_id, name, kind, dialect, purpose, host, port, database, schema_name, username, secret_ref, encrypted_password, ssl_mode, query_timeout_sec, pool_size, status, status_message, last_checked_at, tables_json, tenant_policy, revision, created_at, updated_at)
+	_, err := db.ExecContext(ctx, `INSERT INTO connections (id, workspace_id, name, kind, dialect, purpose, host, port, database, schema_name, username, secret_ref, encrypted_password, ssl_mode, query_timeout_sec, pool_size, status, status_message, last_checked_at, tables_json, tenant_policy, revision, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.WorkspaceID, c.Name, c.Kind, c.Dialect, c.Purpose, c.Host, c.Port, c.Database, c.Schema, c.Username, c.SecretRef, c.EncryptedPassword, c.SSLMode, c.QueryTimeoutSec, c.PoolSize, c.Status, c.StatusMessage, c.LastCheckedAt, string(tables), commonJSON(c.TenantPolicy), c.Revision, now, now)
 	if err != nil {
@@ -146,6 +154,12 @@ func (s *Store) UpdateConnection(ctx context.Context, c model.Connection) (model
 	if err != nil {
 		return c, err
 	}
+	if existing.ProfileID != "" {
+		if c.Host != existing.Host || c.Port != existing.Port || c.Username != existing.Username || c.Database != existing.Database || c.Kind != existing.Kind || c.Purpose != existing.Purpose || c.EncryptedPassword != existing.EncryptedPassword || c.SecretRef != existing.SecretRef || c.SSLMode != existing.SSLMode {
+			return c, ErrConflict
+		}
+		c.ProfileID, c.ProfileName = existing.ProfileID, existing.ProfileName
+	}
 	if c.Revision > 0 && existing.Revision != c.Revision-1 && existing.Revision != c.Revision {
 		// API passes the current revision to be overwritten; reject older edits.
 		if existing.Revision > c.Revision {
@@ -163,8 +177,12 @@ func (s *Store) UpdateConnection(ctx context.Context, c model.Connection) (model
 	}
 	now := model.NowISO()
 	tables, _ := json.Marshal(c.Tables)
-	res, err := s.db.ExecContext(ctx, `UPDATE connections SET name=?, kind=?, dialect=?, purpose=?, host=?, port=?, database=?, schema_name=?, username=?, secret_ref=?, encrypted_password=?, ssl_mode=?, query_timeout_sec=?, pool_size=?, status=?, status_message=?, last_checked_at=?, tables_json=?, tenant_policy=?, revision=?, updated_at=? WHERE workspace_id=? AND id=?`,
-		c.Name, c.Kind, c.Dialect, c.Purpose, c.Host, c.Port, c.Database, c.Schema, c.Username, c.SecretRef, c.EncryptedPassword, c.SSLMode, c.QueryTimeoutSec, c.PoolSize, c.Status, c.StatusMessage, c.LastCheckedAt, string(tables), commonJSON(c.TenantPolicy), c.Revision, now, c.WorkspaceID, c.ID)
+	ref, enc := c.SecretRef, c.EncryptedPassword
+	if c.ProfileID != "" {
+		ref, enc = "", ""
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE connections SET name=?, kind=?, dialect=?, purpose=?, host=?, port=?, database=?, schema_name=?, username=?, secret_ref=?, encrypted_password=?, ssl_mode=?, query_timeout_sec=?, pool_size=?, status=?, status_message=?, last_checked_at=?, tables_json=?, tenant_policy=?, revision=?, updated_at=? WHERE workspace_id=? AND id=? AND revision=?`,
+		c.Name, c.Kind, c.Dialect, c.Purpose, c.Host, c.Port, c.Database, c.Schema, c.Username, ref, enc, c.SSLMode, c.QueryTimeoutSec, c.PoolSize, c.Status, c.StatusMessage, c.LastCheckedAt, string(tables), commonJSON(c.TenantPolicy), c.Revision, now, c.WorkspaceID, c.ID, existing.Revision)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return model.Connection{}, ErrConflict
@@ -172,7 +190,7 @@ func (s *Store) UpdateConnection(ctx context.Context, c model.Connection) (model
 		return c, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return c, ErrNotFound
+		return c, ErrConflict
 	}
 	c.HasPassword = c.EncryptedPassword != ""
 	c.CreatedAt, c.UpdatedAt = existing.CreatedAt, now
@@ -180,14 +198,30 @@ func (s *Store) UpdateConnection(ctx context.Context, c model.Connection) (model
 }
 
 func (s *Store) DeleteConnection(ctx context.Context, wsID, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM connections WHERE workspace_id=? AND id=?`, wsID, id)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer tx.Rollback()
+	var profile string
+	if err = tx.QueryRowContext(ctx, "SELECT profile_id FROM connections WHERE workspace_id=? AND id=?", wsID, id).Scan(&profile); errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
+	} else if err != nil {
+		return err
 	}
-	return nil
+	result, err := tx.ExecContext(ctx, "DELETE FROM connections WHERE workspace_id=? AND id=? AND profile_id=?", wsID, id, profile)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n != 1 {
+		return ErrConflict
+	}
+	if profile != "" {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM connection_profiles WHERE workspace_id=? AND id=? AND NOT EXISTS(SELECT 1 FROM connections WHERE profile_id=?)", wsID, profile, profile); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ConnectionUsage(ctx context.Context, wsID, id string) (tools, jobs int, err error) {

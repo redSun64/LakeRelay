@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redSun64/LakeRelay/internal/direct"
 	"github.com/redSun64/LakeRelay/internal/engine"
 	"github.com/redSun64/LakeRelay/internal/model"
 	"github.com/redSun64/LakeRelay/internal/store"
@@ -53,7 +52,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 			maxRows = 1000
 		}
 		start := time.Now()
-		res, err := direct.QuerySaved(r.Context(), conn, s.cfg.DataDir, req.SQL, req.Bindings, maxRows)
+		res, err := s.pools.QuerySaved(r.Context(), conn, s.cfg.DataDir, req.SQL, req.Bindings, maxRows)
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "query_error", err.Error())
 			return

@@ -27,8 +27,10 @@ func TestTenantMariaDB(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO tenant_fixture VALUES (1,10),(2,20),(1,30)"); err != nil {
 		t.Fatal(err)
 	}
+	var pools Pools
+	defer pools.Close()
 	run := func(ctx context.Context) (int, error) {
-		r, e := executeReadOnly(ctx, c, "fixture", "WITH x AS (SELECT * FROM tenant_fixture WHERE amount > ?) SELECT a.amount FROM x a LEFT JOIN tenant_fixture b ON a.amount=b.amount", []any{0}, 10, time.Second*6)
+		r, e := pools.executeReadOnly(ctx, c, "fixture", "WITH x AS (SELECT * FROM tenant_fixture WHERE amount > ?) SELECT a.amount FROM x a LEFT JOIN tenant_fixture b ON a.amount=b.amount", []any{0}, 10, time.Second*6)
 		return len(r.Rows), e
 	}
 	if n, e := run(ctx); n != 3 || e != nil {

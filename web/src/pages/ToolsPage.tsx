@@ -1,3 +1,4 @@
+import { ToolDatabases } from "@/components/tool-databases";
 import { parseToolSql, renderToolSql } from "@/lib/tool-sql";
 import { useRef, useEffect, useMemo, useState } from "react";
 import {
@@ -1108,6 +1109,7 @@ export function ToolsPage() {
                       setDraft({
                         ...draft,
                         connectionId: c.id,
+                        databaseGrants: {},
                         dialect: c.dialect,
                         kind:
                           c.kind === "http"
@@ -1134,7 +1136,7 @@ export function ToolsPage() {
                         <SelectItem key={c.id} value={c.id} className="text-xs">
                           <span className="inline-flex items-center gap-2">
                             <DbIcon kind={c.kind} size="xs" />
-                            <span className="font-mono">{c.name}</span>
+                            <span className="font-mono">{c.profileName ? c.profileName+" / "+c.database : c.name}</span>
                             {c.role === "source" && (
                               <span className="text-muted-foreground">
                                 (直连)
@@ -1158,6 +1160,8 @@ export function ToolsPage() {
                 </div>
 
                 <div className="space-y-2">
+                  {production && selectedConn?.dialect==="mysql" && draft.sourceMode==="direct" &&
+                    <ToolDatabases workspace={workspace} source={selectedConn} tool={draft} change={setDraft} />}
                   <CodeEditor
                     value={draft.content}
                     onChange={(val) => setDraft({ ...draft, content: val })}

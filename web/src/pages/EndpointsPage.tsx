@@ -1,9 +1,8 @@
-import { EndpointIdentity, tenantScope, mappingSummary } from "@/components/endpoint-identity";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Copy,
   History,
   KeyRound,
+  Link2,
   Plus,
   Radio,
   Rocket,
@@ -12,10 +11,16 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
+import { DbIcon } from "@/components/db-icon";
+import {
+  EndpointIdentityPanel,
+  mappingSummary,
+  tenantScope,
+} from "@/components/endpoint-identity";
+import { CopyButton, PageHeader } from "@/components/studio-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,11 +34,29 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DbIcon } from "@/components/db-icon";
-import { CopyButton, PageHeader } from "@/components/studio-bits";
 import { PREBUILT_TOOL_OPTIONS } from "@/data/seed";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
@@ -41,46 +64,64 @@ import { cn } from "@/lib/utils";
 import { msg } from "@/lib/i18n";
 import type { EndpointDef } from "@/types/studio";
 
-async function copyText(text: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(`已复制${label}`);
-  } catch {
-    toast.error("无法访问剪贴板，请手动复制");
-  }
-}
-
 export function EndpointsPage() {
-  const { state, workspace, dispatch, production, issuedToken, clearIssuedToken, refreshWorkspace } = useStudio();
-  const [activeId, setActiveId] = useState<string>(workspace.endpoints[0]?.id ?? "");
+  const {
+    state,
+    workspace,
+    dispatch,
+    production,
+    issuedToken,
+    clearIssuedToken,
+    refreshWorkspace,
+  } = useStudio();
+  const [activeId, setActiveId] = useState<string>(
+    workspace.endpoints[0]?.id ?? "",
+  );
   const [toolSearch, setToolSearch] = useState("");
+  const [toolFilter, setToolFilter] = useState<"all" | "selected">("all");
   const [connSearch, setConnSearch] = useState("");
   const [selectedConnId, setSelectedConnId] = useState("");
-  const [clientTab, setClientTab] = useState<"cursor" | "claude" | "adk" | "langgraph">("cursor");
   const [releaseNote, setReleaseNote] = useState(() =>
     msg(production ? "同步最新草稿工具" : "同步最新草稿工具、预置工具包与 MCP App 资源"),
   );
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [tokenLabel, setTokenLabel] = useState("default-client");
   const [createOpen, setCreateOpen] = useState(false);
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [metaName, setMetaName] = useState("");
+  const [metaDesc, setMetaDesc] = useState("");
+  const [metaSaving, setMetaSaving] = useState(false);
 
   const ep =
-    workspace.endpoints.find((e) => e.id === activeId) ?? workspace.endpoints[0] ?? null;
+    workspace.endpoints.find((e) => e.id === activeId) ??
+    workspace.endpoints[0] ??
+    null;
+
+  useEffect(() => {
+    setMetaName(ep?.name ?? "");
+    setMetaDesc(ep?.description ?? "");
+  }, [ep?.id, ep?.name, ep?.description]);
 
   const draftOrModCount = workspace.tools.filter(
-    (t) => t.status !== "published" && workspace.endpoints.some((e) => e.toolIds.includes(t.id)),
+    (t) =>
+      t.status !== "published" &&
+      workspace.endpoints.some((e) => e.toolIds.includes(t.id)),
   ).length;
 
   const connectionGroups = useMemo(() => {
     return workspace.connections
-      .filter((conn) => conn.role === "destination" || conn.allowDirectQuery === true)
+      .filter(
+        (conn) => conn.role === "destination" || conn.allowDirectQuery === true,
+      )
       .map((conn) => ({
         conn,
         customTools: workspace.tools.filter((t) => t.connectionId === conn.id),
-        prebuilt: production ? [] : PREBUILT_TOOL_OPTIONS.filter((pt) => pt.sourceKind === conn.kind),
+        prebuilt: PREBUILT_TOOL_OPTIONS.filter(pt => pt.sourceKind === conn.kind &&
+          (!production || (conn.purpose === "direct" && ["mysql","postgres"].includes(conn.kind)))),
       }))
       .filter((g) => g.customTools.length + g.prebuilt.length > 0);
   }, [production, workspace.connections, workspace.tools]);
@@ -88,47 +129,63 @@ export function EndpointsPage() {
   const selectedInGroup = (g: (typeof connectionGroups)[number]) =>
     ep
       ? g.customTools.filter((t) => ep.toolIds.includes(t.id)).length +
-        g.prebuilt.filter((pt) => ep.prebuiltToolKeys.includes(`${g.conn.id}::${pt.key}`)).length
+        g.prebuilt.filter((pt) =>
+          ep.prebuiltToolKeys.includes(`${g.conn.id}::${pt.key}`),
+        ).length
       : 0;
 
   const visibleGroups = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
-    if (!q) return connectionGroups;
-    return connectionGroups.filter((g) =>
-      `${g.conn.name} ${g.conn.kind} ${g.conn.endpointLabel} ${g.conn.database ?? ""}`
+    return connectionGroups.filter((g) => {
+      if (toolFilter === "selected" && selectedInGroup(g) === 0) return false;
+      if (!q) return true;
+      return `${g.conn.name} ${g.conn.kind} ${g.conn.endpointLabel} ${g.conn.database ?? ""}`
         .toLowerCase()
-        .includes(q),
-    );
-  }, [connectionGroups, connSearch]);
+        .includes(q);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectionGroups, connSearch, toolFilter, ep]);
 
   const effectiveConnId = useMemo(() => {
-    if (connectionGroups.some((g) => g.conn.id === selectedConnId)) return selectedConnId;
-    const withSelected = connectionGroups.find((g) => selectedInGroup(g) > 0);
-    return withSelected?.conn.id ?? connectionGroups[0]?.conn.id ?? "";
+    if (visibleGroups.some((g) => g.conn.id === selectedConnId)) {
+      return selectedConnId;
+    }
+    if (toolFilter === "selected") {
+      return visibleGroups[0]?.conn.id ?? "";
+    }
+    const withSelected = visibleGroups.find((g) => selectedInGroup(g) > 0);
+    return withSelected?.conn.id ?? visibleGroups[0]?.conn.id ?? "";
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectionGroups, selectedConnId, ep]);
+  }, [visibleGroups, selectedConnId, toolFilter, ep]);
 
-  const activeGroup = connectionGroups.find((g) => g.conn.id === effectiveConnId) ?? null;
+  const activeGroup =
+    connectionGroups.find((g) => g.conn.id === effectiveConnId) ?? null;
   const activeConn = activeGroup?.conn;
   const toolKeyword = toolSearch.trim().toLowerCase();
 
   const activeCustomTools = useMemo(() => {
-    if (!activeGroup) return [];
-    return activeGroup.customTools.filter(
-      (t) =>
-        !toolKeyword ||
-        `${t.name} ${t.description} ${t.sourceMode}`.toLowerCase().includes(toolKeyword),
-    );
-  }, [activeGroup, toolKeyword]);
+    if (!activeGroup || !ep) return [];
+    return activeGroup.customTools.filter((t) => {
+      if (toolFilter === "selected" && !ep.toolIds.includes(t.id)) return false;
+      if (!toolKeyword) return true;
+      return `${t.name} ${t.description} ${t.sourceMode}`
+        .toLowerCase()
+        .includes(toolKeyword);
+    });
+  }, [activeGroup, toolKeyword, toolFilter, ep]);
 
   const activePrebuilt = useMemo(() => {
-    if (!activeGroup) return [];
-    return activeGroup.prebuilt.filter(
-      (pt) =>
-        !toolKeyword ||
-        `${pt.name} ${pt.description} ${pt.sourceKind}`.toLowerCase().includes(toolKeyword),
-    );
-  }, [activeGroup, toolKeyword]);
+    if (!activeGroup || !ep) return [];
+    return activeGroup.prebuilt.filter((pt) => {
+      const scopedKey = `${activeGroup.conn.id}::${pt.key}`;
+      if (toolFilter === "selected" && !ep.prebuiltToolKeys.includes(scopedKey))
+        return false;
+      if (!toolKeyword) return true;
+      return `${pt.name} ${pt.description} ${pt.sourceKind}`
+        .toLowerCase()
+        .includes(toolKeyword);
+    });
+  }, [activeGroup, toolKeyword, toolFilter, ep]);
 
   const activePrebuiltDb =
     activeConn?.role === "destination"
@@ -191,58 +248,117 @@ export function EndpointsPage() {
     toast.success(`已新建端点「${created.name}」`);
   };
 
-  const origin = production && typeof window !== "undefined" ? window.location.origin : "http://studio.example.com:8080";
+  const handleSaveMeta = async () => {
+    if (!ep) return;
+    const name = metaName.trim();
+    if (!name) {
+      toast.error("展示名称不能为空");
+      return;
+    }
+    if (!production) {
+      dispatch({
+        type: "UPSERT_ENDPOINT",
+        endpoint: { ...ep, name, description: metaDesc },
+      });
+      toast.success("已更新端点信息");
+      return;
+    }
+    setMetaSaving(true);
+    try {
+      await api.updateEndpoint(workspace.id, ep.id, {
+        name,
+        description: metaDesc,
+      });
+      await refreshWorkspace(workspace.id);
+      toast.success("已保存端点基本信息");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMetaSaving(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (publishing) return;
+    const summary = releaseNote.trim() || "手动发布更新";
+    setPublishing(true);
+    try {
+      dispatch({ type: "PUBLISH_RELEASE", summary });
+      setPublishOpen(false);
+      if (!production) toast.success("已发布本地模拟版本");
+    } finally {
+      window.setTimeout(() => setPublishing(false), 600);
+    }
+  };
+
+  const origin =
+    production && typeof window !== "undefined"
+      ? window.location.origin
+      : "http://studio.example.com:8080";
   const url = ep ? `${origin}/mcp/${workspace.slug}/${ep.slug}` : "";
-  const epName = ep ? `${workspace.slug}-${ep.slug}` : "";
-  const totalToolCount = ep ? ep.toolIds.length + ep.prebuiltToolKeys.length : 0;
+  const totalToolCount = ep
+    ? ep.toolIds.length + ep.prebuiltToolKeys.length
+    : 0;
   const estTokens = totalToolCount * 145;
-
-  const clientSnippets: Record<typeof clientTab, string> = ep
-    ? {
-        cursor: JSON.stringify(
-          {
-            mcpServers: {
-              [epName]:
-                ep.authMode === "token"
-                  ? { url, headers: { Authorization: "Bearer <YOUR_ENDPOINT_TOKEN>" } }
-                  : { url },
-            },
-          },
-          null,
-          2,
-        ),
-        claude: JSON.stringify(
-          {
-            mcpServers: {
-              [epName]: {
-                command: "npx",
-                args:
-                  ep.authMode === "token"
-                    ? ["-y", "mcp-remote", url, "--header", "Authorization: Bearer <YOUR_ENDPOINT_TOKEN>"]
-                    : ["-y", "mcp-remote", url],
-              },
-            },
-          },
-          null,
-          2,
-        ),
-        adk: `from mcp import ClientSession\nfrom mcp.client.streamable_http import streamablehttp_client\n\nasync with streamablehttp_client("${url}") as (read, write, _):\n    async with ClientSession(read, write) as session:\n        await session.initialize()\n        tools = await session.list_tools()\n        print([t.name for t in tools.tools])`,
-        langgraph: `from langchain_mcp_adapters.client import MultiServerMCPClient\n\nclient = MultiServerMCPClient({\n    "${epName}": {\n        "url": "${url}",\n        "transport": "streamable_http",\n    }\n})\ntools = await client.get_tools()`,
-      }
-    : { cursor: "", claude: "", adk: "", langgraph: "" };
-
   const totalAuthTools = workspace.endpoints.reduce(
     (sum, item) => sum + item.toolIds.length + item.prebuiltToolKeys.length,
     0,
   );
-  const protectedEndpoints = production ? workspace.endpoints.filter(e=>tenantScope(workspace,e).length) : [];
-  const canPublish = workspace.endpoints.length > 0 && (draftOrModCount > 0 || workspace.releases.length === 0 || totalAuthTools > 0);
+  const protectedEndpoints = production
+    ? workspace.endpoints.filter((e) => tenantScope(workspace, e).length > 0)
+    : [];
+  const canPublish =
+    workspace.endpoints.length > 0 &&
+    (draftOrModCount > 0 ||
+      workspace.releases.length === 0 ||
+      totalAuthTools > 0);
+  const metaDirty =
+    ep !== null && (metaName !== ep.name || metaDesc !== ep.description);
+  const activeTokenCount = ep
+    ? ep.tokens.filter((t) => !t.revoked).length
+    : 0;
 
   return (
     <>
       <PageHeader
         title="MCP 端点与发布快照"
-        description="按场景拆分多个端点，独立配置鉴权、按数据源分组授权工具与发布不可变快照。"
+        description="按场景拆分多个端点，统一管理接入地址、凭据、租户签名密钥、工具授权与不可变发布快照。"
+        actions={
+          workspace.endpoints.length > 0 ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History className="h-3.5 w-3.5" />
+                历史版本
+                <Badge
+                  variant="secondary"
+                  className="ml-0.5 h-4.5 px-1.5 text-[11px] tabular-nums"
+                >
+                  {workspace.releases.length}
+                </Badge>
+              </Button>
+              <Button
+                size="sm"
+                disabled={!canPublish}
+                onClick={() => setPublishOpen(true)}
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                发布新版本
+                {draftOrModCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="ml-0.5 h-4.5 bg-background/25 px-1.5 text-[11px] text-primary-foreground tabular-nums"
+                  >
+                    {draftOrModCount}
+                  </Badge>
+                )}
+              </Button>
+            </>
+          ) : null
+        }
       />
 
       {state.focus && workspace.tools.some((t) => t.id === state.focus) && (
@@ -259,7 +375,11 @@ export function EndpointsPage() {
                 variant="outline"
                 disabled={added}
                 onClick={() => {
-                  dispatch({ type: "TOGGLE_ENDPOINT_TOOL", endpointId: item.id, toolId: state.focus! });
+                  dispatch({
+                    type: "TOGGLE_ENDPOINT_TOOL",
+                    endpointId: item.id,
+                    toolId: state.focus!,
+                  });
                   setActiveId(item.id);
                 }}
               >
@@ -272,13 +392,16 @@ export function EndpointsPage() {
       )}
 
       {workspace.endpoints.length === 0 ? (
-        <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border bg-card px-6 py-10 text-center">
+        <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border bg-card px-6 py-10 text-center">
           <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <Radio className="h-5 w-5" />
           </div>
-          <h2 className="text-[15px] font-semibold text-foreground">还没有 MCP 端点</h2>
+          <h2 className="text-[15px] font-semibold text-foreground">
+            还没有 MCP 端点
+          </h2>
           <p className="mt-1 max-w-md text-[13px] leading-[20px] text-muted-foreground">
-            创建第一个端点分组后，可按数据源授权工具、签发访问凭据并发布不可变快照供外部 Agent 接入。
+            创建第一个端点分组后，可按数据源授权工具、签发访问凭据并发布不可变快照供
+            MCP 客户端与 Agent 网关等调用方接入。
           </p>
           <div className="mt-4">
             <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -288,764 +411,1031 @@ export function EndpointsPage() {
           </div>
         </div>
       ) : (
-      <div className="grid min-h-[600px] min-w-0 gap-4 xl:grid-cols-[232px_minmax(0,1fr)_292px]">
-        {/* Left: Endpoint Group List */}
-        <aside className="flex flex-col overflow-hidden rounded-xl border bg-card">
-          <div className="flex items-center justify-between border-b px-3.5 py-2.5">
-            <span className="text-[12px] font-semibold">端点分组 ({workspace.endpoints.length})</span>
-            <Button variant="surface" size="fit"
-              onClick={() => setCreateOpen(true)}
-              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-              title="新建端点"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
-            {workspace.endpoints.map((item) => {
-              const selected = ep?.id === item.id;
-              const count = item.toolIds.length + item.prebuiltToolKeys.length;
-              return (
-                <Button variant="surface" size="fit"
-                  key={item.id}
-                  onClick={() => setActiveId(item.id)}
-                  className={cn(
-                    "block w-full min-w-0 overflow-hidden rounded-lg border px-2.5 py-2 text-left transition-colors",
-                    selected
-                      ? "border-teal-600/40 bg-teal-600/8"
-                      : "border-transparent hover:bg-muted/60",
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Radio
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0",
-                        selected ? "text-teal-600" : "text-muted-foreground",
-                      )}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{item.name}</span>
-                  </div>
-                  <div className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[12px] text-muted-foreground tabular-nums">
-                    <span className="truncate">{item.slug}</span>
-                    <span className="shrink-0">{count} 工具</span>
-                  </div>
-                </Button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Center: Active Endpoint Tabbed Editor */}
-        {ep ? (
-          <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-[15px] font-semibold">{ep.name}</h2>
-                  <Badge variant="outline" className="font-mono text-[11.5px] tabular-nums">{ep.publishedVersion}</Badge>
-                  <Badge variant="secondary" className="tabular-nums">
-                    {totalToolCount} 工具
-                  </Badge>
-                </div>
-                <p className="mt-0.5 truncate text-[12px] text-muted-foreground">{ep.description}</p>
-              </div>
-              {production && <EndpointIdentity key={ep.id} ep={ep} workspace={workspace} refresh={refreshWorkspace}/>}
-              <div className="text-right text-[12px] text-muted-foreground tabular-nums">
-                <div>{ep.callsToday.toLocaleString()} 次/今日</div>
-                <div className="text-[12px]">平均 {ep.avgLatencyMs} ms</div>
-              </div>
+        <div className="grid min-h-[620px] min-w-0 gap-4 xl:grid-cols-[248px_minmax(0,1fr)]">
+          {/* Left: Endpoint Group List */}
+          <aside className="flex flex-col overflow-hidden rounded-xl border bg-card">
+            <div className="flex items-center justify-between border-b px-3.5 py-2.5">
+              <span className="text-[12.5px] font-semibold tabular-nums">
+                端点分组 ({workspace.endpoints.length})
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setCreateOpen(true)}
+                title="新建端点"
+                aria-label="新建端点"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
             </div>
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+              {workspace.endpoints.map((item) => {
+                const selected = ep?.id === item.id;
+                const count = item.toolIds.length + item.prebuiltToolKeys.length;
+                return (
+                  <Button
+                    key={item.id}
+                    variant="surface"
+                    size="fit"
+                    onClick={() => setActiveId(item.id)}
+                    className={cn(
+                      "w-full flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                      selected
+                        ? "border-teal-600/40 bg-teal-600/8 hover:bg-teal-600/10"
+                        : "border-transparent hover:bg-muted/60",
+                    )}
+                  >
+                    <div className="flex w-full min-w-0 items-center gap-1.5">
+                      <Radio
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          selected ? "text-teal-600" : "text-muted-foreground",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium tracking-[-0.01em] text-foreground">
+                        {item.name}
+                      </span>
+                    </div>
+                    <div className="flex w-full min-w-0 items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
+                      <span className="min-w-0 truncate font-mono">
+                        {item.slug}
+                      </span>
+                      <span className="shrink-0 tabular-nums">{count} 工具</span>
+                    </div>
+                  </Button>
+                );
+              })}
+            </div>
+          </aside>
 
-            <Tabs key={ep.id} defaultValue={state.focus==="apps"?"apps":"tools"} className="flex min-w-0 flex-1 flex-col">
-              <div className="border-b px-4">
-                <TabsList variant="line" className="h-10 gap-4">
-                  <TabsTrigger value="config">基本配置</TabsTrigger>
-                  <TabsTrigger value="tools">工具授权 ({totalToolCount})</TabsTrigger>
-                  {production&&<TabsTrigger value="apps">MCP Apps ({ep.appIds.length})</TabsTrigger>}
-                  <TabsTrigger value="tokens">访问凭据 ({ep.tokens.length})</TabsTrigger>
-                </TabsList>
-              </div>
-
-              {/* Tab 1: Basic Config */}
-              <TabsContent value="config" className="space-y-4 p-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-[12px]">端点标识（Slug）</Label>
-                    <Input value={ep.slug} disabled />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[12px]">访问鉴权方式</Label>
-                    <Select
-                      value={ep.authMode}
-                      onValueChange={(v) => {
-                        dispatch({
-                          type: "SET_ENDPOINT_AUTH",
-                          endpointId: ep.id,
-                          authMode: v as "token" | "none",
-                        });
-                        if (!production)
-                          toast.info(
-                            `鉴权已切换为：${v === "token" ? "Bearer Token" : "公开访问（无鉴权）"}`,
-                          );
-                      }}
+          {/* Right: Active Endpoint Full-Width Workspace */}
+          {ep ? (
+            <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-3.5">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-[16px] font-semibold tracking-[-0.01em]">
+                      {ep.name}
+                    </h2>
+                    <Badge
+                      variant="outline"
+                      className="font-mono text-[11.5px] tabular-nums"
                     >
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="token">Bearer Token 鉴权（推荐）</SelectItem>
-                        <SelectItem value="none">公开访问（无需凭据）</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {ep.authMode === "none" && (
-                  <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
-                    <ShieldAlert className="h-4 w-4 shrink-0" />
-                    当前为无鉴权模式（none），请仅在受信任内网或 VPC 边界内使用。
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12px]">展示名称</Label>
-                  <Input
-                    value={ep.name}
-                    onChange={(e) =>
-                      dispatch({ type: "UPSERT_ENDPOINT", endpoint: { ...ep, name: e.target.value } })
-                    }
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-[12px]">服务说明</Label>
-                  <Input
-                    value={ep.description}
-                    onChange={(e) =>
-                      dispatch({
-                        type: "UPSERT_ENDPOINT",
-                        endpoint: { ...ep, description: e.target.value },
-                      })
-                    }
-                  />
-                </div>
-
-                {!production && (
-                <div className="space-y-2 border-t pt-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-[12px]">关联 MCP Apps ({ep.appIds.length})</Label>
-                    <span className="text-[12px] text-muted-foreground">随此端点暴露的交互界面资源</span>
-                  </div>
-                  <div className="divide-y rounded-lg border">
-                    {workspace.apps.map((app) => (
-                      <label
-                        key={app.id}
-                        className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-[12px] hover:bg-muted/30"
+                      {ep.publishedVersion}
+                    </Badge>
+                    <Badge variant="secondary" className="tabular-nums">
+                      {totalToolCount} 个工具
+                    </Badge>
+                    {production && activeTokenCount === 0 && ep.authMode === "token" && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500/40 text-amber-700 dark:text-amber-300"
                       >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Checkbox
-                            checked={ep.appIds.includes(app.id)}
-                            onCheckedChange={() =>
-                              dispatch({ type: "TOGGLE_ENDPOINT_APP", endpointId: ep.id, appId: app.id })
-                            }
-                          />
-                          <span className="truncate font-medium">{app.name}</span>
-                        </span>
-                        <span className="truncate text-[12px] text-muted-foreground">{app.uri}</span>
-                      </label>
-                    ))}
-                    {!workspace.apps.length && (
-                      <div className="px-3 py-4 text-center text-[12px] text-muted-foreground">
-                        暂无 MCP App 资源
-                      </div>
+                        未签发凭据
+                      </Badge>
                     )}
                   </div>
+                  <p className="truncate text-[12.5px] text-muted-foreground">
+                    {ep.description || "按工具白名单暴露给调用方的 MCP 端点"}
+                  </p>
                 </div>
-                )}
+                <div className="shrink-0 text-right text-[12px] text-muted-foreground tabular-nums">
+                  <div>{ep.callsToday.toLocaleString()} 次 / 今日</div>
+                  <div>平均 {ep.avgLatencyMs} ms</div>
+                </div>
+              </div>
 
-                {workspace.endpoints.length > 1 && (
-                  <div className="border-t pt-4">
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={async () => {
-                        if (!(await askConfirm({ title: "删除端点", description: `确认删除端点「${ep.name}」？`, confirmLabel: "删除", destructive: true }))) return;
-                        dispatch({ type: "DELETE_ENDPOINT", endpointId: ep.id });
-                        if (!production) toast.info(`已删除端点「${ep.name}」`);
-                      }}
-                    >
-                      <Trash2 />
-                      删除此端点
-                    </Button>
-                  </div>
-                )}
-              </TabsContent>
-
-              {production&&<TabsContent value="apps" className="p-4"><div className="space-y-2 border-t pt-4">
-                  <div className="flex justify-between items-center"><Label>MCP Apps · {ep.appIds.length}</Label><Button size="sm" variant="ghost" onClick={()=>dispatch({type:"SET_PAGE",page:"apps"})}>管理应用</Button></div>
-                  <Label className="flex gap-2 items-center"><Checkbox checked={!!ep.chartExport} onCheckedChange={async v=>{
- try{await api.updateEndpoint(workspace.id,ep.id,{chartExport:v===true});await refreshWorkspace(workspace.id);toast.success("发布后生效")}catch(err){toast.error(String(err))}
- }}/>允许导出数据库名、SQL 和图表配置（发布后生效）</Label>
-                  {ep.chartExport && <p className="text-xs text-muted-foreground">导出的是不含租户条件的原始业务 SQL，下游重跑须自行附加租户过滤。</p>}
-                  {!ep.toolIds.length && <p className="text-xs text-muted-foreground">先授权工具，再选择随端点发布的应用。</p>}
-                  {ep.toolIds.map(id=>{
-                    const choices=(workspace.charts??[]).filter(c=>c.toolId===id)
-                    if(!choices.length)return null
-                    const others=ep.appIds.filter(a=>!choices.some(c=>c.id===a))
-                    return <div key={id} className="grid gap-1">
-<Label htmlFor={"app-"+id} className="truncate font-mono text-xs">{workspace.tools.find(t=>t.id===id)?.name}</Label>
-<Select value={choices.find(c=>ep.appIds.includes(c.id))?.id??"__data__"} onValueChange={async value=>{
-try{await api.updateEndpoint(workspace.id,ep.id,{appIds:value==="__data__"?others:[...others,value]});await refreshWorkspace(workspace.id);toast.success("已更新应用绑定，发布后生效")}catch(err){toast.error(String(err))}
-}}>
-<SelectTrigger id={"app-"+id} className="min-w-0 w-full"><SelectValue/></SelectTrigger>
-<SelectContent><SelectItem value="__data__">仅数据</SelectItem>{choices.map(c=><SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent>
-</Select></div>
-                  })}
-                  {ep.toolIds.length>0 && <p className="text-xs text-muted-foreground">每个工具可选一个应用。未配置时仅返回数据。</p>}
-                  </div>
-                </TabsContent>}
-              {/* Tab 2: 先选数据源，再授权该数据源下的工具 */}
-              <TabsContent value="tools" className="space-y-4 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[13px] font-semibold">按数据源授权工具</div>
-                    <p className="text-[12px] text-muted-foreground">
-                      先在左侧选择数据源，再勾选其下的自定义工具与预置只读工具；预置 SQL 工具会绑定明确的执行数据库。
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary" className="tabular-nums font-normal">
-                      已授权 {totalToolCount} 个工具
-                    </Badge>
-                    <Badge variant="outline" className="tabular-nums font-normal">
-                      预估上下文 ~{estTokens.toLocaleString()} tokens
-                    </Badge>
-                  </div>
+              <Tabs
+                key={ep.id}
+                defaultValue={state.focus === "apps" ? "apps" : "tools"}
+                className="flex min-w-0 flex-1 flex-col"
+              >
+                <div className="border-b px-5">
+                  <TabsList variant="line" className="h-10 gap-5">
+                    <TabsTrigger value="tools">
+                      工具授权 ({totalToolCount})
+                    </TabsTrigger>
+                    <TabsTrigger value="access">接入与鉴权</TabsTrigger>
+                    {production && (
+                      <TabsTrigger value="apps">
+                        MCP Apps ({ep.appIds.length})
+                      </TabsTrigger>
+                    )}
+                  </TabsList>
                 </div>
 
-                <div className="grid min-h-[460px] gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
-                  {/* 左：数据源列表 */}
-                  <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10">
-                    <div className="relative border-b p-2.5">
-                      <Search className="pointer-events-none absolute top-1/2 left-5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        className="h-8 pl-8 text-2xs"
-                        placeholder="搜索数据源"
-                        value={connSearch}
-                        onChange={(e) => setConnSearch(e.target.value)}
-                      />
+                {/* Tab 1: Tools Authorization (full-width 2-column picker) */}
+                <TabsContent value="tools" className="space-y-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[13.5px] font-semibold">
+                        按数据源授权工具
+                      </div>
+                      <p className="text-[12px] text-muted-foreground">
+                        先在左侧选择数据源，再勾选其下的工具；可切换「仅已授权」快速核对或移除。
+                      </p>
                     </div>
-                    <div className="flex-1 space-y-1 overflow-y-auto p-2">
-                      {visibleGroups.map((g) => {
-                        const active = g.conn.id === effectiveConnId;
-                        const selectedCount = selectedInGroup(g);
-                        const total = g.customTools.length + g.prebuilt.length;
-                        return (
-                          <Button variant="surface" size="fit"
-                            key={g.conn.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedConnId(g.conn.id);
-                              setToolSearch("");
-                            }}
-                            className={cn(
-                              "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                              active
-                                ? "border-teal-600/35 bg-teal-600/8"
-                                : "border-transparent hover:bg-muted/50",
-                            )}
-                          >
-                            <DbIcon kind={g.conn.kind} size="xs" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-mono text-[12px] font-medium">
-                                {g.conn.name}
-                              </span>
-                              <span className="block truncate text-[11.5px] text-muted-foreground">
-                                {g.conn.role === "destination" ? "平台存储" : "直连数据源"}
-                                {g.conn.database ? ` · ${g.conn.database}` : ""}
-                              </span>
-                            </span>
-                            <Badge
-                              variant={selectedCount > 0 ? "secondary" : "outline"}
-                              className="h-5 min-w-5 justify-center px-1.5 text-3xs tabular-nums"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center rounded-lg border bg-muted/25 p-0.5">
+                        <Button
+                          size="xs"
+                          variant={toolFilter === "all" ? "secondary" : "ghost"}
+                          onClick={() => setToolFilter("all")}
+                        >
+                          全部
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant={
+                            toolFilter === "selected" ? "secondary" : "ghost"
+                          }
+                          onClick={() => setToolFilter("selected")}
+                        >
+                          仅已授权 ({totalToolCount})
+                        </Button>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className="font-normal tabular-nums"
+                      >
+                        预估上下文 ~{estTokens.toLocaleString()} tokens
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div className="grid min-h-[480px] gap-4 lg:grid-cols-[264px_minmax(0,1fr)]">
+                    {/* Datasource List */}
+                    <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10">
+                      <div className="relative border-b p-2.5">
+                        <Search className="pointer-events-none absolute top-1/2 left-5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          className="h-8 pl-8 text-[12px]"
+                          placeholder="搜索数据源"
+                          value={connSearch}
+                          onChange={(e) => setConnSearch(e.target.value)}
+                        />
+                      </div>
+                      <div className="flex-1 space-y-1 overflow-y-auto p-2">
+                        {visibleGroups.map((g) => {
+                          const active = g.conn.id === effectiveConnId;
+                          const selectedCount = selectedInGroup(g);
+                          const total =
+                            g.customTools.length + g.prebuilt.length;
+                          return (
+                            <Button
+                              key={g.conn.id}
+                              variant="surface"
+                              size="fit"
+                              onClick={() => {
+                                setSelectedConnId(g.conn.id);
+                                setToolSearch("");
+                              }}
+                              className={cn(
+                                "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                                active
+                                  ? "border-teal-600/35 bg-teal-600/8 hover:bg-teal-600/10"
+                                  : "border-transparent hover:bg-muted/50",
+                              )}
                             >
-                              {selectedCount}/{total}
-                            </Badge>
-                          </Button>
-                        );
-                      })}
-                      {!visibleGroups.length && (
-                        <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">
-                          未匹配的数据源
+                              <DbIcon kind={g.conn.kind} size="xs" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12.5px] font-medium text-foreground">
+                                  {g.conn.name}
+                                </span>
+                                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                                  {g.conn.database ||
+                                    (g.conn.role === "destination"
+                                      ? "平台存储"
+                                      : "直连数据源")}
+                                </span>
+                              </span>
+                              <Badge
+                                variant={
+                                  selectedCount > 0 ? "secondary" : "outline"
+                                }
+                                className="h-5 min-w-5 shrink-0 justify-center px-1.5 text-[11px] tabular-nums"
+                              >
+                                {selectedCount}/{total}
+                              </Badge>
+                            </Button>
+                          );
+                        })}
+                        {!visibleGroups.length && (
+                          <p className="px-2 py-8 text-center text-[12px] text-muted-foreground">
+                            {toolFilter === "selected"
+                              ? "当前还没有已授权工具"
+                              : "未匹配的数据源"}
+                          </p>
+                        )}
+                      </div>
+                    </aside>
+
+                    {/* Active Datasource Tools */}
+                    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
+                      {activeGroup ? (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <DbIcon kind={activeGroup.conn.kind} size="sm" />
+                              <div className="min-w-0">
+                                <div className="truncate text-[13.5px] font-semibold">
+                                  {activeGroup.conn.name}
+                                </div>
+                                <div className="truncate font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                                  {activeGroup.conn.endpointLabel}
+                                  {activeGroup.conn.database
+                                    ? ` · ${activeGroup.conn.database}`
+                                    : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="relative w-full max-w-64">
+                              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                className="h-8 pl-8 text-[12px]"
+                                placeholder="搜索当前数据源的工具"
+                                value={toolSearch}
+                                onChange={(e) => setToolSearch(e.target.value)}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[12px] font-semibold tabular-nums">
+                                自定义工具 ({activeCustomTools.length})
+                              </span>
+                              <span className="text-[12px] text-muted-foreground">
+                                来自「工具开发」的发布 / 草稿工具
+                              </span>
+                            </div>
+                            {activeCustomTools.length ? (
+                              <div className="divide-y overflow-hidden rounded-lg border">
+                                {activeCustomTools.map((t) => {
+                                  const checked = ep.toolIds.includes(t.id);
+                                  const db = activeGroup.conn.database;
+                                  return (
+                                    <label
+                                      key={t.id}
+                                      className="flex cursor-pointer items-center justify-between gap-4 px-3.5 py-2.5 hover:bg-muted/20"
+                                    >
+                                      <span className="flex min-w-0 items-start gap-2.5">
+                                        <Checkbox
+                                          className="mt-0.5"
+                                          checked={checked}
+                                          onCheckedChange={() =>
+                                            dispatch({
+                                              type: "TOGGLE_ENDPOINT_TOOL",
+                                              endpointId: ep.id,
+                                              toolId: t.id,
+                                            })
+                                          }
+                                        />
+                                        <span className="min-w-0">
+                                          <span className="block truncate font-mono text-[12.5px] font-medium">
+                                            {t.name}
+                                          </span>
+                                          <span className="block truncate text-[12px] text-muted-foreground">
+                                            {t.description}
+                                          </span>
+                                        </span>
+                                      </span>
+                                      <span className="flex shrink-0 items-center gap-1.5">
+                                        {t.kind === "sql" &&
+                                          activeGroup.conn.role ===
+                                            "source" && (
+                                            <Badge
+                                              variant="outline"
+                                              className="font-mono text-[11px] font-normal"
+                                            >
+                                              落库 {db || "未配置"}
+                                            </Badge>
+                                          )}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="rounded-lg border border-dashed py-6 text-center text-[12px] text-muted-foreground">
+                                {toolFilter === "selected"
+                                  ? "该数据源下没有已授权工具"
+                                  : "该数据源暂无匹配的自定义工具"}
+                              </p>
+                            )}
+                          </div>
+
+                          {activeGroup.prebuilt.length > 0 && (
+                            <div className="space-y-2 border-t pt-3">
+                              {production && <p className="text-xs leading-5 text-muted-foreground">按库授权，发布后生效。执行 SQL 可读取此库中账号有权访问的业务表，支持动态 MCP Apps 图表，最多 500 行。{activeGroup.conn.tenantPolicy?.enabled ? "按 MySQL 租户规则过滤。" : "未启用行级隔离，请使用权限受限的只读账号。"}</p>}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[12px] font-semibold tabular-nums">
+                                  预置只读工具 ({activePrebuilt.length})
+                                </span>
+                                {activePrebuiltDb && (
+                                  <span className="text-[12px] text-muted-foreground">
+                                    SQL 执行落库 ·{" "}
+                                    <span className="font-mono text-foreground/80">
+                                      {activePrebuiltDb}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                              {activePrebuilt.length ? (
+                                <div className="divide-y overflow-hidden rounded-lg border">
+                                  {activePrebuilt.map((pt) => {
+                                    const scopedKey = `${activeGroup.conn.id}::${pt.key}`;
+                                    const checked =
+                                      ep.prebuiltToolKeys.includes(scopedKey);
+                                    return (
+                                      <label
+                                        key={scopedKey}
+                                        className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/20"
+                                      >
+                                        <span className="flex min-w-0 items-start gap-2.5">
+                                          <Checkbox
+                                            className="mt-0.5"
+                                            checked={checked}
+                                            onCheckedChange={() =>
+                                              dispatch({
+                                                type: "TOGGLE_ENDPOINT_PREBUILT",
+                                                endpointId: ep.id,
+                                                key: scopedKey,
+                                              })
+                                            }
+                                          />
+                                          <span className="min-w-0">
+                                            <span className="block truncate font-mono text-[12.5px] font-medium">
+                                              {pt.name}
+                                            </span>
+                                            <span className="block truncate text-[12px] text-muted-foreground">
+                                              {pt.description}
+                                            </span>
+                                          </span>
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="rounded-lg border border-dashed py-4 text-center text-[12px] text-muted-foreground">
+                                  该数据源暂无匹配的预置只读工具
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <p className="py-16 text-center text-[12.5px] text-muted-foreground">
+                          {toolFilter === "selected"
+                            ? "当前端点尚未授权任何工具"
+                            : "暂无可授权的数据源"}
                         </p>
                       )}
-                    </div>
-                  </aside>
+                    </section>
+                  </div>
+                </TabsContent>
 
-                  {/* 右：当前数据源的工具 */}
-                  <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
-                    {activeGroup && ep ? (
-                      <>
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <DbIcon kind={activeGroup.conn.kind} size="sm" />
-                            <div className="min-w-0">
-                              <div className="truncate font-mono text-[13px] font-semibold">
-                                {activeGroup.conn.name}
-                              </div>
-                              <div className="truncate text-[12px] text-muted-foreground">
-                                {activeGroup.conn.endpointLabel}
-                                {activeGroup.conn.database
-                                  ? ` · 默认库 ${activeGroup.conn.database}`
-                                  : ""}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="relative w-full max-w-60">
-                            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                              className="h-8 pl-8 text-2xs"
-                              placeholder="搜索当前数据源的工具"
-                              value={toolSearch}
-                              onChange={(e) => setToolSearch(e.target.value)}
-                            />
-                          </div>
-                        </div>
-
-                        {/* 自定义工具 */}
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                            <span className="shrink-0 whitespace-nowrap text-[12px] font-semibold">
-                              自定义工具 ({activeCustomTools.length})
-                            </span>
-                            <span className="min-w-0 truncate text-[12px] text-muted-foreground">
-                              来自「工具开发」的发布 / 草稿工具
-                            </span>
-                          </div>
-                          {activeCustomTools.length ? (
-                            <div className="divide-y overflow-hidden rounded-lg border">
-                              {activeCustomTools.map((t) => {
-                                const checked = ep.toolIds.includes(t.id);
-                                const db = activeGroup.conn.database;
-                                return (
-                                  <label
-                                    key={t.id}
-                                    className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/20"
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2.5">
-                                      <Checkbox
-                                        checked={checked}
-                                        onCheckedChange={() =>
-                                          dispatch({
-                                            type: "TOGGLE_ENDPOINT_TOOL",
-                                            endpointId: ep.id,
-                                            toolId: t.id,
-                                          })
-                                        }
-                                      />
-                                      <span className="min-w-0">
-                                        <span className="block truncate font-mono text-[12px] font-medium">
-                                          {t.name}
-                                        </span>
-                                        <span className="block truncate text-[12px] text-muted-foreground">
-                                          {t.description}
-                                        </span>
-                                      </span>
-                                    </span>
-                                    <span className="flex shrink-0 items-center gap-1.5">
-                                      {t.kind === "sql" && activeGroup.conn.role === "source" && (
-                                        <Badge variant="outline" className="text-[11.5px] font-normal">
-                                          落库 {db || "未配置"}
-                                        </Badge>
-                                      )}
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-dashed py-4 text-center text-[12px] text-muted-foreground">
-                              该数据源暂无匹配的自定义工具
-                            </p>
-                          )}
-                        </div>
-
-                        {/* 预置只读工具（绑定当前数据源） */}
-                        {production && (
-                          <div className="rounded-lg border bg-muted/20 px-3 py-2.5 text-[12px] text-muted-foreground">
-                            预置工具包尚未接入生产 API，当前仅支持上方自定义工具授权。
-                          </div>
-                        )}
-                        {!production && (
-                        <div className="space-y-2 border-t pt-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[12px] font-semibold">
-                              预置只读工具 ({activePrebuilt.length}) · 绑定当前数据源
-                            </span>
-                            {activePrebuiltDb && (
-                              <span className="text-[12px] text-muted-foreground">
-                                SQL 执行落库 ·{" "}
-                                <span className="font-mono text-foreground/80">{activePrebuiltDb}</span>
-                              </span>
-                            )}
-                          </div>
-                          {activePrebuilt.length ? (
-                            <div className="divide-y overflow-hidden rounded-lg border">
-                              {activePrebuilt.map((pt) => {
-                                const scopedKey = `${activeGroup.conn.id}::${pt.key}`;
-                                const checked = ep.prebuiltToolKeys.includes(scopedKey);
-                                const db = activePrebuiltDb;
-                                return (
-                                  <label
-                                    key={scopedKey}
-                                    className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/20"
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2.5">
-                                      <Checkbox
-                                        checked={checked}
-                                        disabled={production}
-                                        onCheckedChange={() =>
-                                          dispatch({
-                                            type: "TOGGLE_ENDPOINT_PREBUILT",
-                                            endpointId: ep.id,
-                                            key: scopedKey,
-                                          })
-                                        }
-                                      />
-                                      <span className="min-w-0">
-                                        <span className="block truncate font-mono text-[12px] font-medium">
-                                          {pt.name}
-                                        </span>
-                                        <span className="block truncate text-[12px] text-muted-foreground">
-                                          {pt.description}
-                                        </span>
-                                      </span>
-                                    </span>
-                                    <span className="flex shrink-0 items-center gap-1.5">
-                                      {pt.requiresDatabase && (
-                                        <Badge variant="outline" className="text-[11.5px] font-normal">
-                                          落库 {db || "未配置"}
-                                        </Badge>
-                                      )}
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <p className="rounded-lg border border-dashed py-4 text-center text-[12px] text-muted-foreground">
-                              该数据源暂无匹配的预置只读工具
-                            </p>
-                          )}
-                        </div>
-                        )}
-                      </>
-                    ) : (
-                      <p className="py-16 text-center text-[12px] text-muted-foreground">
-                        暂无可授权的数据源
+                {/* Tab 2: Unified Access, Auth, Tokens, Tenant Secret & Metadata */}
+                <TabsContent value="access" className="space-y-4 p-5">
+                  {/* 1. Endpoint URL + Auth mode */}
+                  <section className="space-y-4 rounded-xl border bg-card p-4">
+                    <div className="space-y-0.5">
+                      <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
+                        <Link2 className="h-4 w-4 text-muted-foreground" />
+                        接入地址与鉴权方式
+                      </h3>
+                      <p className="text-[12px] text-muted-foreground">
+                        将下方地址与访问凭据配置到 MCP 客户端或网关；若仅限集群内调用，可将域名替换为内网 Service 地址。
                       </p>
+                    </div>
+                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">MCP 端点地址</Label>
+                        <div className="flex items-center gap-2">
+                          <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border bg-muted/30 px-3 py-2 font-mono text-[12.5px] whitespace-nowrap">
+                            {url}
+                          </code>
+                          <CopyButton text={url} label="复制地址" size="sm" />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">访问鉴权方式</Label>
+                        <Select
+                          value={ep.authMode}
+                          onValueChange={(v) => {
+                            dispatch({
+                              type: "SET_ENDPOINT_AUTH",
+                              endpointId: ep.id,
+                              authMode: v as "token" | "none",
+                            });
+                            if (!production)
+                              toast.info(
+                                `鉴权已切换为：${v === "token" ? "Bearer Token" : "公开访问（无鉴权）"}`,
+                              );
+                          }}
+                        >
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="token">
+                              Bearer Token 鉴权（推荐）
+                            </SelectItem>
+                            <SelectItem value="none">
+                              公开访问（无需凭据）
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    {ep.authMode === "none" && (
+                      <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-800 dark:text-amber-300">
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
+                        当前为无鉴权模式（none），请仅在受信任内网或 VPC 边界内使用。
+                      </div>
                     )}
                   </section>
-                </div>
-              </TabsContent>
 
-              {/* Tab 3: Tokens */}
-              <TabsContent value="tokens" className="space-y-4 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    value={tokenLabel}
-                    onChange={(e) => setTokenLabel(e.target.value)}
-                    placeholder="凭据备注（如 Claude Desktop）"
-                    className="max-w-xs"
-                  />
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      dispatch({
-                        type: "ISSUE_ENDPOINT_TOKEN",
-                        endpointId: ep.id,
-                        label: tokenLabel.trim() || "token",
-                      });
-                      if (!production) toast.success(`已签发新 Token：${tokenLabel}`);
-                    }}
-                  >
-                    <KeyRound />
-                    签发新 Token
-                  </Button>
-                </div>
-
-                {issuedToken?.endpointId === ep.id && (
-                  <div className="space-y-2 rounded-lg border border-teal-600/35 bg-teal-600/6 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium">
-                      <span>新签发凭据 · {issuedToken.label}（仅显示一次，请立即保存）</span>
-                      <div className="flex items-center gap-1.5">
-                        <CopyButton text={issuedToken.token} label="端点 Token" size="xs" />
-                        <Button size="xs" variant="ghost" onClick={clearIssuedToken}>
-                          清除
+                  {/* 2. Bearer Tokens */}
+                  <section className="space-y-3 rounded-xl border bg-card p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
+                          <KeyRound className="h-4 w-4 text-muted-foreground" />
+                          访问凭据
+                          <Badge variant="secondary" className="tabular-nums">
+                            {activeTokenCount} 个有效
+                          </Badge>
+                        </h3>
+                        <p className="text-[12px] text-muted-foreground">
+                          请求头使用{" "}
+                          <code className="font-mono text-foreground/80">
+                            Authorization: Bearer &lt;Token&gt;
+                          </code>
+                          ，仅对该端点有效。
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={tokenLabel}
+                          onChange={(e) => setTokenLabel(e.target.value)}
+                          placeholder="凭据备注（如 mcp-client）"
+                          className="w-48"
+                        />
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            dispatch({
+                              type: "ISSUE_ENDPOINT_TOKEN",
+                              endpointId: ep.id,
+                              label: tokenLabel.trim() || "token",
+                            });
+                            if (!production)
+                              toast.success(`已签发新 Token：${tokenLabel}`);
+                          }}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          签发 Token
                         </Button>
                       </div>
                     </div>
-                    <code className="block break-all rounded border bg-background/70 px-2.5 py-2 font-mono text-[12px]">{issuedToken.token}</code>
-                    <p className="text-[12px] text-muted-foreground">
-                      客户端请求头：Authorization: Bearer &lt;Token&gt;；与 workspace API Key 相互隔离，仅用于该端点。
-                    </p>
-                  </div>
-                )}
 
-                <div className="overflow-x-auto rounded-lg border">
-                  <Table>
-                    <TableHeader className="bg-muted/30">
-                      <TableRow className="hover:bg-muted/30">
-                        <TableHead>名称 / 前缀</TableHead>
-                        <TableHead>最近使用</TableHead>
-                        <TableHead>状态</TableHead>
-                        <TableHead className="text-right">操作</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {ep.tokens.map((tk) => (
-                        <TableRow key={tk.id}>
-                          <TableCell>
-                            <div className={cn("font-medium", tk.revoked && "line-through text-muted-foreground")}>
-                              {tk.label}
-                            </div>
-                            <div className="font-mono text-[11.5px] text-muted-foreground tabular-nums">{tk.prefix}</div>
-                          </TableCell>
-                          <TableCell className="text-[12px] text-muted-foreground">{tk.lastUsedAt}</TableCell>
-                          <TableCell>
-                            <Badge variant={tk.revoked ? "destructive" : "secondary"}>
-                              {tk.revoked ? "已吊销" : "有效"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {!tk.revoked && (
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => {
+                    {issuedToken?.endpointId === ep.id && (
+                      <div className="space-y-2 rounded-lg border border-teal-600/35 bg-teal-600/6 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium">
+                          <span>
+                            新签发凭据 · {issuedToken.label}（仅显示一次，请立即保存）
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <CopyButton
+                              text={issuedToken.token}
+                              label="复制 Token"
+                              size="xs"
+                            />
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={clearIssuedToken}
+                            >
+                              隐藏
+                            </Button>
+                          </div>
+                        </div>
+                        <code className="block break-all rounded border bg-background/80 px-2.5 py-2 font-mono text-[12px]">
+                          {issuedToken.token}
+                        </code>
+                      </div>
+                    )}
+
+                    <div className="overflow-x-auto rounded-lg border">
+                      <Table>
+                        <TableHeader className="bg-muted/30">
+                          <TableRow className="hover:bg-muted/30">
+                            <TableHead>名称 / 前缀</TableHead>
+                            <TableHead>最近使用</TableHead>
+                            <TableHead>状态</TableHead>
+                            <TableHead className="text-right">操作</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {ep.tokens.map((tk) => (
+                            <TableRow key={tk.id}>
+                              <TableCell>
+                                <div
+                                  className={cn(
+                                    "font-medium",
+                                    tk.revoked &&
+                                      "line-through text-muted-foreground",
+                                  )}
+                                >
+                                  {tk.label}
+                                </div>
+                                <div className="font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                                  {tk.prefix}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-[12px] text-muted-foreground">
+                                {tk.lastUsedAt}
+                              </TableCell>
+                              <TableCell>
+                                <Badge
+                                  variant={
+                                    tk.revoked ? "destructive" : "secondary"
+                                  }
+                                >
+                                  {tk.revoked ? "已吊销" : "有效"}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {!tk.revoked && (
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      dispatch({
+                                        type: "REVOKE_ENDPOINT_TOKEN",
+                                        endpointId: ep.id,
+                                        tokenId: tk.id,
+                                      });
+                                      if (!production)
+                                        toast.info(`已吊销凭据「${tk.label}」`);
+                                    }}
+                                  >
+                                    吊销
+                                  </Button>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          {!ep.tokens.length && (
+                            <TableRow>
+                              <TableCell
+                                colSpan={4}
+                                className="py-5 text-center text-[12px] text-muted-foreground"
+                              >
+                                尚未签发访问凭据
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </section>
+
+                  {/* 3. Tenant Identity Mapping & Endpoint Signing Secret */}
+                  {production && (
+                    <EndpointIdentityPanel
+                      key={ep.id}
+                      ep={ep}
+                      workspace={workspace}
+                      refresh={refreshWorkspace}
+                    />
+                  )}
+
+                  {/* Non-production MCP Apps checklist */}
+                  {!production && (
+                    <section className="space-y-2 rounded-xl border bg-card p-4">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-[13px] font-semibold">
+                          关联 MCP Apps ({ep.appIds.length})
+                        </Label>
+                        <span className="text-[12px] text-muted-foreground">
+                          随此端点暴露的交互界面资源
+                        </span>
+                      </div>
+                      <div className="divide-y rounded-lg border">
+                        {workspace.apps.map((app) => (
+                          <label
+                            key={app.id}
+                            className="flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-[12px] hover:bg-muted/30"
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              <Checkbox
+                                checked={ep.appIds.includes(app.id)}
+                                onCheckedChange={() =>
                                   dispatch({
-                                    type: "REVOKE_ENDPOINT_TOKEN",
+                                    type: "TOGGLE_ENDPOINT_APP",
                                     endpointId: ep.id,
-                                    tokenId: tk.id,
-                                  });
-                                  if (!production) toast.info(`已吊销凭据「${tk.label}」`);
+                                    appId: app.id,
+                                  })
+                                }
+                              />
+                              <span className="truncate font-medium">
+                                {app.name}
+                              </span>
+                            </span>
+                            <span className="truncate font-mono text-[11.5px] text-muted-foreground">
+                              {app.uri}
+                            </span>
+                          </label>
+                        ))}
+                        {!workspace.apps.length && (
+                          <div className="px-3 py-4 text-center text-[12px] text-muted-foreground">
+                            暂无 MCP App 资源
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* 4. Basic Metadata + Danger Zone */}
+                  <section className="space-y-4 rounded-xl border bg-card p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[14px] font-semibold">基本信息</h3>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!metaDirty || metaSaving}
+                        onClick={handleSaveMeta}
+                      >
+                        {metaSaving ? "保存中…" : "保存修改"}
+                      </Button>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">端点标识（Slug）</Label>
+                        <Input value={ep.slug} className="font-mono" disabled />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-[12px]">展示名称</Label>
+                        <Input
+                          value={metaName}
+                          onChange={(e) => setMetaName(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-[12px]">服务说明</Label>
+                      <Input
+                        value={metaDesc}
+                        onChange={(e) => setMetaDesc(e.target.value)}
+                      />
+                    </div>
+                    {workspace.endpoints.length > 1 && (
+                      <div className="border-t pt-3">
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={async () => {
+                            if (
+                              !(await askConfirm({
+                                title: "删除端点",
+                                description: `确认删除端点「${ep.name}」？`,
+                                confirmLabel: "删除",
+                                destructive: true,
+                              }))
+                            )
+                              return;
+                            dispatch({
+                              type: "DELETE_ENDPOINT",
+                              endpointId: ep.id,
+                            });
+                            if (!production)
+                              toast.info(`已删除端点「${ep.name}」`);
+                          }}
+                        >
+                          <Trash2 />
+                          删除此端点
+                        </Button>
+                      </div>
+                    )}
+                  </section>
+                </TabsContent>
+
+                {/* Tab 3: MCP Apps Binding */}
+                {production && (
+                  <TabsContent value="apps" className="space-y-4 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[13.5px] font-semibold tabular-nums">
+                          MCP Apps 绑定 ({ep.appIds.length})
+                        </div>
+                        <p className="text-[12px] text-muted-foreground">
+                          每个已授权工具可选一个展示应用（图表或表格）；未配置时仅返回结构化数据。
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          dispatch({ type: "SET_PAGE", page: "apps" })
+                        }
+                      >
+                        管理应用
+                      </Button>
+                    </div>
+
+                    <div className="space-y-1.5 rounded-lg border bg-muted/15 px-3.5 py-3">
+                      <Label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
+                        <Checkbox
+                          checked={!!ep.chartExport}
+                          onCheckedChange={async (v) => {
+                            try {
+                              await api.updateEndpoint(workspace.id, ep.id, {
+                                chartExport: v === true,
+                              });
+                              await refreshWorkspace(workspace.id);
+                              toast.success("发布后生效");
+                            } catch (err) {
+                              toast.error(String(err));
+                            }
+                          }}
+                        />
+                        允许导出数据库名、SQL 和图表配置（发布后生效）
+                      </Label>
+                      {ep.chartExport && (
+                        <p className="pl-6 text-[12px] text-muted-foreground">
+                          导出的是不含租户条件的原始业务 SQL，下游重跑须自行附加租户过滤。
+                        </p>
+                      )}
+                    </div>
+
+                    {ep.prebuiltToolKeys.some(k=>k.endsWith(":execute_sql")) && (
+                      <div className="space-y-1 rounded-lg border p-3 text-xs">
+                        <p className="font-medium">动态 SQL 图表 · 随查询工具启用</p>
+                        <p className="text-muted-foreground">Agent 可传入 chart 指定图形和结果列，省略时展示表格。无需预先绑定固定图表。</p>
+                        <code className="block break-all">{JSON.stringify({chart:{kind:"bar",x:"name",y:["total"]}})}</code>
+                      </div>
+                    )}
+                    {ep.toolIds.some((id) => workspace.tools.find((t) => t.id === id)?.kind === "sql") && (
+                      <div className="space-y-1 rounded-lg border bg-muted/15 p-3 text-xs">
+                        <p className="font-medium">SQL 工具灵活图表 · 已自动启用</p>
+                        <p className="text-muted-foreground">
+                          所有 SQL 工具默认支持传入 <code className="font-mono">chart</code> 指定图形与字段，并在对话气泡内切换兼容图型；下方预设仅用于固定默认视图、字段别名与分页。
+                        </p>
+                      </div>
+                    )}
+                    {!ep.toolIds.length && !ep.prebuiltToolKeys.length ? (
+                      <p className="rounded-lg border border-dashed py-10 text-center text-[12.5px] text-muted-foreground">
+                        请先在「工具授权」中勾选工具，再为工具绑定随端点发布的 MCP App。
+                      </p>
+                    ) : (
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {ep.toolIds.map((id) => {
+                          const choices = (workspace.charts ?? []).filter(
+                            (c) => c.toolId === id,
+                          );
+                          if (!choices.length) return null;
+                          const others = ep.appIds.filter(
+                            (a) => !choices.some((c) => c.id === a),
+                          );
+                          return (
+                            <div
+                              key={id}
+                              className="space-y-1.5 rounded-lg border bg-card p-3"
+                            >
+                              <Label
+                                htmlFor={"app-" + id}
+                                className="block truncate font-mono text-[12px]"
+                              >
+                                {workspace.tools.find((t) => t.id === id)?.name}
+                              </Label>
+                              <Select
+                                value={
+                                  choices.find((c) => ep.appIds.includes(c.id))
+                                    ?.id ?? "__data__"
+                                }
+                                onValueChange={async (value) => {
+                                  try {
+                                    await api.updateEndpoint(
+                                      workspace.id,
+                                      ep.id,
+                                      {
+                                        appIds:
+                                          value === "__data__"
+                                            ? others
+                                            : [...others, value],
+                                      },
+                                    );
+                                    await refreshWorkspace(workspace.id);
+                                    toast.success("已更新应用绑定，发布后生效");
+                                  } catch (err) {
+                                    toast.error(String(err));
+                                  }
                                 }}
                               >
-                                吊销
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                      {!ep.tokens.length && (
-                        <TableRow>
-                          <TableCell colSpan={4} className="py-6 text-center text-[12px] text-muted-foreground">
-                            尚未签发访问凭据
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </TabsContent>
-            </Tabs>
-          </section>
-        ) : (
-          <div className="flex items-center justify-center rounded-xl border bg-card p-12 text-[13px] text-muted-foreground">
-            请新建或选择一个端点
-          </div>
-        )}
-
-        {/* Right: Access Info + Publish Snapshots */}
-        <aside className="space-y-4">
-          {ep && (
-            <section className="space-y-3 rounded-xl border bg-card p-4">
-              <div className="text-[13px] font-semibold">接入信息</div>
-              <div className="flex items-center gap-1.5 rounded-lg border bg-muted/30 px-2.5 py-1.5">
-                <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{url}</code>
-                <Button variant="surface" size="fit"
-                  onClick={() => copyText(url, "端点地址")}
-                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  title="复制地址"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-
-              <Tabs value={clientTab} onValueChange={(v) => setClientTab(v as typeof clientTab)}>
-                <TabsList className="grid h-7 w-full grid-cols-4">
-                  <TabsTrigger value="cursor" className="px-1 text-[11px]">Cursor</TabsTrigger>
-                  <TabsTrigger value="claude" className="px-1 text-[11px]">Claude</TabsTrigger>
-                  <TabsTrigger value="adk" className="px-1 text-[11px]">ADK</TabsTrigger>
-                  <TabsTrigger value="langgraph" className="px-1 text-[11px]">LangGraph</TabsTrigger>
-                </TabsList>
-              </Tabs>
-              <pre className="max-h-40 overflow-auto rounded-lg border bg-muted/25 p-2.5 font-mono text-[12px] leading-relaxed">
-                {clientSnippets[clientTab]}
-              </pre>
-              <CopyButton text={clientSnippets[clientTab]} label="复制接入配置" size="xs" />
-
-              {totalToolCount > 0 && (
-                <div className="space-y-1.5 border-t pt-3">
-                  <div className="text-[12px] font-medium text-muted-foreground">
-                    已授权工具 · {totalToolCount}
-                  </div>
-                  <div className="flex max-h-48 flex-wrap gap-1 overflow-y-auto">
-                    {ep.toolIds.map((tid) => {
-                      const t = workspace.tools.find((x) => x.id === tid);
-                      if (!t) return null;
-                      return (
-                        <Badge key={tid} variant="secondary" className="gap-1 pr-1 font-normal">
-                          <span className="max-w-36 truncate">{t.name}</span>
-                          <Button variant="surface" size="fit"
-                            onClick={() =>
-                              dispatch({ type: "TOGGLE_ENDPOINT_TOOL", endpointId: ep.id, toolId: tid })
-                            }
-                            aria-label={`移除 ${t.name}`}
-                          >
-                            <X className="h-2.5 w-2.5" />
-                          </Button>
-                        </Badge>
-                      );
-                    })}
-                    {ep.prebuiltToolKeys.map((pkey) => {
-                      const [connId, baseKey] = pkey.split("::");
-                      const p = PREBUILT_TOOL_OPTIONS.find((x) => x.key === baseKey);
-                      if (!p) return null;
-                      const conn = workspace.connections.find((c) => c.id === connId);
-                      const db = p.requiresDatabase
-                        ? conn?.database || (conn?.kind === "duckdb" ? conn.schema || "main" : "")
-                        : undefined;
-                      const label = `${p.name}${conn ? " · " + conn.name : ""}${p.requiresDatabase && db ? " / " + db : ""}`;
-                      return (
-                        <Badge key={pkey} variant="outline" className="gap-1 pr-1 font-normal">
-                          <span className="max-w-64 truncate" title={label}>{label}</span>
-                          <Button variant="surface" size="fit"
-                            onClick={() =>
-                              dispatch({ type: "TOGGLE_ENDPOINT_PREBUILT", endpointId: ep.id, key: pkey })
-                            }
-                            aria-label={`移除 ${p.name}`}
-                          >
-                            <X className="h-2.5 w-2.5" />
-                          </Button>
-                        </Badge>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Publish */}
-          <section className="space-y-3 rounded-xl border bg-card p-4">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-1.5 text-[13px] font-semibold">
-                <Rocket className="h-3.5 w-3.5" />
-                发布不可变快照
-              </div>
-              <p className="text-[12px] text-muted-foreground">
-                {production
-                ? `当前有 ${draftOrModCount} 个草稿/修改工具；发布将固定工具版本、参数契约与数据资产版本，并立即切换新会话运行时。`
-                : `当前有 ${draftOrModCount} 个草稿/修改工具；发布前客户端继续使用旧快照。`}
-              </p>
-            </div>
-            {protectedEndpoints.length>0&&<div className="space-y-2 rounded-lg bg-muted/40 p-3 text-xs">
-              <div className="font-medium">租户隔离检查 · {protectedEndpoints.length} 个端点</div>
-              {protectedEndpoints.map(e=><div key={e.id} className="break-all">{e.name}<div className="text-muted-foreground font-mono">{mappingSummary(e)}</div></div>)}
-              <p className="leading-5 text-muted-foreground">发布时检查身份映射和关联表，检查失败将保留当前版本。</p>
-            </div>}
-            <Input
-              value={releaseNote}
-              onChange={(e) => setReleaseNote(e.target.value)}
-              placeholder="填写本次发布说明"
-            />
-            <Button
-              size="sm"
-              className="w-full"
-              disabled={publishing || !canPublish}
-              onClick={async () => {
-                if (publishing) return;
-                const summary = releaseNote.trim() || "手动发布更新";
-                if (
-                  production &&
-                  !(await askConfirm({
-                    title: "发布新快照",
-                    description: `• 影响端点：${workspace.endpoints.length} 个\n• 已授权工具总数：${totalAuthTools} 个\n• 草稿/待发布修改工具：${draftOrModCount} 个\n${protectedEndpoints.map(e=>`• ${e.name}：${mappingSummary(e)}\n`).join("")}• 发布说明：${summary}\n\n发布后新会话将立即切换到此不可变快照。`,
-                    confirmLabel: "确认发布",
-                  }))
-                ) {
-                  return;
-                }
-                setPublishing(true);
-                try {
-                  dispatch({ type: "PUBLISH_RELEASE", summary });
-                  if (!production) toast.success("已发布本地模拟版本");
-                } finally {
-                  window.setTimeout(() => setPublishing(false), 600);
-                }
-              }}
-            >
-              <ShieldCheck />
-              {publishing ? "发布中…" : "发布新版本"}
-            </Button>
-          </section>
-
-          {/* Releases */}
-          <section className="space-y-2.5 rounded-xl border bg-card p-4">
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold">
-              <History className="h-3.5 w-3.5" />
-              历史版本与回滚
-            </div>
-            <div className="space-y-2">
-              {workspace.releases.length === 0 && (
-                <p className="py-2 text-[12px] text-muted-foreground">暂无已发布版本</p>
-              )}
-              {workspace.releases.map((r) => (
-                <div key={r.id} className="space-y-1 rounded-lg border p-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold">{r.version}</span>
-                    {r.isCurrent ? (
-                      <Badge>当前线上</Badge>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={async () => {
-                          if (!production && !r.snapshot) return toast.info("历史演示版本无数据快照");
-                          if (!(await askConfirm({ title: "回滚版本快照", description: "回滚将恢复当时的工具、端点与视图配置，确认继续？", confirmLabel: "确认回滚", destructive: true }))) return;
-                          dispatch({ type: "ROLLBACK_RELEASE", releaseId: r.id });
-                          if (!production) toast.info(`已回滚至快照 ${r.version}`);
-                        }}
-                      >
-                        <RotateCcw />
-                        回滚
-                      </Button>
+                                <SelectTrigger
+                                  id={"app-" + id}
+                                  className="w-full min-w-0"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__data__">默认表格 · 可切灵活图表</SelectItem>
+                                  {choices.map((c) => (
+                                    <SelectItem key={c.id} value={c.id}>
+                                      {c.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
-                  </div>
-                  <p className="text-[12px] text-muted-foreground">{r.summary}</p>
-                  <div className="text-[12px] text-muted-foreground tabular-nums">
-                    {r.author} · {r.createdAt} · {r.toolCount} 工具
-                  </div>
-                </div>
-              ))}
+                  </TabsContent>
+                )}
+              </Tabs>
+            </section>
+          ) : (
+            <div className="flex items-center justify-center rounded-xl border bg-card p-12 text-[13px] text-muted-foreground">
+              请新建或选择一个端点
             </div>
-          </section>
-        </aside>
-      </div>
+          )}
+        </div>
       )}
+
+      {/* Publish Release Dialog */}
+      <Dialog open={publishOpen} onOpenChange={setPublishOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Rocket className="h-4 w-4" />
+              发布不可变快照
+            </DialogTitle>
+            <DialogDescription>
+              {production
+                ? "发布将固定当前所有端点的工具版本、参数契约与数据资产版本，并立即切换新会话运行时。"
+                : "发布前客户端将继续使用旧快照。"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="grid grid-cols-3 gap-2 rounded-lg border bg-muted/20 p-3 text-center">
+              <div>
+                <div className="text-[11.5px] text-muted-foreground">
+                  影响端点
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                  {workspace.endpoints.length}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11.5px] text-muted-foreground">
+                  授权工具总数
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                  {totalAuthTools}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11.5px] text-muted-foreground">
+                  草稿 / 待发布修改
+                </div>
+                <div className="mt-0.5 text-[15px] font-semibold tabular-nums">
+                  {draftOrModCount}
+                </div>
+              </div>
+            </div>
+
+            {protectedEndpoints.length > 0 && (
+              <div className="space-y-1.5 rounded-lg border bg-muted/25 p-3 text-[12px]">
+                <div className="font-medium">
+                  租户隔离校验 · {protectedEndpoints.length} 个端点
+                </div>
+                {protectedEndpoints.map((e) => (
+                  <div
+                    key={e.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span>{e.name}</span>
+                    <span className="font-mono text-[11.5px] text-muted-foreground">
+                      {mappingSummary(e)}
+                    </span>
+                  </div>
+                ))}
+                <p className="pt-1 text-[11.5px] text-muted-foreground">
+                  发布时会检查签名密钥、身份映射与关联表字段；检查失败将保留当前线上版本。
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="release-summary" className="text-[12px]">
+                发布说明
+              </Label>
+              <Input
+                id="release-summary"
+                value={releaseNote}
+                onChange={(e) => setReleaseNote(e.target.value)}
+                placeholder="填写本次发布说明"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPublishOpen(false)}>
+              取消
+            </Button>
+            <Button disabled={publishing || !canPublish} onClick={handlePublish}>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {publishing ? "发布中…" : "确认发布"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Release History Sheet */}
+      <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+        <SheetContent className="flex w-full flex-col gap-4 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2">
+              <History className="h-4 w-4" />
+              历史版本与回滚
+            </SheetTitle>
+            <SheetDescription>
+              查看当前工作空间的不可变发布快照，必要时可一键回滚到历史版本。
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-4">
+            {workspace.releases.length === 0 && (
+              <p className="py-6 text-center text-[12.5px] text-muted-foreground">
+                暂无已发布版本
+              </p>
+            )}
+            {workspace.releases.map((r) => (
+              <div key={r.id} className="space-y-1.5 rounded-lg border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[13px] font-semibold tabular-nums">
+                    {r.version}
+                  </span>
+                  {r.isCurrent ? (
+                    <Badge>当前线上</Badge>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={async () => {
+                        if (!production && !r.snapshot) {
+                          toast.info("历史演示版本无数据快照");
+                          return;
+                        }
+                        if (
+                          !(await askConfirm({
+                            title: "回滚版本快照",
+                            description:
+                              "回滚将恢复当时的工具、端点与视图配置，确认继续？",
+                            confirmLabel: "确认回滚",
+                            destructive: true,
+                          }))
+                        )
+                          return;
+                        dispatch({ type: "ROLLBACK_RELEASE", releaseId: r.id });
+                        if (!production)
+                          toast.info(`已回滚至快照 ${r.version}`);
+                      }}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      回滚
+                    </Button>
+                  )}
+                </div>
+                <p className="text-[12.5px] text-muted-foreground">
+                  {r.summary}
+                </p>
+                <div className="text-[11.5px] text-muted-foreground tabular-nums">
+                  {r.author} · {r.createdAt} · {r.toolCount} 个工具
+                </div>
+              </div>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* Create Endpoint Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>新建 MCP 端点分组</DialogTitle>
-            <DialogDescription>为不同 Agent 或业务场景创建独立端点与工具白名单。</DialogDescription>
+            <DialogDescription>
+              为不同 Agent 或业务场景创建独立端点与工具白名单。
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
             <div className="space-y-1.5">
               <Label className="text-[12px]">端点标识（Slug）</Label>
               <Input
+                className="font-mono"
                 value={newSlug}
                 onChange={(e) => setNewSlug(e.target.value)}
                 placeholder="如 inventory-ro"

@@ -29,6 +29,15 @@ h3{margin:0;font-size:14.5px;font-weight:600;line-height:1.4;letter-spacing:-.01
 .seg button:hover{color:var(--fg)}
 .seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .seg button[aria-pressed="true"]{background:var(--active-bg);color:var(--fg);box-shadow:var(--active-shadow)}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.toolbar[hidden]{display:none}
+.kind-list{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.kind-list button{appearance:none;border:1px solid var(--border);background:transparent;color:var(--fg-muted);font:inherit;font-size:11.5px;font-weight:500;line-height:1;padding:4px 9px;border-radius:999px;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.kind-list button:hover{color:var(--fg);border-color:var(--fg-muted)}
+.kind-list button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.kind-list button[aria-pressed="true"]{background:var(--notice-bg);color:var(--notice-fg);border-color:transparent}
+.metric-sel{appearance:auto;border:1px solid var(--border);background:var(--active-bg);color:var(--fg);font:inherit;font-size:11.5px;border-radius:6px;padding:3px 6px;max-width:160px}
+.metric-sel[hidden]{display:none}
 #plot{width:100%;height:290px;overflow:auto;background:transparent}
 #plot.is-gauge{height:230px}
 #plot.is-kpi{height:auto;min-height:112px}
@@ -121,7 +130,7 @@ func (s *Server) attachChartForTool(server *mcp.Server, tool *mcp.Tool, c model.
 			return nil, err
 		}
 		title := html.EscapeString(c.Name)
-		page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><span class="meta" id="meta" hidden></span><span class="badge" id="notice" hidden></span></div><div class="seg" id="view-switch" role="group" aria-label="View switch" hidden><button type="button" data-mode="chart" aria-pressed="true">Chart</button><button type="button" data-mode="table" aria-pressed="false">Table</button></div></header><div id="plot" class="is-empty">Waiting for tool result…</div><footer class="pager" id="pager" hidden></footer></main><script type="application/json" id="config">` + string(cfg) + `</script><script type="application/json" id="runtime">` + string(rtJSON) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
+		page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + `</title><style>` + mcpAppStyles + `</style></head><body><main class="app"><header class="head"><div class="title-wrap"><h3></h3><span class="meta" id="meta" hidden></span><span class="badge" id="notice" hidden></span></div><div class="seg" id="view-switch" role="group" aria-label="View switch" hidden><button type="button" data-mode="chart" aria-pressed="true">Chart</button><button type="button" data-mode="table" aria-pressed="false">Table</button></div></header><div class="toolbar" id="kind-bar" hidden><div class="kind-list" id="kind-switch" role="group" aria-label="Chart type"></div><select class="metric-sel" id="metric-select" aria-label="Metric" hidden></select></div><div id="plot" class="is-empty">Waiting for tool result…</div><footer class="pager" id="pager" hidden></footer></main><script type="application/json" id="config">` + string(cfg) + `</script><script type="application/json" id="runtime">` + string(rtJSON) + `</script><script>` + strings.ReplaceAll(string(js), "</script", `<\/script`) + `</script></body></html>`
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: mime, Text: page, Meta: mcp.Meta{"ui": map[string]any{"prefersBorder": true}, "openai/widgetDescription": chartDescription(c)}}}}, nil
 	})
 }

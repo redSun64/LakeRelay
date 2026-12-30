@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -30,6 +31,7 @@ type mcpReqCtx struct {
 	actor        string
 	tenant       string
 	toolVersions []model.ToolVersion
+	prebuilt     prebuiltGroups
 }
 
 type mcpReqCtxKey struct{}
@@ -78,6 +80,8 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := "mcp-anonymous"
+	var liveEp model.Endpoint
+	hasLiveEp := false
 	if s.identity != nil || target.AuthMode != "none" {
 		token := bearerToken(r)
 		if token == "" {
@@ -93,12 +97,31 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "forbidden", "令牌不属于该端点")
 			return
 		}
+		liveEp = ep
+		hasLiveEp = true
 		s.store.TouchEndpointToken(r.Context(), tok.ID)
 		actor = "endpoint-token:" + tok.Prefix
 	}
-	if len(target.PrebuiltToolKeys) > 0 {
-		writeError(w, http.StatusNotImplemented, "unsupported", "预置工具包将在二期开放")
+	if !hasLiveEp {
+		ep, err := s.store.GetEndpoint(r.Context(), ws.ID, target.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "读取端点配置失败")
+			return
+		}
+		liveEp = ep
+	}
+	groups, err := s.prebuiltGroups(r.Context(), ws.ID, target.AuthMode, target.PrebuiltToolKeys)
+	if err != nil {
+		writeError(w, 409, "prebuilt_invalid", err.Error())
 		return
+	}
+	for _, group := range groups {
+		for _, conn := range group {
+			if target.PrebuiltBindings[conn.ID] != prebuiltBinding(conn) {
+				writeError(w, 409, "prebuilt_changed", "预置工具绑定的数据源已变化，请重新发布")
+				return
+			}
+		}
 	}
 	toolVersions := make([]model.ToolVersion, 0, len(snap.ToolVersions))
 	for _, toolID := range target.ToolIDs {
@@ -113,11 +136,21 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		toolVersions = append(toolVersions, tv)
 	}
-	ctx := context.WithValue(r.Context(), mcpReqCtxKey{}, &mcpReqCtx{ws: ws, release: rel, endpoint: *target, actor: actor, tenant: verifiedTenant(r, *target), toolVersions: toolVersions})
+	tenantKey := ""
+	if m, merr := target.TenantMapping.Normalize(target.AuthMode); merr == nil && m.Mode != "fixed" {
+		key, _, kerr := s.resolveIdentitySecret(liveEp)
+		if kerr != nil {
+			slog.Error("failed to resolve endpoint identity secret", "workspace", ws.ID, "endpoint", target.Slug, "error", kerr)
+			writeError(w, http.StatusInternalServerError, "secret_error", "读取端点签名密钥失败")
+			return
+		}
+		tenantKey = key
+	}
+	ctx := context.WithValue(r.Context(), mcpReqCtxKey{}, &mcpReqCtx{prebuilt: groups, ws: ws, release: rel, endpoint: *target, actor: actor, tenant: verifiedTenantWithKey(r, *target, tenantKey), toolVersions: toolVersions})
 	s.mcpHTTP.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func inputSchemaForParams(params []model.ToolParam) json.RawMessage {
+func inputSchemaForParams(params []model.ToolParam, allowChart bool) json.RawMessage {
 	props := map[string]any{}
 	required := []string{}
 	for _, p := range params {
@@ -156,6 +189,9 @@ func inputSchemaForParams(params []model.ToolParam) json.RawMessage {
 			required = append(required, p.Name)
 		}
 	}
+	if allowChart && !hasToolParam(params, "chart") {
+		props["chart"] = chartSchemaProperty()
+	}
 	schema := map[string]any{"type": "object", "properties": props}
 	if len(required) > 0 {
 		schema["required"] = required
@@ -170,15 +206,19 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 		return nil
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "LakeRelay", Version: s.cfg.Version}, nil)
+	s.addPrebuilt(server, mc)
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
-		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params)}
+		allowChart := tv.Kind == "sql" && !hasToolParam(tv.Params, "chart")
+		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params, allowChart)}
 		if tv.Kind == "sql" {
 			openWorld := false
 			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &openWorld}
 		}
 		if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
 			s.attachChartForTool(server, tool, chart, mc.release.ID, tv)
+		} else if tv.Kind == "sql" {
+			s.attachChartForTool(server, tool, model.Chart{ID: "dynamic-" + tv.ToolID, Kind: "table", Name: tv.Name}, mc.release.ID, tv)
 		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, mc, tv, req)
@@ -197,12 +237,30 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 			return toolError("调用参数应为 JSON 对象: " + err.Error()), nil
 		}
 	}
+	var baseChart *model.Chart
+	if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
+		c := chart
+		baseChart = &c
+	}
+	var reqChart *chartOverride
+	if tv.Kind == "sql" && !hasToolParam(tv.Params, "chart") {
+		if rawChart, ok := input["chart"]; ok {
+			delete(input, "chart")
+			if rawChart != nil {
+				parsed, perr := parseChartInput(rawChart)
+				if perr != nil {
+					return toolError(perr.Error()), nil
+				}
+				reqChart = parsed
+			}
+		}
+	}
 	pins := make([]model.AssetPin, 0, len(tv.Assets))
 	for _, a := range tv.Assets {
 		pins = append(pins, model.AssetPin{AssetID: a.AssetID, Name: a.Name, Schema: a.Schema, Version: a.Version, VersionID: a.VersionID, Path: a.Path, Files: a.Files, Columns: a.Columns, DuckLake: a.DuckLake})
 	}
 	cfg := toolPayload{
-		ID: tv.ToolID, Name: tv.Name, Description: tv.Description, SourceMode: tv.SourceMode, ConnectionID: tv.ConnectionID,
+		DatabaseGrants: tv.DatabaseGrants, ID: tv.ToolID, Name: tv.Name, Description: tv.Description, SourceMode: tv.SourceMode, ConnectionID: tv.ConnectionID,
 		Dialect: tv.Dialect, Kind: tv.Kind, Content: tv.Content, Params: tv.Params, OutputConfig: tv.OutputConfig,
 	}
 	res, err := s.executeToolConfig(direct.WithMCPTenant(ctx, mc.tenant), mc.ws.ID, pins, cfg, input)
@@ -215,6 +273,16 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		s.audit(mc.ws.ID, "mcp", "error", mc.actor, "mcp_tool_call_failed", tv.Name, dur, "端点 "+mc.endpoint.Slug+" 调用失败: "+err.Error())
 		return toolError(err.Error()), nil
 	}
+	var effectiveChart *model.Chart
+	if baseChart != nil || tv.Kind == "sql" {
+		resolved, cerr := resolveEffectiveChart(baseChart, reqChart, res.Columns, tv.Name)
+		if cerr != nil {
+			s.recordToolRun(ctx, mc.ws.ID, mc.actor, tv.ToolID, tv.Name, "failed", len(res.Rows), dur, cerr.Error())
+			s.audit(mc.ws.ID, "mcp", "error", mc.actor, "mcp_tool_chart_error", tv.Name, dur, cerr.Error())
+			return toolError(cerr.Error()), nil
+		}
+		effectiveChart = &resolved
+	}
 	s.store.IncrementToolCall(ctx, tv.ToolID, float64(dur))
 	s.store.IncrementEndpointCall(ctx, mc.endpoint.ID, float64(dur))
 	s.recordToolRun(ctx, mc.ws.ID, mc.actor, tv.ToolID, tv.Name, "success", len(res.Rows), dur, "")
@@ -224,18 +292,21 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		"tool": tv.Name, "columns": res.Columns, "rows": res.Rows, "rowCount": res.RowCount,
 		"truncated": res.Truncated, "durationMs": dur, "version": mc.release.Version,
 	}
-	b, _ := json.Marshal(out)
 	var meta mcp.Meta
-	if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok && mc.endpoint.ChartExport && res.Database != "" {
-		// Intentionally export the pre-isolation business SQL (without injecting a single
-		// tenant's ID into a reusable chart definition). Downstream callers re-executing
-		// this SQL MUST apply their own tenant filtering.
-		export := map[string]any{"database": res.Database, "sql": res.RenderedSQL}
-		if opt := buildChartExportOption(chart, res.Rows); opt != nil {
-			export["option"] = opt
+	if effectiveChart != nil {
+		out["chart"] = *effectiveChart
+		if mc.endpoint.ChartExport && res.Database != "" {
+			// Intentionally export the pre-isolation business SQL (without injecting a single
+			// tenant's ID into a reusable chart definition). Downstream callers re-executing
+			// this SQL MUST apply their own tenant filtering.
+			export := map[string]any{"database": res.Database, "sql": res.RenderedSQL}
+			if opt := buildChartExportOption(*effectiveChart, res.Rows); opt != nil {
+				export["option"] = opt
+			}
+			meta = mcp.Meta{"chartExport": export}
 		}
-		meta = mcp.Meta{"chartExport": export}
 	}
+	b, _ := json.Marshal(out)
 	var structured any
 	_ = json.Unmarshal(b, &structured)
 	return &mcp.CallToolResult{
@@ -251,7 +322,7 @@ func toolError(msg string) *mcp.CallToolResult {
 	}
 }
 
-func verifiedTenant(r *http.Request, ep model.ReleaseEndpoint) string {
+func verifiedTenantWithKey(r *http.Request, ep model.ReleaseEndpoint, key string) string {
 	m, err := ep.TenantMapping.Normalize(ep.AuthMode)
 	if err != nil {
 		return ""
@@ -259,23 +330,27 @@ func verifiedTenant(r *http.Request, ep model.ReleaseEndpoint) string {
 	if m.Mode == "fixed" {
 		return m.FixedTenant
 	}
-	return verifyMappedTenant(r, time.Now().Unix(), m)
-
+	return verifyMappedTenantWithKey(r, time.Now().Unix(), m, key)
 }
+
 func verifyTenantAt(r *http.Request, now int64) string {
 	m, _ := (model.TenantMapping{}).Normalize("token")
 	return verifyMappedTenant(r, now, m)
 }
+
+func verifyMappedTenant(r *http.Request, now int64, m model.TenantMapping) string {
+	return verifyMappedTenantWithKey(r, now, m, os.Getenv("ADS_MCP_IDENTITY_SECRET"))
+}
+
 // Signature header format: "<unix-seconds>.<userId>.<hmac-sha256-hex>".
 // Note: parts[1] is the authenticated userId, NOT a single-use nonce, so concurrent
 // calls from the same user legitimately reuse it within the timestamp window.
 // Replay protection relies on HTTPS transport plus the [-90s, +10s] clock window;
 // strict single-use replay rejection requires adding a random nonce to the protocol.
-func verifyMappedTenant(r *http.Request, now int64, m model.TenantMapping) string {
+func verifyMappedTenantWithKey(r *http.Request, now int64, m model.TenantMapping, key string) string {
 	if len(r.Header.Values(m.TenantHeader)) != 1 || len(r.Header.Values(m.SignatureHeader)) != 1 {
 		return ""
 	}
-	key := os.Getenv("ADS_MCP_IDENTITY_SECRET")
 	tenant := r.Header.Get(m.TenantHeader)
 	parts := strings.Split(r.Header.Get(m.SignatureHeader), ".")
 	if len(key) < 32 || len(parts) != 3 || tenant == "" || parts[1] == "" {

@@ -24,36 +24,38 @@ var openapiYAML []byte
 var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type builtinConnection struct {
+	ProfileID            string             `json:"profileId,omitempty"`
+	ProfileName          string             `json:"profileName,omitempty"`
 	TenantPolicy         model.TenantPolicy `json:"tenantPolicy"`
 	ID                   string             `json:"id"`
-	Name                 string `json:"name"`
-	Role                 string `json:"role"`
-	Kind                 string `json:"kind"`
-	Family               string `json:"family,omitempty"`
-	Dialect              string `json:"dialect"`
-	EndpointLabel        string `json:"endpointLabel"`
-	Host                 string `json:"host,omitempty"`
-	Port                 int    `json:"port,omitempty"`
-	Database             string `json:"database"`
-	Schema               string `json:"schema"`
-	Username             string `json:"username,omitempty"`
-	SecretRef            string `json:"secretRef,omitempty"`
-	HasPassword          bool   `json:"hasPassword,omitempty"`
-	Purpose              string `json:"purpose,omitempty"`
-	SSLMode              string `json:"sslMode,omitempty"`
-	QueryTimeoutSec      int    `json:"queryTimeoutSec,omitempty"`
-	PoolSize             int    `json:"poolSize,omitempty"`
-	Revision             int    `json:"revision,omitempty"`
-	StatusMessage        string `json:"statusMessage,omitempty"`
-	Status               string `json:"status"`
-	CDCSupported         bool   `json:"cdcSupported"`
-	ReadOnly             bool   `json:"readOnly"`
-	AllowDirectQuery     bool   `json:"allowDirectQuery"`
-	AllowSync            bool   `json:"allowSync"`
-	IsDefaultDestination bool   `json:"isDefaultDestination"`
-	TierLabel            string `json:"tierLabel"`
-	LastCheckedAt        string `json:"lastCheckedAt"`
-	Tables               []any  `json:"tables"`
+	Name                 string             `json:"name"`
+	Role                 string             `json:"role"`
+	Kind                 string             `json:"kind"`
+	Family               string             `json:"family,omitempty"`
+	Dialect              string             `json:"dialect"`
+	EndpointLabel        string             `json:"endpointLabel"`
+	Host                 string             `json:"host,omitempty"`
+	Port                 int                `json:"port,omitempty"`
+	Database             string             `json:"database"`
+	Schema               string             `json:"schema"`
+	Username             string             `json:"username,omitempty"`
+	SecretRef            string             `json:"secretRef,omitempty"`
+	HasPassword          bool               `json:"hasPassword,omitempty"`
+	Purpose              string             `json:"purpose,omitempty"`
+	SSLMode              string             `json:"sslMode,omitempty"`
+	QueryTimeoutSec      int                `json:"queryTimeoutSec,omitempty"`
+	PoolSize             int                `json:"poolSize,omitempty"`
+	Revision             int                `json:"revision,omitempty"`
+	StatusMessage        string             `json:"statusMessage,omitempty"`
+	Status               string             `json:"status"`
+	CDCSupported         bool               `json:"cdcSupported"`
+	ReadOnly             bool               `json:"readOnly"`
+	AllowDirectQuery     bool               `json:"allowDirectQuery"`
+	AllowSync            bool               `json:"allowSync"`
+	IsDefaultDestination bool               `json:"isDefaultDestination"`
+	TierLabel            string             `json:"tierLabel"`
+	LastCheckedAt        string             `json:"lastCheckedAt"`
+	Tables               []any              `json:"tables"`
 }
 
 type workspaceState struct {
@@ -191,6 +193,9 @@ func (s *Server) buildWorkspaceState(r *http.Request, ws model.Workspace) (works
 	if err != nil {
 		return workspaceState{}, err
 	}
+	for i := range endpoints {
+		s.populateEndpointSecretMeta(&endpoints[i])
+	}
 	releases, err := s.store.ListReleases(ctx, ws.ID)
 	if err != nil {
 		return workspaceState{}, err
@@ -243,7 +248,7 @@ func (s *Server) buildWorkspaceState(r *http.Request, ws model.Workspace) (works
 			tables = append(tables, t)
 		}
 		connections = append(connections, builtinConnection{
-			ID: c.ID, Name: c.Name, Role: "source", Kind: c.Kind, Family: c.Family, Dialect: c.Dialect,
+			ProfileID: c.ProfileID, ProfileName: c.ProfileName, ID: c.ID, Name: c.Name, Role: "source", Kind: c.Kind, Family: c.Family, Dialect: c.Dialect,
 			EndpointLabel: c.EndpointLabel, Host: c.Host, Port: c.Port, Database: c.Database, Schema: c.Schema,
 			Username: c.Username, SecretRef: c.SecretRef, HasPassword: c.HasPassword, Purpose: c.Purpose, SSLMode: c.SSLMode,
 			QueryTimeoutSec: c.QueryTimeoutSec, PoolSize: c.PoolSize, Revision: c.Revision, StatusMessage: c.StatusMessage, Status: c.Status,
@@ -426,6 +431,7 @@ func (s *Server) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	s.pools.InvalidateWorkspace(ws.ID)
 	if s.imports != nil {
 		s.imports.purgeWorkspace(ws.ID)
 	}

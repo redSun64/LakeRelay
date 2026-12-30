@@ -62,6 +62,7 @@ export interface TableSchema {
 }
 
 export interface TenantPolicy {
+ crossDatabaseConnections?: Record<string,string>
  enabled:boolean
  defaultColumn:string
  columnAliases:string[]
@@ -69,6 +70,8 @@ export interface TenantPolicy {
  tableOverrides:Record<string,string>
 }
 export interface Connection {
+  profileId?: string;
+  profileName?: string;
  tenantPolicy?:TenantPolicy;
   id: string;
   name: string;
@@ -427,6 +430,7 @@ export interface ToolDef {
   id: string;
   name: string;
   description: string;
+  databaseGrants?: Record<string, string>;
   sourceMode: "direct" | "warehouse" | "http" | "redis";
   connectionId: string;
   dialect: SqlDialect;
@@ -504,6 +508,8 @@ export interface EndpointToken {
 export type TenantMapping = {mode:"header";tenantHeader:string;signatureHeader:string}|{mode:"fixed";fixedTenant:string}
 export interface EndpointDef {
   tenantMapping?: Partial<Record<"tenantHeader"|"signatureHeader"|"fixedTenant",string>> & {mode?:"header"|"fixed"};
+  hasIdentitySecret?: boolean;
+  identitySecretSource?: "endpoint" | "env" | "";
   id: string;
   slug: string;
   name: string;

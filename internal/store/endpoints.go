@@ -10,16 +10,17 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.chart_export, e.tenant_mapping, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at,
+const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.chart_export, e.tenant_mapping, e.identity_secret_enc, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at,
 COALESCE((SELECT r.version FROM releases r WHERE r.workspace_id = e.workspace_id AND r.is_current = 1 LIMIT 1), '')`
 
 func scanEndpoint(row interface{ Scan(...any) error }) (model.Endpoint, error) {
 	var e model.Endpoint
 	var tools, prebuilt, apps, mapping string
-	err := row.Scan(&e.ID, &e.WorkspaceID, &e.Slug, &e.Name, &e.Description, &e.AuthMode, &tools, &prebuilt, &apps, &e.ChartExport, &mapping, &e.CallsToday, &e.AvgLatencyMs, &e.CreatedAt, &e.UpdatedAt, &e.PublishedVersion)
+	err := row.Scan(&e.ID, &e.WorkspaceID, &e.Slug, &e.Name, &e.Description, &e.AuthMode, &tools, &prebuilt, &apps, &e.ChartExport, &mapping, &e.IdentitySecretEnc, &e.CallsToday, &e.AvgLatencyMs, &e.CreatedAt, &e.UpdatedAt, &e.PublishedVersion)
 	if err != nil {
 		return e, err
 	}
+	e.HasIdentitySecret = e.IdentitySecretEnc != ""
 	if err := json.Unmarshal([]byte(mapping), &e.TenantMapping); err != nil {
 		return e, err
 	}
@@ -113,15 +114,16 @@ func (s *Store) CreateEndpoint(ctx context.Context, e model.Endpoint) (model.End
 	if e.AppIDs == nil {
 		e.AppIDs = []string{}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO endpoints (id, workspace_id, slug, name, description, auth_mode, tool_ids_json, prebuilt_tool_keys_json, app_ids_json, chart_export, tenant_mapping, calls_today, avg_latency_ms, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-		e.ID, e.WorkspaceID, e.Slug, e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), e.ChartExport, commonJSON(e.TenantMapping), now, now)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO endpoints (id, workspace_id, slug, name, description, auth_mode, tool_ids_json, prebuilt_tool_keys_json, app_ids_json, chart_export, tenant_mapping, identity_secret_enc, calls_today, avg_latency_ms, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+		e.ID, e.WorkspaceID, e.Slug, e.Name, e.Description, e.AuthMode, commonJSON(e.ToolIDs), commonJSON(e.PrebuiltToolKeys), commonJSON(e.AppIDs), e.ChartExport, commonJSON(e.TenantMapping), e.IdentitySecretEnc, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return model.Endpoint{}, ErrConflict
 		}
 		return model.Endpoint{}, err
 	}
+	e.HasIdentitySecret = e.IdentitySecretEnc != ""
 	e.CreatedAt, e.UpdatedAt = now, now
 	e.Tokens, e.PublishedVersion = []model.EndpointToken{}, "未发布"
 	return e, nil
@@ -150,6 +152,18 @@ func (s *Store) UpdateEndpoint(ctx context.Context, e model.Endpoint) (model.End
 		return e, ErrNotFound
 	}
 	return s.GetEndpoint(ctx, e.WorkspaceID, e.ID)
+}
+
+func (s *Store) SetEndpointIdentitySecret(ctx context.Context, wsID, id, enc string) (model.Endpoint, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE endpoints SET identity_secret_enc=?, updated_at=? WHERE workspace_id=? AND id=?`,
+		enc, model.NowISO(), wsID, id)
+	if err != nil {
+		return model.Endpoint{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return model.Endpoint{}, ErrNotFound
+	}
+	return s.GetEndpoint(ctx, wsID, id)
 }
 
 func (s *Store) DeleteEndpoint(ctx context.Context, wsID, id string) error {

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"regexp"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/redSun64/LakeRelay/internal/direct"
 	"github.com/redSun64/LakeRelay/internal/model"
 	"github.com/redSun64/LakeRelay/internal/store"
 )
@@ -34,6 +37,9 @@ func (s *Server) handleListEndpoints(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	for i := range list {
+		s.populateEndpointSecretMeta(&list[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"endpoints": list})
 }
 
@@ -48,6 +54,7 @@ func (s *Server) handleGetEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	s.populateEndpointSecretMeta(&ep)
 	writeJSON(w, http.StatusOK, ep)
 }
 
@@ -87,8 +94,8 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 	if s.identity != nil || p.AuthMode != "none" {
 		p.AuthMode = "token"
 	}
-	if len(p.PrebuiltToolKeys) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "预置工具包将在二期开放")
+	if _, err := s.prebuiltGroups(r.Context(), ws.ID, p.AuthMode, p.PrebuiltToolKeys); err != nil {
+		writeError(w, 422, "validation_error", err.Error())
 		return
 	}
 	if err := s.checkApps(r, ws.ID, model.Endpoint{ToolIDs: p.ToolIDs, AppIDs: p.AppIDs}); err != nil {
@@ -105,7 +112,7 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ep, err := s.store.CreateEndpoint(r.Context(), model.Endpoint{
-		TenantMapping: mapping, ChartExport: p.ChartExport, ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs, AppIDs: p.AppIDs,
+		PrebuiltToolKeys: p.PrebuiltToolKeys, TenantMapping: mapping, ChartExport: p.ChartExport, ID: p.ID, WorkspaceID: ws.ID, Slug: p.Slug, Name: p.Name, Description: p.Description, AuthMode: p.AuthMode, ToolIDs: p.ToolIDs, AppIDs: p.AppIDs,
 	})
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "conflict", "端点标识已存在")
@@ -115,6 +122,7 @@ func (s *Server) handleCreateEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	s.populateEndpointSecretMeta(&ep)
 	s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "create_endpoint", ep.Slug, 0, "新建 MCP 端点 "+ep.Name)
 	writeJSON(w, http.StatusCreated, ep)
 }
@@ -132,17 +140,24 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name             *string              `json:"name"`
-		Description      *string              `json:"description"`
-		AuthMode         *string              `json:"authMode"`
-		ToolIDs          *[]string            `json:"toolIds"`
-		PrebuiltToolKeys *[]string            `json:"prebuiltToolKeys"`
-		TenantMapping    *model.TenantMapping `json:"tenantMapping"`
-		ChartExport      *bool                `json:"chartExport"`
-		AppIDs           *[]string            `json:"appIds"`
+		Name                *string              `json:"name"`
+		Description         *string              `json:"description"`
+		AuthMode            *string              `json:"authMode"`
+		ToolIDs             *[]string            `json:"toolIds"`
+		PrebuiltToolKeys    *[]string            `json:"prebuiltToolKeys"`
+		TenantMapping       *model.TenantMapping `json:"tenantMapping"`
+		IdentitySecret      *string              `json:"identitySecret"`
+		ClearIdentitySecret *bool                `json:"clearIdentitySecret"`
+		ChartExport         *bool                `json:"chartExport"`
+		AppIDs              *[]string            `json:"appIds"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "请求 JSON 非法: "+err.Error())
+		return
+	}
+	clearSecret := req.ClearIdentitySecret != nil && *req.ClearIdentitySecret
+	setSecret := req.IdentitySecret != nil && strings.TrimSpace(*req.IdentitySecret) != ""
+	if (clearSecret || setSecret) && !s.requireManage(w, r) {
 		return
 	}
 	if req.Name != nil {
@@ -173,8 +188,11 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		ep.ToolIDs = *req.ToolIDs
 	}
-	if req.PrebuiltToolKeys != nil && len(*req.PrebuiltToolKeys) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, "unsupported", "预置工具包将在二期开放")
+	if req.PrebuiltToolKeys != nil {
+		ep.PrebuiltToolKeys = *req.PrebuiltToolKeys
+	}
+	if _, err := s.prebuiltGroups(r.Context(), ws.ID, ep.AuthMode, ep.PrebuiltToolKeys); err != nil {
+		writeError(w, 422, "validation_error", err.Error())
 		return
 	}
 	if req.TenantMapping != nil {
@@ -186,6 +204,20 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ep.TenantMapping = mapping
+	var newSecretEnc string
+	if setSecret {
+		trimmed := strings.TrimSpace(*req.IdentitySecret)
+		if len(trimmed) < 32 {
+			writeError(w, http.StatusUnprocessableEntity, "validation_error", "签名密钥长度至少需要 32 字节")
+			return
+		}
+		enc, encErr := direct.EncryptPassword(trimmed, s.cfg.DataDir)
+		if encErr != nil {
+			writeError(w, http.StatusInternalServerError, "secret_error", "加密保存签名密钥失败: "+encErr.Error())
+			return
+		}
+		newSecretEnc = enc
+	}
 	if req.ChartExport != nil {
 		ep.ChartExport = *req.ChartExport
 	}
@@ -196,14 +228,68 @@ func (s *Server) handleUpdateEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 422, "validation_error", err.Error())
 		return
 	}
-	ep.PrebuiltToolKeys = []string{}
 
 	updated, err := s.store.UpdateEndpoint(r.Context(), ep)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	if setSecret {
+		updated, err = s.store.SetEndpointIdentitySecret(r.Context(), ws.ID, ep.ID, newSecretEnc)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "set_endpoint_identity_secret", ep.Slug, 0, "手动更新端点签名密钥")
+	} else if clearSecret {
+		updated, err = s.store.SetEndpointIdentitySecret(r.Context(), ws.ID, ep.ID, "")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		s.audit(ws.ID, "admin", "warn", principalFrom(r).Actor, "clear_endpoint_identity_secret", ep.Slug, 0, "清除端点签名密钥")
+	}
+	s.populateEndpointSecretMeta(&updated)
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleGenerateIdentitySecret(w http.ResponseWriter, r *http.Request) {
+	if !s.requireManage(w, r) {
+		return
+	}
+	ws := workspaceFrom(r)
+	ep, err := s.store.GetEndpoint(r.Context(), ws.ID, chi.URLParam(r, "endpointId"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "端点不存在")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "生成随机密钥失败")
+		return
+	}
+	secret := base64.RawURLEncoding.EncodeToString(buf)
+	enc, err := direct.EncryptPassword(secret, s.cfg.DataDir)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "secret_error", "加密保存签名密钥失败: "+err.Error())
+		return
+	}
+	updated, err := s.store.SetEndpointIdentitySecret(r.Context(), ws.ID, ep.ID, enc)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	s.populateEndpointSecretMeta(&updated)
+	s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "rotate_endpoint_identity_secret", ep.Slug, 0, "生成/轮换端点签名密钥")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret":   secret,
+		"endpoint": updated,
+		"note":     "签名密钥仅返回一次，请立即复制到调用方（MCP 客户端）配置中",
+	})
 }
 
 func (s *Server) handleDeleteEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +384,7 @@ func (s *Server) handleCreateRelease(w http.ResponseWriter, r *http.Request) {
 	totalTools := 0
 	seenTools := map[string]bool{}
 	for _, ep := range endpoints {
-		totalTools += len(ep.ToolIDs)
+		totalTools += len(ep.ToolIDs) + len(ep.PrebuiltToolKeys)
 		for _, toolID := range ep.ToolIDs {
 			if seenTools[toolID] {
 				continue

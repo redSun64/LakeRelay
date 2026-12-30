@@ -165,7 +165,7 @@ func TestBundleExportImportAppsAndRelease(t *testing.T) {
 		t.Fatalf("restored tool version mapping missing: %+v", snap.ToolVersions)
 	}
 	tv, err := env.st.GetToolVersion(ctx, tvID)
-	if err != nil || tv.WorkspaceID != dst.ID || tv.ToolID != tools[0].ID {
+	if err != nil || tv.WorkspaceID != dst.ID || tv.ToolID != tools[0].ID || tv.ConnectionID != tools[0].ConnectionID || tv.ConnectionID == conn.ID {
 		t.Fatalf("restored tool version invalid: %+v err=%v", tv, err)
 	}
 }

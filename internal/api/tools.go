@@ -22,29 +22,30 @@ import (
 var safeIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 
 type toolPayload struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	SourceMode    string            `json:"sourceMode"`
-	ConnectionID  string            `json:"connectionId"`
-	Dialect       string            `json:"dialect"`
-	Kind          string            `json:"kind"`
-	Content       string            `json:"content"`
-	Params        []model.ToolParam `json:"params"`
-	HasApp        bool              `json:"hasApp"`
-	AppURI        string            `json:"appUri"`
-	OutputConfig  json.RawMessage   `json:"outputConfig"`
-	UIConfig      json.RawMessage   `json:"uiConfig"`
-	ReadOnlyGuard *bool             `json:"readOnlyGuard"`
-	Status        string            `json:"status"`
-	Revision      int               `json:"revision"`
-	CreatedBy     string            `json:"createdBy"`
+	DatabaseGrants map[string]string `json:"databaseGrants"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	SourceMode     string            `json:"sourceMode"`
+	ConnectionID   string            `json:"connectionId"`
+	Dialect        string            `json:"dialect"`
+	Kind           string            `json:"kind"`
+	Content        string            `json:"content"`
+	Params         []model.ToolParam `json:"params"`
+	HasApp         bool              `json:"hasApp"`
+	AppURI         string            `json:"appUri"`
+	OutputConfig   json.RawMessage   `json:"outputConfig"`
+	UIConfig       json.RawMessage   `json:"uiConfig"`
+	ReadOnlyGuard  *bool             `json:"readOnlyGuard"`
+	Status         string            `json:"status"`
+	Revision       int               `json:"revision"`
+	CreatedBy      string            `json:"createdBy"`
 }
 
 func payloadFromTool(t model.Tool) toolPayload {
 	guard := t.ReadOnlyGuard
 	return toolPayload{
-		ID: t.ID, Name: t.Name, Description: t.Description, SourceMode: t.SourceMode, ConnectionID: t.ConnectionID,
+		DatabaseGrants: t.DatabaseGrants, ID: t.ID, Name: t.Name, Description: t.Description, SourceMode: t.SourceMode, ConnectionID: t.ConnectionID,
 		Dialect: t.Dialect, Kind: t.Kind, Content: t.Content, Params: t.Params, HasApp: t.HasApp, AppURI: t.AppURI,
 		OutputConfig: t.OutputConfig, UIConfig: t.UIConfig, ReadOnlyGuard: &guard, Status: t.Status, Revision: t.Revision, CreatedBy: t.CreatedBy,
 	}
@@ -52,9 +53,15 @@ func payloadFromTool(t model.Tool) toolPayload {
 
 func toolFromPayload(p toolPayload, wsID string, existing *model.Tool) model.Tool {
 	t := model.Tool{
-		ID: p.ID, WorkspaceID: wsID, Name: strings.TrimSpace(p.Name), Description: p.Description, SourceMode: p.SourceMode,
+		DatabaseGrants: p.DatabaseGrants, ID: p.ID, WorkspaceID: wsID, Name: strings.TrimSpace(p.Name), Description: p.Description, SourceMode: p.SourceMode,
 		ConnectionID: p.ConnectionID, Dialect: p.Dialect, Kind: p.Kind, Content: p.Content, Params: p.Params, HasApp: p.HasApp,
 		AppURI: p.AppURI, OutputConfig: p.OutputConfig, UIConfig: p.UIConfig, Status: p.Status, Revision: p.Revision, CreatedBy: p.CreatedBy,
+	}
+	if t.DatabaseGrants == nil {
+		t.DatabaseGrants = map[string]string{}
+		if existing != nil && existing.ConnectionID == t.ConnectionID && existing.DatabaseGrants != nil {
+			t.DatabaseGrants = existing.DatabaseGrants
+		}
 	}
 	if t.SourceMode == "" {
 		t.SourceMode = "warehouse"
@@ -114,6 +121,17 @@ func (s *Server) validateTool(ctx context.Context, wsID string, t model.Tool) er
 		}
 		if !model.IsSupportedKind(conn.Kind) {
 			return fmt.Errorf("当前直连工具仅支持 PostgreSQL/Kingbase、MySQL/OceanBase 与 SQL Server 外部连接")
+		}
+		if t.DatabaseGrants == nil {
+			t.DatabaseGrants = map[string]string{}
+		}
+		if err = s.resolveToolScope(ctx, &conn, t.DatabaseGrants, nil); err != nil {
+			return err
+		}
+		if conn.Family == model.FamilyMySQL {
+			if err = checkReferences(t, conn); err != nil {
+				return err
+			}
 		}
 		t.Dialect = conn.Dialect
 		if t.Dialect == "" {
@@ -189,7 +207,10 @@ func (s *Server) executeToolConfig(ctx context.Context, wsID string, pins []mode
 	if cfg.SourceMode == "direct" {
 		conn, err := s.store.GetConnection(ctx, wsID, cfg.ConnectionID)
 		if err != nil {
-			return toolExecResult{}, fmt.Errorf("直连数据源不存在")
+			if errors.Is(err, store.ErrNotFound) {
+				return toolExecResult{}, fmt.Errorf("直连数据源不存在：请检查工具 %s 在当前工作空间的连接绑定并重新发布", cfg.Name)
+			}
+			return toolExecResult{}, fmt.Errorf("无法读取直连数据源")
 		}
 		if conn.Purpose != "direct" || !conn.AllowDirectQuery || conn.AllowSync {
 			return toolExecResult{}, fmt.Errorf("连接 %s 不是分析直连用途", conn.Name)
@@ -198,7 +219,12 @@ func (s *Server) executeToolConfig(ctx context.Context, wsID string, pins []mode
 		if err != nil {
 			return toolExecResult{}, err
 		}
-		res, err := direct.ExecuteDirectTool(ctx, conn, password, cfg.Name, cfg.Content, cfg.Params, input, s.cfg.DataDir)
+		if direct.IsMCPRequest(ctx) || cfg.DatabaseGrants != nil {
+			if err := s.resolveToolScope(ctx, &conn, cfg.DatabaseGrants, nil); err != nil {
+				return toolExecResult{}, err
+			}
+		}
+		res, err := s.pools.ExecuteDirectTool(ctx, conn, password, cfg.Name, cfg.Content, cfg.Params, input, s.cfg.DataDir)
 		if err != nil {
 			return toolExecResult{}, err
 		}

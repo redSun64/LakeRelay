@@ -16,6 +16,11 @@ import (
 
 type mcpTenantKey struct{}
 
+func IsMCPRequest(ctx context.Context) bool {
+	_, ok := ctx.Value(mcpTenantKey{}).(string)
+	return ok
+}
+
 func WithMCPTenant(ctx context.Context, tenant string) context.Context {
 	return context.WithValue(ctx, mcpTenantKey{}, tenant)
 }
@@ -48,15 +53,25 @@ func tenantPredicate(col model.Column, tenant string, preflight bool) (string, e
 	return fmt.Sprintf("CAST(%s AS BINARY) = X'%x'", id, tenant), nil
 }
 
+type tenantTableKey struct{ database, name string }
+
+func tableRef(c model.Connection, t *ast.TableName) tenantTableKey {
+	db := t.Schema.O
+	if db == "" {
+		db = c.Database
+	}
+	return tenantTableKey{db, t.Name.O}
+}
+
 type tenantVisitor struct {
 	c         model.Connection
 	tenant    string
 	preflight bool
-	tables    map[string]model.TableMeta
-	ctes    map[string]bool
-	seen    map[*ast.TableName]bool
-	sources []*ast.TableSource
-	err     error
+	tables    map[tenantTableKey]model.TableMeta
+	ctes      map[string]bool
+	seen      map[*ast.TableName]bool
+	sources   []*ast.TableSource
+	err       error
 }
 
 func (v *tenantVisitor) Enter(n ast.Node) (ast.Node, bool) {
@@ -85,10 +100,8 @@ func (v *tenantVisitor) Leave(n ast.Node) (ast.Node, bool) {
 func ident(x string) string { return quoteIdentFor(model.FamilyMySQL, x) }
 func (v *tenantVisitor) filter(s *ast.TableSource, t *ast.TableName) error {
 	name := t.Name.O
-	if t.Schema.O != "" && t.Schema.O != v.c.Database {
-		return fmt.Errorf("隔离查询禁止跨库")
-	}
-	table, exists := v.tables[name]
+	key := tableRef(v.c, t)
+	table, exists := v.tables[key]
 	if !exists && t.Schema.O == "" && v.ctes[name] {
 		return nil
 	}
@@ -96,6 +109,9 @@ func (v *tenantVisitor) filter(s *ast.TableSource, t *ast.TableName) error {
 		return fmt.Errorf("无法确认表 %s 的隔离规则", name)
 	}
 	p := v.c.TenantPolicy
+	if key.database != v.c.Database {
+		p = v.c.CrossDatabasePolicies[key.database]
+	}
 	if slices.Contains(p.PublicTables, name) {
 		return nil
 	}
@@ -126,7 +142,7 @@ func (v *tenantVisitor) filter(s *ast.TableSource, t *ast.TableName) error {
 	if err != nil {
 		return err
 	}
-	q := fmt.Sprintf("SELECT * FROM %s.%s WHERE %s", ident(v.c.Database), ident(name), pred)
+	q := fmt.Sprintf("SELECT * FROM %s.%s WHERE %s", ident(key.database), ident(name), pred)
 	sub, err := parser.New().ParseOneStmt(q, "", "")
 	if err != nil {
 		return err
@@ -138,10 +154,10 @@ func (v *tenantVisitor) filter(s *ast.TableSource, t *ast.TableName) error {
 	return nil
 }
 func rewriteTenantSQL(c model.Connection, tenant, sql string, lookup func([]string) ([]model.TableMeta, error)) (string, error) {
-	return rewriteTenantSQLMode(c, tenant, sql, false, lookup)
+	return rewriteTenantSQLMode(c, tenant, sql, false, func(_ string, n []string) ([]model.TableMeta, error) { return lookup(n) })
 }
 
-func rewriteTenantSQLMode(c model.Connection, tenant, sql string, preflight bool, lookup func([]string) ([]model.TableMeta, error)) (string, error) {
+func rewriteTenantSQLMode(c model.Connection, tenant, sql string, preflight bool, lookup func(string, []string) ([]model.TableMeta, error)) (string, error) {
 	if tenant == "" || c.Database == "" || strings.Contains(sql, "/*!") || strings.Contains(sql, "/*T!") {
 		return "", fmt.Errorf("缺少租户或不支持的 SQL")
 	}
@@ -154,24 +170,27 @@ func rewriteTenantSQLMode(c model.Connection, tenant, sql string, preflight bool
 	default:
 		return "", fmt.Errorf("仅支持查询")
 	}
-	v := tenantVisitor{c: c, tenant: tenant, preflight: preflight, tables: map[string]model.TableMeta{}, ctes: map[string]bool{}, seen: map[*ast.TableName]bool{}}
+	v := tenantVisitor{c: c, tenant: tenant, preflight: preflight, tables: map[tenantTableKey]model.TableMeta{}, ctes: map[string]bool{}, seen: map[*ast.TableName]bool{}}
 	if _, ok := stmt.Accept(&v); !ok || v.err != nil {
 		return "", fmt.Errorf("租户隔离失败: %v", v.err)
 	}
-	var names []string
+	groups := map[string][]string{}
 	for t := range v.seen {
-		if t.Schema.O != "" && t.Schema.O != c.Database {
-			return "", fmt.Errorf("隔离查询禁止跨库")
+		k := tableRef(c, t)
+		if k.database != c.Database && (!c.TenantPolicy.Enabled || c.TenantPolicy.CrossDatabaseConnections[k.database] == "" || !c.CrossDatabasePolicies[k.database].Enabled) {
+			return "", fmt.Errorf("隔离查询未授权跨库访问 %s", k.database)
 		}
-		names = append(names, t.Name.O)
+		groups[k.database] = append(groups[k.database], k.name)
 	}
-	tables, err := lookup(names)
-	if err != nil {
-		return "", err
-	}
-	for _, t := range tables {
-		if t.Schema == c.Database {
-			v.tables[t.Name] = t
+	for db, names := range groups {
+		tables, err := lookup(db, names)
+		if err != nil {
+			return "", err
+		}
+		for _, t := range tables {
+			if t.Schema == db {
+				v.tables[tenantTableKey{db, t.Name}] = t
+			}
 		}
 	}
 	for _, s := range v.sources {
@@ -194,7 +213,7 @@ func tenantColumns(ctx context.Context, q queryer, database string, names []stri
 	for _, name := range names {
 		args = append(args, name)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT TABLE_NAME,COLUMN_NAME,DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME IN (?"+strings.Repeat(",?", len(names)-1)+") ORDER BY BINARY TABLE_NAME,ORDINAL_POSITION", args...)
+	rows, err := q.QueryContext(ctx, "SELECT TABLE_NAME,COLUMN_NAME,DATA_TYPE FROM information_schema.COLUMNS WHERE BINARY TABLE_SCHEMA=? AND TABLE_NAME IN (?"+strings.Repeat(",?", len(names)-1)+") ORDER BY BINARY TABLE_NAME,ORDINAL_POSITION", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +237,6 @@ func CheckTenantSQL(c model.Connection, sql string, tables []model.TableMeta) er
 	if connFamily(c) != model.FamilyMySQL {
 		return fmt.Errorf("租户隔离仅支持 MySQL 直连")
 	}
-	_, err := rewriteTenantSQLMode(c, "preflight", sql, true, func([]string) ([]model.TableMeta, error) { return tables, nil })
+	_, err := rewriteTenantSQLMode(c, "preflight", sql, true, func(string, []string) ([]model.TableMeta, error) { return tables, nil })
 	return err
 }

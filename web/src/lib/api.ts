@@ -367,6 +367,11 @@ export const api = {
     }),
   checkMapping: (ws:string,id:string,mapping:unknown) =>
     request<{ok:boolean}>(`/workspaces/${encodeURIComponent(ws)}/endpoints/${encodeURIComponent(id)}/tenant-check`, {method:"POST",body:JSON.stringify(mapping)}),
+  generateEndpointIdentitySecret: (ws: string, endpointId: string) =>
+    request<{ secret: string; endpoint: Record<string, unknown>; note: string }>(
+      `/workspaces/${encodeURIComponent(ws)}/endpoints/${encodeURIComponent(endpointId)}/identity-secret/generate`,
+      { method: "POST" },
+    ),
   updateEndpoint: (ws: string, id: string, patch: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/workspaces/${encodeURIComponent(ws)}/endpoints/${encodeURIComponent(id)}`, {
       method: "PATCH",
@@ -401,6 +406,14 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  profile: (ws: string, action: "discover" | "save", payload: unknown) =>
+    request<{ databases?: string[] }>(`/workspaces/${encodeURIComponent(ws)}/connection-profiles/${action}`, {
+      method: "POST", body: JSON.stringify(payload),
+    }),
+  databaseReferences: (ws: string, payload: unknown) =>
+    request<{ databases: string[] }>(`/workspaces/${encodeURIComponent(ws)}/tools/database-references`, {
+      method: "POST", body: JSON.stringify(payload),
+    }),
   listConnections: (ws: string) =>
     request<{ connections: Record<string, unknown>[] }>(`/workspaces/${encodeURIComponent(ws)}/connections`),
   createConnection: (ws: string, conn: unknown) =>

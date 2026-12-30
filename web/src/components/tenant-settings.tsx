@@ -1,10 +1,11 @@
+import { statuses, tenantRows } from "@/lib/tenant-status";
 import { useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import type { TableSchema, TenantPolicy } from "@/types/studio";
+import type { Connection, TableSchema, TenantPolicy } from "@/types/studio";
 
 export function detect(tables: TableSchema[], p: TenantPolicy) {
   const counts = new Map<string, number>();
@@ -22,10 +23,12 @@ export function detect(tables: TableSchema[], p: TenantPolicy) {
 }
 export function TenantSettings({
   tables,
+  saved,
   p,
   set,
 }: {
   tables: TableSchema[];
+  saved?: Connection;
   p: TenantPolicy;
   set: (next: TenantPolicy) => void;
 }) {
@@ -34,36 +37,9 @@ export function TenantSettings({
   const [batch, field] = useState("");
   const [status, show] = useState("all");
   const [limit, setLimit] = useState(30);
-  const rows = tables.map((t) => {
-    const matches = t.columns.filter((c) =>
-      [p.defaultColumn, ...p.columnAliases].some((a) => a.toLowerCase() === c.name.toLowerCase()),
-    );
-    const manual = p.tableOverrides[t.name];
-    const pub = p.publicTables.includes(t.name);
-    const active = manual
-      ? t.columns.find((c) => c.name === manual)
-      : matches.length === 1
-        ? matches[0]
-        : undefined;
-    const hint = t.columns
-      .filter((c) => /tenant|租户/i.test(c.name + " " + (c.comment ?? "")))
-      .map((c) => c.name);
-    return {
-      t,
-      value: pub ? "public" : manual && active ? "col:" + manual : "auto",
-      state: pub
-        ? "公共表"
-        : active
-          ? "已识别"
-          : manual || matches.length || hint.length
-            ? "待确认"
-            : "未识别",
-      suggestion: !manual && !pub && !matches.length && hint.length === 1 ? hint[0] : undefined,
-      label: active?.name ?? (hint.join(", ") || "无匹配字段"),
-    };
-  });
+  const rows = tenantRows(tables, p, saved);
   const visible = rows.filter(
-    (r) => (status === "all" || status === r.state) && r.t.name.toLowerCase().includes(search.toLowerCase()),
+    (r) => (status === "all" || status === r.status || status === r.state) && r.t.name.toLowerCase().includes(search.toLowerCase()),
   );
   const recognized = visible.filter((r) => r.state === "已识别");
   const suggested = visible.filter((r) => r.suggestion);
@@ -97,8 +73,9 @@ export function TenantSettings({
       {p.enabled && (
         <>
           <p className="text-muted-foreground leading-5">
-            仅对 MCP 调用生效。已识别的表保存后自动隔离，待确认和未识别的表禁止查询。
+            仅对 MCP 调用生效。公共表对所有租户可见，未配置的表禁止查询。
           </p>
+          <p className="text-muted-foreground">跨库访问请在工具开发中逐个授权。旧发布快照沿用原跨库配置，重新发布前请检查工具授权。</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&_label]:grid [&_label]:gap-1">
             <label>
               默认租户字段（{tables.filter((t) => t.columns.some((c) => c.name === p.defaultColumn)).length}{" "}
@@ -127,7 +104,15 @@ export function TenantSettings({
               />
             </label>
           </div>
-          <div className="flex items-center justify-between gap-3 border-t pt-4">
+          <div className="space-y-1 border-t pt-4">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium tabular-nums" aria-live="polite">
+              {statuses.map(x => (
+                <span key={x}>{x} {rows.filter(r => r.status === x).length} 张</span>
+              ))}
+            </div>
+            <p className="text-muted-foreground">按上次保存的表结构和规则判断。勾选仅用于批量操作，保存前仍按原规则查询。</p>
+          </div>
+          <div className="flex items-center justify-between gap-3">
             <h3 className="shrink-0 text-sm font-semibold">数据表</h3>
             <Input className="ml-auto max-w-56"
               placeholder="搜索数据表"
@@ -146,13 +131,13 @@ export function TenantSettings({
                 setLimit(30);
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="筛选表状态">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {["all", "已识别", "公共表", "待确认", "未识别"].map((x) => (
+                {["all", ...statuses, "已识别", "公共表", "待确认", "未识别"].map((x) => (
                   <SelectItem key={x} value={x}>
-                    {x === "all" ? "全部" : x} ({rows.filter((r) => x === "all" || r.state === x).length})
+                    {x === "all" ? "全部" : x} ({rows.filter((r) => x === "all" || r.status === x || r.state === x).length})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -224,7 +209,7 @@ export function TenantSettings({
             </div>
           )}
           <div className="max-h-80 overflow-auto divide-y rounded-lg border bg-background">
-            {visible.slice(0, limit).map(({ t, state, value, label }) => (
+            {visible.slice(0, limit).map(({ t, state, value, label, status: rowStatus }) => (
               <div
                 key={t.name}
                 className={`flex gap-3 items-center px-3 py-1.5 hover:bg-muted/50 ${picked.has(t.name) ? "bg-accent" : ""}`}
@@ -240,10 +225,14 @@ export function TenantSettings({
                   <span className="flex-1 truncate font-mono" title={t.name}>
                     {t.name}
                   </span>
-                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${state === "已识别" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : state === "待确认" ? "bg-amber-500/10 text-amber-800 dark:text-amber-300" : "bg-muted text-muted-foreground"}`}>{state}</span>
+                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs ${
+                    rowStatus === "已生效"
+                      ? state === "公共表" ? "bg-blue-500/10 text-blue-700 dark:text-blue-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : rowStatus === "待保存" ? "bg-amber-500/10 text-amber-800 dark:text-amber-300" : "bg-destructive/10 text-destructive"
+                  }`}>{rowStatus}</span>
                 </label>
                 <Select value={value} onValueChange={(v) => apply([t.name], v)}>
-                  <SelectTrigger className="w-52 max-w-[44%] font-mono">
+                  <SelectTrigger aria-label={t.name + " 租户规则"} className="w-52 max-w-[44%] font-mono">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -253,7 +242,7 @@ export function TenantSettings({
                     <SelectItem value="public">公共表</SelectItem>
                     {t.columns.map((c) => (
                       <SelectItem key={c.name} value={"col:" + c.name}>
-                        {c.name}
+                        手动 · {c.name}
                       </SelectItem>
                     ))}
                   </SelectContent>

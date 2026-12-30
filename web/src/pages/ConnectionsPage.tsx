@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { ArrowRightLeft, Database, MoreHorizontal, Plus, Pencil, Search } from "lucide-react";
+import { ConnectionProfile } from "@/components/connection-profile";
+import { Fragment, useEffect, useState } from "react";
+import { ArrowRightLeft, ChevronDown, ChevronRight, CornerDownRight, Database, MoreHorizontal, Plus, Pencil, Search } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -21,12 +22,33 @@ import { Head, useDesk } from "@/components/workbench";
 import { SpecDrawer, StatusDot } from "@/components/studio-bits";
 import { toConnectionSpec } from "@/lib/spec";
 import { catalog, makeTool } from "@/lib/query";
-import { defaultSchemaForConnection, quoteIdent } from "@/lib/connections";
+import { connectionFamily, defaultSchemaForConnection, quoteIdent } from "@/lib/connections";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
 import type { Connection } from "@/types/studio";
 
 type SourceGroup = "analytics" | "sync";
+
+function childScopeSubtitle(c: Connection): string {
+  if (connectionFamily(c) === "mysql") {
+    return c.tenantPolicy?.enabled
+      ? `租户隔离 · ${c.tenantPolicy.defaultColumn || "tenant_id"}`
+      : "未开启租户隔离";
+  }
+  return `Schema · ${c.schema || defaultSchemaForConnection(c) || "public"}`;
+}
+
+function groupStatus(members: Connection[]): {
+  status: "connected" | "warning" | "error" | "standby";
+  label: string;
+} {
+  const connected = members.filter((m) => m.status === "connected").length;
+  const label = `${connected}/${members.length} 已连接`;
+  if (members.some((m) => m.status === "error")) return { status: "error", label };
+  if (members.some((m) => m.status === "warning")) return { status: "warning", label };
+  if (connected === members.length) return { status: "connected", label };
+  return { status: "standby", label };
+}
 
 function scopeLabel(c: Connection, group: SourceGroup): string {
   if (group === "analytics") return c.database || "未指定数据库";
@@ -41,8 +63,11 @@ export function ConnectionsPage() {
   const { w: workspace, go, dispatch, state } = useDesk();
   const { production, refreshWorkspace } = useStudio();
   const allSources = workspace.connections.filter((c) => c.role === "source");
+  const [profile, setProfile] = useState<Connection | "new">();
+  const [expanded, expand] = useState<string[]>([]);
   const all = catalog(workspace);
   const analyticsSources = allSources.filter((c) => c.allowDirectQuery === true);
+  const analyticsCount = new Set(analyticsSources.map(c => c.profileId || c.id)).size;
   const syncSources = allSources.filter((c) => c.allowDirectQuery !== true && c.allowSync === true);
   const [activeGroup, setActiveGroup] = useState<SourceGroup>(() => {
     const target = workspace.connections.find((c) => c.id === state.focus);
@@ -51,7 +76,7 @@ export function ConnectionsPage() {
     return "analytics";
   });
   const [editor, setEditor] = useState<{ target: Connection | "new"; usage: SourceGroup } | null>(
-    state.focus === "new" ? { target: "new", usage: "analytics" } : null,
+    state.focus === "new" && (!production || activeGroup !== "analytics") ? { target: "new", usage: activeGroup } : null,
   );
   const [selected, view] = useState(state.focus),
     [q, search] = useState(""),
@@ -66,7 +91,11 @@ export function ConnectionsPage() {
       view(target.id);
     }
     if (state.focus === "new") {
-      setEditor({ target: "new", usage: activeGroup });
+      if (production && activeGroup === "analytics") {
+        setProfile("new");
+      } else {
+        setEditor({ target: "new", usage: activeGroup });
+      }
     }
   }, [state.focus]);
 
@@ -74,7 +103,7 @@ export function ConnectionsPage() {
     const kw = q.trim().toLowerCase();
     if (!kw) return list;
     return list.filter((c) =>
-      [c.name, c.endpointLabel, driverName(c.kind), c.database]
+      [c.profileName, c.name, c.endpointLabel, driverName(c.kind), c.database]
         .join(" ")
         .toLowerCase()
         .includes(kw),
@@ -149,6 +178,12 @@ export function ConnectionsPage() {
 
   const renderSection = (group: SourceGroup, matches: Connection[], totalCount: number) => {
     const isAnalytics = group === "analytics";
+    const groups = new Map<string,Connection[]>();
+    for (const c of matches) {
+      const key = c.profileId || c.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(c);
+    }
     return (
       <Card className="overflow-hidden py-0 gap-0">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b bg-muted/20 px-5 py-4">
@@ -178,7 +213,7 @@ export function ConnectionsPage() {
             </div>
             <CardDescription className="text-[12px] leading-[18px]">
               {isAnalytics
-                ? "必须指定单个数据库，SQL 固定在该库只读执行；直接供 SQL 编辑器与 MCP 工具调用（仅 SQL 型数据库）。"
+                ? "按数据库实例统一管理连接与凭据、勾选多个数据库。MySQL 支持工具级跨库授权，PG / 金仓 / SQL Server 按单库独立执行。"
                 : "数据库可留空，支持 dlt / OLake CDC 抽取与 Kafka / S3 / MongoDB / HTTP 等接入源；不直接暴露为 MCP 工具。"}
             </CardDescription>
           </div>
@@ -208,65 +243,233 @@ export function ConnectionsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {matches.map((c) => {
-                  const syncJobs = (workspace.syncJobs ?? []).filter((j) => j.connectionId === c.id).length;
-                  const pipes = workspace.pipelines.filter((p) => p.sourceId === c.id).length + syncJobs,
-                    tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
-                    queries = workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
-                  const used = pipes || tools || queries;
+                {[...groups.entries()].map(([key, members]) => {
+                  const first = members[0];
+                  const isGroup = Boolean(first.profileId);
+                  const open = !isGroup || expanded.includes(key) || !!q.trim();
+                  const toggleGroup = () => {
+                    if (q.trim()) return;
+                    expand(open ? expanded.filter((id) => id !== key) : [...expanded, key]);
+                  };
+                  const groupTools = workspace.tools.filter((t) =>
+                    members.some((m) => m.id === t.connectionId),
+                  ).length;
+                  const groupQueries =
+                    workspace.queries?.filter((x) =>
+                      members.some((m) => m.id === x.connectionId),
+                    ).length ?? 0;
+                  const dbPreview =
+                    members.length === 1
+                      ? members[0]?.database || ""
+                      : `${members[0]?.database || ""} 等 ${members.length} 个库`;
+                  const aggStatus = groupStatus(members);
                   return (
-                    <TableRow key={c.id}>
-                      <TableCell>
-                        <button onClick={() => view(c.id)} className="flex items-center gap-2.5 text-left">
-                          <DbIcon kind={c.kind} size="md" />
-                          <div>
-                            <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
-                              {c.name}
-                            </div>
-                            <div className="text-[12px] leading-[16px] text-muted-foreground">
-                              {driverName(c.kind)}
-                            </div>
-                          </div>
-                        </button>
-                      </TableCell>
-                      <TableCell>
-                        <div
-                          className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
-                          title={c.endpointLabel}
-                        >
-                          {c.endpointLabel}
-                        </div>
-                        <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
-                          {scopeLabel(c, group)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {isAnalytics ? (
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline" className="text-[11px]">SQL</Badge>
-                            <Badge variant="outline" className="text-[11px]">MCP</Badge>
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline" className="text-[11px]">批同步</Badge>
-                            {c.cdcSupported && (
-                              <Badge
-                                variant="outline"
-                                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
+                    <Fragment key={key}>
+                      {isGroup && (
+                        <TableRow className="bg-muted/25 hover:bg-muted/40">
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-expanded={open}
+                                aria-label={
+                                  (open ? "收起 " : "展开 ") + (first.profileName || first.name)
+                                }
+                                disabled={!!q.trim()}
+                                onClick={toggleGroup}
                               >
-                                CDC
+                                {open ? (
+                                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                                )}
+                              </Button>
+                              <button
+                                type="button"
+                                disabled={!!q.trim()}
+                                onClick={toggleGroup}
+                                className="flex min-w-0 items-center gap-2.5 text-left"
+                              >
+                                <DbIcon kind={first.kind} size="md" />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="truncate text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground">
+                                      {first.profileName}
+                                    </span>
+                                    <Badge
+                                      variant="secondary"
+                                      className="px-1.5 py-0 text-[11px] font-medium tabular-nums"
+                                    >
+                                      {members.length} 库
+                                    </Badge>
+                                  </div>
+                                  <div className="text-[12px] leading-[16px] text-muted-foreground">
+                                    {driverName(first.kind)}
+                                  </div>
+                                </div>
+                              </button>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div
+                              className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
+                              title={first.endpointLabel}
+                            >
+                              {first.endpointLabel}
+                            </div>
+                            <div
+                              className="max-w-56 truncate font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums"
+                              title={members.map((m) => m.database).join("、")}
+                            >
+                              {dbPreview}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant="outline" className="text-[11px]">
+                                SQL
                               </Badge>
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
-                        {isAnalytics ? `${tools} 工具 · ${queries} 查询` : `${pipes} 同步任务`}
-                      </TableCell>
-                      <TableCell>
-                        <StatusDot status={c.status} label={c.status === "standby" ? "未测试" : undefined} />
-                      </TableCell>
-                      <TableCell className="text-right">
+                              <Badge variant="outline" className="text-[11px]">
+                                MCP
+                              </Badge>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
+                            {`${groupTools} 工具 · ${groupQueries} 查询`}
+                          </TableCell>
+                          <TableCell>
+                            <StatusDot status={aggStatus.status} label={aggStatus.label} />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => setProfile(first)}
+                            >
+                              管理实例
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      {open &&
+                        members.map((c) => {
+                          const syncJobs = (workspace.syncJobs ?? []).filter(
+                            (j) => j.connectionId === c.id,
+                          ).length;
+                          const pipes =
+                              workspace.pipelines.filter((p) => p.sourceId === c.id).length +
+                              syncJobs,
+                            tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
+                            queries =
+                              workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
+                          const used = pipes || tools || queries;
+                          return (
+                            <TableRow
+                              key={c.id}
+                              className={isGroup ? "bg-background hover:bg-muted/20" : undefined}
+                            >
+                              <TableCell className={isGroup ? "pl-9" : undefined}>
+                                {isGroup ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => view(c.id)}
+                                    className="flex items-center gap-2 text-left"
+                                  >
+                                    <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/55" />
+                                    <div className="min-w-0">
+                                      <div className="text-[13px] leading-[19px] font-medium text-foreground hover:underline">
+                                        {c.name}
+                                      </div>
+                                    </div>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => view(c.id)}
+                                    className="flex items-center gap-2.5 text-left"
+                                  >
+                                    <DbIcon kind={c.kind} size="md" />
+                                    <div>
+                                      <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
+                                        {c.name}
+                                      </div>
+                                      <div className="text-[12px] leading-[16px] text-muted-foreground">
+                                        {driverName(c.kind)}
+                                      </div>
+                                    </div>
+                                  </button>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {isGroup ? (
+                                  <>
+                                    <div className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums">
+                                      {c.database}
+                                    </div>
+                                    <div className="text-[11.5px] leading-[16px] text-muted-foreground">
+                                      {childScopeSubtitle(c)}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <div
+                                      className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
+                                      title={c.endpointLabel}
+                                    >
+                                      {c.endpointLabel}
+                                    </div>
+                                    <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
+                                      {scopeLabel(c, group)}
+                                    </div>
+                                  </>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {isAnalytics ? (
+                                  <div
+                                    className={
+                                      isGroup
+                                        ? "flex flex-wrap gap-1 opacity-70"
+                                        : "flex flex-wrap gap-1"
+                                    }
+                                  >
+                                    <Badge variant="outline" className="text-[11px]">
+                                      SQL
+                                    </Badge>
+                                    <Badge variant="outline" className="text-[11px]">
+                                      MCP
+                                    </Badge>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1">
+                                    <Badge variant="outline" className="text-[11px]">
+                                      批同步
+                                    </Badge>
+                                    {c.cdcSupported && (
+                                      <Badge
+                                        variant="outline"
+                                        className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
+                                      >
+                                        CDC
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
+                                {isAnalytics
+                                  ? `${tools} 工具 · ${queries} 查询`
+                                  : `${pipes} 同步任务`}
+                              </TableCell>
+                              <TableCell>
+                                <StatusDot
+                                  status={c.status}
+                                  label={c.status === "standby" ? "未测试" : undefined}
+                                />
+                              </TableCell>
+                              <TableCell className="text-right">
                         <div className="inline-flex items-center justify-end gap-1">
                           <Button
                             variant="outline"
@@ -274,8 +477,13 @@ export function ConnectionsPage() {
                             onClick={() => setEditor({ target: c, usage: group })}
                           >
                             <Pencil />
-                            编辑
+                            {c.profileId ? "配置数据库" : "编辑"}
                           </Button>
+                          {production && isAnalytics && !c.profileId && (
+                            <Button size="xs" variant="ghost" onClick={() => setProfile(c)}>
+                              归入共享实例
+                            </Button>
+                          )}
                           {!isAnalytics && c.allowSync && (
                             <Button variant="ghost" size="xs" onClick={() => go("pipelines", "sync/" + c.id)}>
                               同步
@@ -351,6 +559,9 @@ export function ConnectionsPage() {
                     </TableRow>
                   );
                 })}
+                    </Fragment>
+                  );
+                })}
               </TableBody>
             </Table>
           ) : (
@@ -373,7 +584,16 @@ export function ConnectionsPage() {
         title="数据源"
         description="两类连接用途互斥，不共用同一条连接记录；同一业务库如需同时直连查询与同步入仓，请分别创建（便于隔离只读查询与同步账号/备库）。"
       >
-        <Button size="sm" onClick={() => setEditor({ target: "new", usage: activeGroup })}>
+        <Button
+          size="sm"
+          onClick={() => {
+            if (production && activeGroup === "analytics") {
+              setProfile("new");
+              return;
+            }
+            setEditor({ target: "new", usage: activeGroup });
+          }}
+        >
           <Plus />
           {activeGroup === "analytics" ? "添加直连数据源" : "添加同步数据源"}
         </Button>
@@ -408,12 +628,12 @@ export function ConnectionsPage() {
                       </Badge>
                     </div>
                     <div className="text-[11.5px] font-normal text-muted-foreground">
-                      必选单库 · 只读查询 · 仅 SQL 型数据库
+                      按库绑定 · 只读查询 · SQL 与 MCP
                     </div>
                   </div>
                 </div>
                 <span className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
-                  {analyticsSources.length}
+                  {analyticsCount}
                 </span>
               </div>
             </TabsTrigger>
@@ -453,10 +673,11 @@ export function ConnectionsPage() {
         {renderSection(
           activeGroup,
           activeGroup === "analytics" ? analyticsMatches : syncMatches,
-          activeGroup === "analytics" ? analyticsSources.length : syncSources.length,
+          activeGroup === "analytics" ? analyticsCount : syncSources.length,
         )}
       </div>
 
+      {profile && <ConnectionProfile workspace={workspace} source={profile==="new"?undefined:profile} close={()=>setProfile(undefined)} refresh={()=>refreshWorkspace(workspace.id)} />}
       {editor && (
         <ConnectionDialog
           existing={editor.target === "new" ? undefined : editor.target}

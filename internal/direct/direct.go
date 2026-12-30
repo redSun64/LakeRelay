@@ -3,6 +3,7 @@ package direct
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -81,16 +82,15 @@ func validateConnectionTarget(c model.Connection) error {
 	return nil
 }
 
-func openDB(ctx context.Context, c model.Connection, password string) (*sql.DB, string, error) {
+func target(c model.Connection, password string) (driver, dsn string, err error) {
 	if err := validateConnectionTarget(c); err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	family := connFamily(c)
 	if err := model.ValidateTLSMode(family, c.SSLMode); err != nil {
-		return nil, "", err
+		return "", "", err
 	}
-	var driver, dsn string
-	var err error
+
 	switch family {
 	case model.FamilyPostgreSQL:
 		driver, dsn = "pgx", pgURL(c, password)
@@ -98,17 +98,26 @@ func openDB(ctx context.Context, c model.Connection, password string) (*sql.DB, 
 		driver = "mysql"
 		dsn, err = mysqlDSN(c, password)
 		if err != nil {
-			return nil, "", err
+			return "", "", err
 		}
 	case model.FamilySQLServer:
 		driver = "sqlserver"
 		dsn, err = mssqlURL(c, password)
 		if err != nil {
-			return nil, "", err
+			return "", "", err
 		}
 	default:
-		return nil, "", fmt.Errorf("不支持的外部数据源家族 %s", family)
+		return "", "", fmt.Errorf("不支持的外部数据源家族 %s", family)
 	}
+	return driver, dsn, nil
+}
+
+func openDB(ctx context.Context, c model.Connection, password string) (*sql.DB, string, error) {
+	driver, dsn, err := target(c, password)
+	if err != nil {
+		return nil, "", err
+	}
+	family := connFamily(c)
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, "", fmt.Errorf("打开 %s 连接失败: %w", family, err)
@@ -145,7 +154,9 @@ func familyLabel(family string) string {
 
 // SQL Server has no session-level read-only transaction mode. Enforce a
 // read-only account permission check before allowing metadata/read queries.
-func verifySQLServerReadOnly(ctx context.Context, db *sql.DB) error {
+func verifySQLServerReadOnly(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
 	const q = `SELECT CAST(CASE WHEN
 		IS_MEMBER('db_owner') = 1 OR IS_SRVROLEMEMBER('sysadmin') = 1
 		OR HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'INSERT') = 1
@@ -164,7 +175,62 @@ func verifySQLServerReadOnly(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// TestConnection tests a supported external connection without writing state.
+// DiscoverDatabases lists accessible user databases for a supported direct instance.
+func DiscoverDatabases(ctx context.Context, c model.Connection, password string) ([]string, error) {
+	family := connFamily(c)
+	var query string
+	candidates := []string{strings.TrimSpace(c.Database)}
+	switch family {
+	case model.FamilyMySQL:
+		candidates = []string{""}
+		query = "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema','performance_schema','mysql','sys') ORDER BY SCHEMA_NAME"
+	case model.FamilyPostgreSQL:
+		if candidates[0] == "" {
+			if c.Kind == "kingbase" {
+				candidates = []string{"test", "postgres", "security", "template1"}
+			} else {
+				candidates = []string{"postgres", "template1"}
+			}
+		}
+		query = "SELECT datname FROM pg_database WHERE datistemplate = false AND datallowconn = true ORDER BY datname"
+	case model.FamilySQLServer:
+		if candidates[0] == "" {
+			candidates = []string{"master"}
+		}
+		query = "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 ORDER BY name"
+	default:
+		return nil, fmt.Errorf("不支持发现 %s 数据库列表", c.Kind)
+	}
+	var db *sql.DB
+	var err error
+	for _, probeDB := range candidates {
+		probe := c
+		probe.Database = probeDB
+		db, _, err = openDB(ctx, probe, password)
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
 func TestConnection(ctx context.Context, c model.Connection, transientPassword, dataDir string, introspect bool) ([]model.TableMeta, error) {
 	password, err := ResolveConnectionPassword(c, dataDir, transientPassword)
 	if err != nil {
@@ -237,32 +303,55 @@ func queryRows(ctx context.Context, q queryer, sqlText string, args []any, maxRo
 	return engine.QueryResult{Columns: resultCols, Rows: out, RowCount: len(out), Truncated: truncated}, nil
 }
 
-func openReadOnlyTx(ctx context.Context, db *sql.DB, family string) (*sql.Tx, error) {
+type transactionStarter interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
+func openReadOnlyTx(ctx context.Context, db transactionStarter, family string) (*sql.Tx, error) {
 	if family == model.FamilySQLServer {
-		// SQL Server has no read-only transaction mode; the account check in
-		// openDB plus the SQL guard protect this path.
+		// SQL Server has no read-only transaction mode; the
+		// the per-query permission check plus the SQL guard protect this path.
 		return db.BeginTx(ctx, &sql.TxOptions{})
 	}
 	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 }
 
-func executeReadOnly(ctx context.Context, c model.Connection, password, sqlText string, args []any, maxRows int, timeout time.Duration) (engine.QueryResult, error) {
+func (p *Pools) executeReadOnly(ctx context.Context, c model.Connection, password, sqlText string, args []any, maxRows int, timeout time.Duration) (engine.QueryResult, error) {
 	if maxRows <= 0 {
 		maxRows = 1000
 	}
 	start := time.Now()
-	db, family, err := openDB(ctx, c, password)
+	qctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	db, release, err := p.acquire(c, password)
 	if err != nil {
 		return engine.QueryResult{}, err
 	}
-	defer db.Close()
-	qctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	tx, err := openReadOnlyTx(qctx, db, family)
+	defer release()
+	family := connFamily(c)
+	// Session variables and advisory locks can survive transaction rollback.
+	// Keep these queries under the same pool limit but discard their session.
+	var starter transactionStarter = db
+	if (family == model.FamilyMySQL && (strings.Contains(sqlText, "@") || strings.Contains(strings.ToLower(sqlText), "last_insert_id"))) ||
+		(family == model.FamilyPostgreSQL && strings.Contains(strings.ToLower(sqlText), "pg_advisory")) {
+		conn, err := db.Conn(qctx)
+		if err != nil {
+			return engine.QueryResult{}, err
+		}
+		defer conn.Close()
+		defer conn.Raw(func(any) error { return driver.ErrBadConn })
+		starter = conn
+	}
+	tx, err := openReadOnlyTx(qctx, starter, family)
 	if err != nil {
 		return engine.QueryResult{}, fmt.Errorf("开启只读事务失败: %w", err)
 	}
 	defer tx.Rollback()
+	if family == model.FamilySQLServer {
+		if err := verifySQLServerReadOnly(qctx, tx); err != nil {
+			return engine.QueryResult{}, err
+		}
+	}
 	if family == model.FamilyPostgreSQL {
 		ms := timeout.Milliseconds()
 		if ms < 1000 {
@@ -274,8 +363,8 @@ func executeReadOnly(ctx context.Context, c model.Connection, password, sqlText 
 		if tenant == "" || family != model.FamilyMySQL || c.Database == "" {
 			return engine.QueryResult{}, fmt.Errorf("租户隔离需要有效身份及 MySQL 数据库")
 		}
-		sqlText, err = rewriteTenantSQL(c, tenant, sqlText, func(names []string) ([]model.TableMeta, error) {
-			return tenantColumns(qctx, tx, c.Database, names)
+		sqlText, err = rewriteTenantSQLMode(c, tenant, sqlText, false, func(database string, names []string) ([]model.TableMeta, error) {
+			return tenantColumns(qctx, tx, database, names)
 		})
 		if err != nil {
 			return engine.QueryResult{}, err
@@ -311,7 +400,7 @@ func lookupBinding(m map[string]any, name string) (any, bool) {
 }
 
 // QueryPreview executes a bounded read-only query on a direct connection.
-func QueryPreview(ctx context.Context, c model.Connection, password, sqlText string, bindings map[string]any, maxRows int) (engine.QueryResult, error) {
+func (p *Pools) QueryPreview(ctx context.Context, c model.Connection, password, sqlText string, bindings map[string]any, maxRows int) (engine.QueryResult, error) {
 	if err := engine.ValidateSQL(sqlText); err != nil {
 		return engine.QueryResult{}, err
 	}
@@ -324,7 +413,7 @@ func QueryPreview(ctx context.Context, c model.Connection, password, sqlText str
 	if maxRows <= 0 || maxRows > 1000 {
 		maxRows = 1000
 	}
-	return executeReadOnly(ctx, c, password, compiled, args, maxRows, queryTimeout(c, 8*time.Second))
+	return p.executeReadOnly(ctx, c, password, compiled, args, maxRows, queryTimeout(c, 8*time.Second))
 }
 
 // DirectToolResult is the normalized output of a direct tool invocation.
@@ -341,7 +430,7 @@ type DirectToolResult struct {
 // ExecuteDirectTool executes a parameterized direct tool using Go native
 // drivers inside a read-only transaction (MySQL ? placeholders, PostgreSQL $n,
 // SQL Server @pN) without spawning a subprocess or writing secrets to disk.
-func ExecuteDirectTool(ctx context.Context, c model.Connection, password, toolName, content string, params []model.ToolParam, input map[string]any, dataDir string) (DirectToolResult, error) {
+func (p *Pools) ExecuteDirectTool(ctx context.Context, c model.Connection, password, toolName, content string, params []model.ToolParam, input map[string]any, dataDir string) (DirectToolResult, error) {
 	start := time.Now()
 	rendered, err := tools.RenderSQL(content, params, input)
 	if err != nil {
@@ -392,7 +481,18 @@ func ExecuteDirectTool(ctx context.Context, c model.Connection, password, toolNa
 	if err := engine.ValidateSQL(sqlText); err != nil {
 		return DirectToolResult{}, err
 	}
-	res, err := executeReadOnly(ctx, c, password, sqlText, args, 1000, queryTimeout(c, 15*time.Second))
+	if family == model.FamilyMySQL && (!IsMCPRequest(ctx) || !c.TenantPolicy.Enabled) && (IsMCPRequest(ctx) || c.TenantPolicy.CrossDatabaseConnections != nil) {
+		refs, e := DatabaseReferences(sqlText)
+		if e != nil {
+			return DirectToolResult{}, e
+		}
+		for _, db := range refs {
+			if db != c.Database && c.TenantPolicy.CrossDatabaseConnections[db] == "" {
+				return DirectToolResult{}, fmt.Errorf("未授权数据库 %s", db)
+			}
+		}
+	}
+	res, err := p.executeReadOnly(ctx, c, password, sqlText, args, 1000, queryTimeout(c, 15*time.Second))
 	if err != nil {
 		return DirectToolResult{}, err
 	}
@@ -687,10 +787,10 @@ func introspectMSSQL(ctx context.Context, q queryer, c model.Connection) ([]mode
 }
 
 // QuerySaved runs a read-only ad-hoc query using the stored connection password or ref.
-func QuerySaved(ctx context.Context, c model.Connection, dataDir, sqlText string, bindings map[string]any, maxRows int) (engine.QueryResult, error) {
+func (p *Pools) QuerySaved(ctx context.Context, c model.Connection, dataDir, sqlText string, bindings map[string]any, maxRows int) (engine.QueryResult, error) {
 	password, err := ResolveConnectionPassword(c, dataDir, "")
 	if err != nil {
 		return engine.QueryResult{}, err
 	}
-	return QueryPreview(ctx, c, password, sqlText, bindings, maxRows)
+	return p.QueryPreview(ctx, c, password, sqlText, bindings, maxRows)
 }

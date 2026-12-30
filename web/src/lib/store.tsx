@@ -1887,7 +1887,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
                 description: action.endpoint.description,
                 authMode: action.endpoint.authMode,
                 toolIds: action.endpoint.toolIds,
-                prebuiltToolKeys: [],
+                prebuiltToolKeys: action.endpoint.prebuiltToolKeys,
                 appIds: action.endpoint.appIds,
               });
             } else {
@@ -2037,7 +2037,14 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         })();
         return;
       }
-      case "TOGGLE_ENDPOINT_PREBUILT":
+      case "TOGGLE_ENDPOINT_PREBUILT": {
+        const ep = ws.endpoints.find(e => e.id === action.endpointId);
+        if (!ep) return;
+        const keys = ep.prebuiltToolKeys.includes(action.key)
+          ? ep.prebuiltToolKeys.filter(k=>k!==action.key) : [...ep.prebuiltToolKeys, action.key];
+        void api.updateEndpoint(ws.id, ep.id, { prebuiltToolKeys: keys }).then(()=>refreshWorkspace(ws.id)).catch(fail);
+        return;
+      }
       case "TOGGLE_ENDPOINT_APP":
       case "UPSERT_APP":
       case "DELETE_APP":

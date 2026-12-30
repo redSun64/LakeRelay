@@ -377,6 +377,18 @@ paths:
       responses:
         "200": { description: Deleted }
         "409": { description: In use }
+  /api/workspaces/{ws}/connections/{connectionId}/pool:
+    parameters:
+      - $ref: "#/components/parameters/ws"
+      - name: connectionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Read local direct pool usage and cumulative wait counters
+      responses:
+        "200": { description: "active and Go sql.DBStats (WaitDuration in nanoseconds), zero when inactive" }
+        "404": { description: Connection not found }
   /api/workspaces/{ws}/connections/{connectionId}/test:
     parameters:
       - $ref: "#/components/parameters/ws"

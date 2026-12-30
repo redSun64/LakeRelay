@@ -1,5 +1,6 @@
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import { issue, type Chart, type Row } from "./schema";
+import { issue, types, type Chart, type Row } from "./schema";
+import { compatibleCharts } from "./flexible";
 import { paint } from "./chart";
 
 type PagingMode = "cursor" | "offset" | "page" | "local";
@@ -15,7 +16,8 @@ type RuntimeMeta = {
   };
 };
 
-const config: Chart = JSON.parse(document.getElementById("config")!.textContent!);
+const initialConfig: Chart = JSON.parse(document.getElementById("config")!.textContent!);
+let config = initialConfig;
 const runtimeEl = document.getElementById("runtime");
 const runtimeMeta: RuntimeMeta = runtimeEl?.textContent
   ? JSON.parse(runtimeEl.textContent)
@@ -25,6 +27,9 @@ const host = document.getElementById("plot")!;
 const meta = document.getElementById("meta")!;
 const notice = document.getElementById("notice")!;
 const switcher = document.getElementById("view-switch")!;
+const kindBar = document.getElementById("kind-bar")!;
+const kindSwitch = document.getElementById("kind-switch")!;
+const metricSelect = document.getElementById("metric-select") as HTMLSelectElement;
 const pager = document.getElementById("pager")!;
 const buttons = Array.from(switcher.querySelectorAll<HTMLButtonElement>("button[data-mode]"));
 
@@ -44,12 +49,30 @@ for (const b of buttons) {
   b.textContent = b.dataset.mode === "table" ? txt("Table", "数据") : txt("Chart", "图表");
 }
 host.textContent = txt("Waiting for tool result…", "等待工具返回数据…");
+kindSwitch.setAttribute("aria-label", txt("Chart type", "图表类型"));
+metricSelect.setAttribute("aria-label", txt("Metric field", "指标字段"));
+const EN_TYPES: Record<Chart["kind"], string> = {
+  line: "Line",
+  area: "Area",
+  stack: "Stacked",
+  scatter: "Scatter",
+  bar: "Bar",
+  row: "Horizontal",
+  combo: "Combo",
+  funnel: "Funnel",
+  pie: "Pie",
+  ring: "Donut",
+  number: "KPI",
+  gauge: "Gauge",
+  table: "Table",
+};
 
 document.querySelector("h3")!.textContent = config.name;
 const app = new App({ name: "LakeRelay", version: "1.0.0" }, {});
 let dispose: (() => void) | undefined;
 
 type StructuredResult = {
+  chart?: Chart;
   rows?: unknown;
   truncated?: unknown;
   nextCursor?: unknown;
@@ -77,6 +100,10 @@ let serverError = "";
 let serverDisabled = false;
 let showRawMode = config.kind === "table";
 let autoTableMode = false;
+let activeChart = config;
+let metricOverride = "";
+let availableCharts: Chart[] = [];
+let availableMetrics: Array<{ key: string; label: string }> = [];
 
 function readPositiveInt(v: unknown, fallback: number): number {
   const n = Number(v);
@@ -127,9 +154,84 @@ function updateButtons(raw: boolean) {
 
 function plotClass(showTable: boolean) {
   if (showTable) return "is-table";
-  if (config.kind === "number") return "is-kpi";
-  if (config.kind === "gauge") return "is-gauge";
+  if (activeChart.kind === "number") return "is-kpi";
+  if (activeChart.kind === "gauge") return "is-gauge";
   return "";
+}
+
+function syncHeader(rows: Row[], showTable: boolean) {
+  const isSingleKpi = !showTable && activeChart.kind === "number" && rows.length === 1;
+  if (isSingleKpi) {
+    meta.hidden = true;
+    return;
+  }
+  const parts = [txt(`${rows.length} rows`, `${rows.length} 条记录`)];
+  if (!showTable && activeChart.unit) parts.push(txt(`Unit: ${activeChart.unit}`, `单位 ${activeChart.unit}`));
+  if (currentTruncated) parts.push(txt("Truncated", "已截断"));
+  meta.textContent = parts.join(" · ");
+  meta.hidden = false;
+}
+
+function renderToolbar(showTable: boolean) {
+  kindSwitch.replaceChildren();
+  if (availableCharts.length <= 1) {
+    kindBar.hidden = true;
+    metricSelect.hidden = true;
+    return;
+  }
+  kindBar.hidden = false;
+  for (const candidate of availableCharts) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.kind = candidate.kind;
+    btn.textContent = txt(EN_TYPES[candidate.kind], types[candidate.kind]);
+    const pressed = showTable
+      ? candidate.kind === "table"
+      : candidate.kind === activeChart.kind;
+    btn.setAttribute("aria-pressed", String(pressed));
+    btn.onclick = () => {
+      if (candidate.kind === "table") {
+        activeChart = candidate;
+        showRawMode = true;
+      } else {
+        activeChart = candidate;
+        showRawMode = false;
+        autoTableMode = false;
+      }
+      draw();
+    };
+    kindSwitch.append(btn);
+  }
+
+  if (!showTable && activeChart.kind !== "table" && availableMetrics.length > 1) {
+    metricSelect.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = txt(`All metrics (${availableMetrics.length})`, `全部指标 (${availableMetrics.length})`);
+    allOpt.selected = metricOverride === "";
+    metricSelect.append(allOpt);
+    for (const m of availableMetrics) {
+      const opt = document.createElement("option");
+      opt.value = m.key;
+      opt.textContent = m.label;
+      opt.selected = metricOverride === m.key;
+      metricSelect.append(opt);
+    }
+    metricSelect.hidden = false;
+    metricSelect.onchange = () => {
+      metricOverride = metricSelect.value;
+      const next = compatibleCharts(config, allRows, metricOverride);
+      availableCharts = next.charts;
+      availableMetrics = next.metrics;
+      activeChart =
+        availableCharts.find((c) => c.kind === activeChart.kind) ??
+        availableCharts.find((c) => c.kind !== "table") ??
+        activeChart;
+      draw();
+    };
+  } else {
+    metricSelect.hidden = true;
+  }
 }
 
 function applyResultData(sc: StructuredResult | undefined, rows: Row[], resetPaging: boolean) {
@@ -361,15 +463,17 @@ function renderPager(showTable: boolean) {
 function draw() {
   dispose?.();
   dispose = undefined;
-  const isTableOnly = config.kind === "table";
+  const isTableOnly = activeChart.kind === "table";
   const showTable = showRawMode || isTableOnly || autoTableMode;
   host.className = plotClass(showTable);
   const useLocalSlice = showTable && !canServerPage();
   const rowsToPaint = useLocalSlice
     ? allRows.slice((localPage - 1) * localPageSize, localPage * localPageSize)
     : allRows;
-  dispose = paint(host, config, rowsToPaint, showTable);
+  dispose = paint(host, activeChart, rowsToPaint, showTable);
   updateButtons(showTable);
+  syncHeader(allRows, showTable);
+  renderToolbar(showTable);
   renderPager(showTable);
 }
 
@@ -383,8 +487,21 @@ app.ontoolresult = (result) => {
   dispose?.();
   dispose = undefined;
   const sc = result.structuredContent as StructuredResult | undefined;
+  if (sc?.chart) {
+    config = sc.chart;
+    document.querySelector("h3")!.textContent = config.name;
+  } else {
+    config = initialConfig;
+    document.querySelector("h3")!.textContent = config.name;
+  }
+  activeChart = config;
+  metricOverride = "";
+  availableCharts = [];
+  availableMetrics = [];
   const rows = sc?.rows;
   switcher.hidden = true;
+  kindBar.hidden = true;
+  metricSelect.hidden = true;
   meta.hidden = true;
   notice.hidden = true;
   pager.hidden = true;
@@ -401,34 +518,35 @@ app.ontoolresult = (result) => {
   }
 
   applyResultData(sc, typedRows, true);
+  const flex = compatibleCharts(config, typedRows, "");
+  availableCharts = flex.charts;
+  availableMetrics = flex.metrics;
 
   const isTableOnly = config.kind === "table";
   const chartErr = isTableOnly ? "" : issue(config, typedRows);
   autoTableMode = !isTableOnly && Boolean(chartErr);
   showRawMode = isTableOnly || autoTableMode;
 
-  const isSingleKpi = !autoTableMode && config.kind === "number" && typedRows.length === 1;
-  if (isSingleKpi) {
-    meta.hidden = true;
-  } else {
-    const parts = [txt(`${typedRows.length} rows`, `${typedRows.length} 条记录`)];
-    if (!autoTableMode && config.unit) parts.push(txt(`Unit: ${config.unit}`, `单位 ${config.unit}`));
-    if (currentTruncated) parts.push(txt("Truncated", "已截断"));
-    meta.textContent = parts.join(" · ");
-    meta.hidden = false;
-  }
 
   if (autoTableMode) {
     notice.textContent = txt("Auto table view", "自动表格视图");
     notice.hidden = false;
   }
 
-  if (!isTableOnly && !autoTableMode) {
+  const hasAnyChart = availableCharts.some((c) => c.kind !== "table");
+  if ((!isTableOnly && !autoTableMode) || hasAnyChart) {
     switcher.hidden = false;
     for (const button of buttons) {
       button.onclick = () => {
         const nextRaw = button.dataset.mode === "table";
-        if (nextRaw === showRawMode) return;
+        if (!nextRaw && activeChart.kind === "table") {
+          const firstChart = availableCharts.find((c) => c.kind !== "table");
+          if (firstChart) activeChart = firstChart;
+          autoTableMode = false;
+        }
+        if (nextRaw === showRawMode && !(nextRaw && activeChart.kind !== "table")) {
+          if (nextRaw === showRawMode) return;
+        }
         showRawMode = nextRaw;
         draw();
       };
