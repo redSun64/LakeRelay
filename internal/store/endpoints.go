@@ -10,8 +10,7 @@ import (
 	"github.com/redSun64/LakeRelay/internal/model"
 )
 
-const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.chart_export, e.tenant_mapping, e.identity_secret_enc, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at,
-COALESCE((SELECT r.version FROM releases r WHERE r.workspace_id = e.workspace_id AND r.is_current = 1 LIMIT 1), '')`
+const endpointCols = `e.id, e.workspace_id, e.slug, e.name, e.description, e.auth_mode, e.tool_ids_json, e.prebuilt_tool_keys_json, e.app_ids_json, e.chart_export, e.tenant_mapping, e.identity_secret_enc, e.calls_today, e.avg_latency_ms, e.created_at, e.updated_at, ''`
 
 func scanEndpoint(row interface{ Scan(...any) error }) (model.Endpoint, error) {
 	var e model.Endpoint
@@ -60,7 +59,15 @@ func (s *Store) ListEndpoints(ctx context.Context, wsID string) ([]model.Endpoin
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	version, publishedIDs, err := s.currentPublishedEndpointVersions(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
+		applyEndpointPublishedVersion(&out[i], version, publishedIDs)
 		tokens, err := s.ListEndpointTokens(ctx, out[i].ID)
 		if err != nil {
 			return nil, err
@@ -79,6 +86,11 @@ func (s *Store) GetEndpoint(ctx context.Context, wsID, endpointID string) (model
 	if err != nil {
 		return e, err
 	}
+	version, publishedIDs, err := s.currentPublishedEndpointVersions(ctx, wsID)
+	if err != nil {
+		return e, err
+	}
+	applyEndpointPublishedVersion(&e, version, publishedIDs)
 	e.Tokens, err = s.ListEndpointTokens(ctx, e.ID)
 	return e, err
 }
@@ -89,7 +101,47 @@ func (s *Store) GetEndpointBySlug(ctx context.Context, workspaceID, slug string)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
-	return e, err
+	if err != nil {
+		return e, err
+	}
+	version, publishedIDs, err := s.currentPublishedEndpointVersions(ctx, workspaceID)
+	if err != nil {
+		return e, err
+	}
+	applyEndpointPublishedVersion(&e, version, publishedIDs)
+	return e, nil
+}
+
+func (s *Store) currentPublishedEndpointVersions(ctx context.Context, wsID string) (string, map[string]struct{}, error) {
+	var version, snapJSON string
+	err := s.db.QueryRowContext(ctx, `SELECT version, snapshot_json FROM releases WHERE workspace_id = ? AND is_current = 1 LIMIT 1`, wsID).Scan(&version, &snapJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var snap model.ReleaseSnapshot
+	if err := json.Unmarshal([]byte(snapJSON), &snap); err != nil {
+		return "", nil, nil
+	}
+	ids := make(map[string]struct{}, len(snap.Endpoints))
+	for _, ep := range snap.Endpoints {
+		if ep.ID != "" {
+			ids[ep.ID] = struct{}{}
+		}
+	}
+	return version, ids, nil
+}
+
+func applyEndpointPublishedVersion(e *model.Endpoint, version string, publishedIDs map[string]struct{}) {
+	if version != "" {
+		if _, ok := publishedIDs[e.ID]; ok {
+			e.PublishedVersion = version
+			return
+		}
+	}
+	e.PublishedVersion = "未发布"
 }
 
 func commonJSON(v any) string {

@@ -573,70 +573,69 @@ export default function Apps() {
     const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
     const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
     const pagingMode = chartPagingMode(a);
+    const isSelected = previewAppId === a.id;
     return (
       <Card
         key={a.id}
-        className="flex flex-col overflow-hidden p-0 gap-0 transition-colors hover:border-teal-600/55"
+        className={cn(
+          "flex flex-col gap-0 overflow-hidden p-0 transition-colors",
+          isSelected
+            ? "border-teal-600 ring-1 ring-teal-600/30 dark:border-teal-400 dark:ring-teal-400/30"
+            : "hover:border-teal-600/50 dark:hover:border-teal-400/50",
+        )}
       >
-        <div className="relative border-b bg-muted/20 px-3 pt-3 pb-2">
-          <Badge
-            variant="outline"
-            className="absolute right-2.5 top-2.5 gap-1 bg-card/95 text-[11px]"
-          >
-            <span
-              className="size-1.5 rounded-full"
-              style={{ backgroundColor: KIND_COLOR[a.kind] }}
-            />
-            {types[a.kind]}
-          </Badge>
-          <Thumb kind={a.kind} className="h-[88px]! w-full!" />
+        <div className="border-b bg-muted/25 px-3 py-2">
+          <Thumb kind={a.kind} className="h-[72px]! w-full!" />
         </div>
-        <div className="flex flex-1 flex-col gap-2 p-3.5">
-          <div className="space-y-0.5 min-w-0">
+        <div className="flex flex-1 flex-col gap-2 p-3">
+          <div className="min-w-0 space-y-1">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[13.5px] font-semibold text-foreground">
                 {a.name}
               </span>
               {renderStatusBadge(a)}
             </div>
-            <div className="truncate font-mono text-[11.5px] text-muted-foreground tabular-nums">
-              {t?.name ?? a.toolId}
+            <div className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground min-w-0">
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground/80">
+                <span
+                  className="size-1.5 rounded-full"
+                  style={{ backgroundColor: KIND_COLOR[a.kind] }}
+                />
+                {types[a.kind]}
+              </span>
+              <span aria-hidden>·</span>
+              <span className="truncate font-mono tabular-nums">
+                {t?.name ?? a.toolId}
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
-            <Badge variant="secondary" className="font-mono text-[11px] font-normal">
-              {toolDomain(t?.name)}
-            </Badge>
-            <span className="tabular-nums">v{a.revision}</span>
-            {a.unit && <span>· 单位 {a.unit}</span>}
-            {fieldLabelCount > 0 && (
-              <span className="tabular-nums">· {fieldLabelCount} 中文字段</span>
-            )}
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+            <span>v{a.revision}</span>
+            <span aria-hidden>·</span>
+            <span className="truncate">{chartFieldSummary(a)}</span>
+            {a.unit && <span>· {a.unit}</span>}
+            {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
             {a.kind === "table" && pagingMode === "cursor" && (
-              <Badge variant="outline" className="text-[11px]">
+              <Badge variant="outline" className="h-4 px-1.5 text-[10.5px]">
                 游标分页
               </Badge>
             )}
           </div>
 
-          <div className="truncate text-[12px] text-muted-foreground">
-            {chartFieldSummary(a)}
-          </div>
-
-          <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2.5">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-1.5 border-t pt-2">
             <Button
               variant="ghost"
               size="xs"
-              className="max-w-[130px] truncate px-1.5 text-muted-foreground"
+              className="max-w-[120px] truncate px-1.5 text-muted-foreground"
               onClick={() =>
                 dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
               }
             >
-              {links.length ? `已关联 ${links.length} 个端点` : "关联端点"}
+              {links.length ? `已绑 ${links.length} 端点` : "绑定端点"}
             </Button>
             <div className="flex items-center gap-1 shrink-0">
-              <Button variant="outline" size="xs" onClick={() => openPreview(a)}>
+              <Button variant="secondary" size="xs" onClick={() => openPreview(a)}>
                 <Eye />
                 预览
               </Button>
@@ -670,69 +669,77 @@ export default function Apps() {
     const t = toolMap.get(a.toolId);
     const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
     const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
+    const isSelected = previewAppId === a.id;
     return (
       <div
         key={a.id}
-        className="flex flex-wrap items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/25 sm:flex-nowrap"
+        className={cn(
+          "flex flex-col gap-2.5 px-3.5 py-2.5 transition-colors sm:flex-row sm:items-center",
+          isSelected ? "bg-teal-600/8 dark:bg-teal-400/10" : "hover:bg-muted/25",
+        )}
       >
-        <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
-          <Thumb kind={a.kind} className="h-[44px]! w-[74px]!" />
-        </div>
-        <div className="min-w-[180px] flex-1 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13.5px] font-semibold text-foreground">{a.name}</span>
-            <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
-              <span
-                className="size-1.5 rounded-full"
-                style={{ backgroundColor: KIND_COLOR[a.kind] }}
-              />
-              {types[a.kind]}
-            </Badge>
-            <Badge variant="outline" className="font-mono text-[11px] font-normal">
-              {toolDomain(t?.name)}
-            </Badge>
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
+            <Thumb kind={a.kind} className="h-[40px]! w-[68px]!" />
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums">
-            <span className="font-mono">{t?.name ?? a.toolId}</span>
-            <span>· v{a.revision}</span>
-            <span>· {chartFieldSummary(a)}</span>
-            {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="truncate text-[13.5px] font-semibold text-foreground">
+                {a.name}
+              </span>
+              <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+                <span
+                  className="size-1.5 rounded-full"
+                  style={{ backgroundColor: KIND_COLOR[a.kind] }}
+                />
+                {types[a.kind]}
+              </Badge>
+              {renderStatusBadge(a)}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
+              <span className="truncate font-mono">{t?.name ?? a.toolId}</span>
+              <span>· v{a.revision}</span>
+              <span className="truncate">· {chartFieldSummary(a)}</span>
+              {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
+            </div>
           </div>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {renderStatusBadge(a)}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:ml-auto sm:shrink-0 sm:justify-end">
           <Button
             variant="ghost"
             size="xs"
+            className="px-1.5 text-muted-foreground"
             onClick={() =>
               dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
             }
           >
-            {links.length ? `端点 ${links.length}` : "关联端点"}
+            {links.length ? `端点 ${links.length}` : "绑定端点"}
           </Button>
-          <Button variant="outline" size="xs" onClick={() => openPreview(a)}>
-            <Eye />
-            预览
-          </Button>
-          <Button variant="ghost" size="xs" onClick={() => openEditor(a)}>
-            编辑
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="复制"
-            onClick={() => openEditor(a, true)}
-          >
-            <Copy />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="删除"
-            onClick={() => void removeApp(a)}
-          >
-            <Trash2 />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button variant="secondary" size="xs" onClick={() => openPreview(a)}>
+              <Eye />
+              预览
+            </Button>
+            <Button variant="ghost" size="xs" onClick={() => openEditor(a)}>
+              编辑
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="复制"
+              onClick={() => openEditor(a, true)}
+            >
+              <Copy />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="删除"
+              onClick={() => void removeApp(a)}
+            >
+              <Trash2 />
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -832,13 +839,13 @@ export default function Apps() {
     <div className="space-y-4 text-[13px]">
       {!tid ? (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-[22px] leading-[30px] font-semibold tracking-[-0.02em]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.02em]">
                 MCP Apps
               </h2>
-              <p className="text-[13px] leading-[20px] text-muted-foreground">
-                为 SQL 工具配置交互视图，随 MCP 端点发布。表格视图支持客户端及游标/偏移服务端分页。
+              <p className="text-xs leading-[18px] text-muted-foreground">
+                为 SQL 工具配置交互图表与数据视图，随 MCP 端点发布。
               </p>
             </div>
             <Button
@@ -857,63 +864,55 @@ export default function Apps() {
           <Tabs
             value={mainTab}
             onValueChange={(v) => setMainTab(v as "apps" | "components")}
-            className="space-y-4"
+            className="space-y-3"
           >
-            <TabsList>
-              <TabsTrigger value="apps" className="gap-1.5">
-                已配应用
-                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
-                  {apps.length}
-                </Badge>
-              </TabsTrigger>
-              <TabsTrigger value="components" className="gap-1.5">
-                组件样式库
-                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
-                  {allKindDefs.length}
-                </Badge>
-              </TabsTrigger>
-            </TabsList>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+              <TabsList>
+                <TabsTrigger value="apps" className="gap-1.5">
+                  已配应用
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+                    {apps.length}
+                  </Badge>
+                </TabsTrigger>
+                <TabsTrigger value="components" className="gap-1.5">
+                  组件样式库
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+                    {allKindDefs.length}
+                  </Badge>
+                </TabsTrigger>
+              </TabsList>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                <span>
+                  <strong className="font-medium text-emerald-600 dark:text-emerald-400">
+                    {statusCounts.published}
+                  </strong>{" "}
+                  已发布
+                </span>
+                {statusCounts.outdated > 0 && (
+                  <span>
+                    <strong className="font-medium text-amber-600 dark:text-amber-400">
+                      {statusCounts.outdated}
+                    </strong>{" "}
+                    待更新
+                  </span>
+                )}
+                <span>
+                  <strong className="font-medium text-foreground">
+                    {statusCounts.unbound}
+                  </strong>{" "}
+                  未绑定
+                </span>
+                <span aria-hidden>·</span>
+                <span>{tools.length} 个 SQL 工具</span>
+              </div>
+            </div>
 
             {/* TAB 1: Configured Apps */}
-            <TabsContent value="apps" className="mt-0 space-y-4">
-              {/* Summary cards */}
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Card className="px-4 py-3 gap-0.5">
-                  <span className="text-xs text-muted-foreground">应用总数</span>
-                  <span className="text-[22px] font-semibold leading-tight tabular-nums">
-                    {statusCounts.all}
-                  </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    关联 {tools.length} 个 SQL 工具
-                  </span>
-                </Card>
-                <Card className="px-4 py-3 gap-0.5">
-                  <span className="text-xs text-muted-foreground">已发布</span>
-                  <span className="text-[22px] font-semibold leading-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-                    {statusCounts.published}
-                  </span>
-                  <span className="text-xs text-muted-foreground">当前在线版本生效中</span>
-                </Card>
-                <Card className="px-4 py-3 gap-0.5">
-                  <span className="text-xs text-muted-foreground">待更新</span>
-                  <span className="text-[22px] font-semibold leading-tight text-amber-600 dark:text-amber-400 tabular-nums">
-                    {statusCounts.outdated}
-                  </span>
-                  <span className="text-xs text-muted-foreground">草稿版本领先已发布</span>
-                </Card>
-                <Card className="px-4 py-3 gap-0.5">
-                  <span className="text-xs text-muted-foreground">未绑定端点</span>
-                  <span className="text-[22px] font-semibold leading-tight text-muted-foreground tabular-nums">
-                    {statusCounts.unbound}
-                  </span>
-                  <span className="text-xs text-muted-foreground">需在端点与发布中勾选</span>
-                </Card>
-              </div>
-
-              {/* Filter toolbar */}
-              <div className="space-y-2.5 rounded-xl border bg-card p-3">
+            <TabsContent value="apps" className="mt-0 space-y-3">
+              {/* Compact Filter toolbar */}
+              <div className="space-y-2 border-b pb-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                  <div className="relative min-w-[180px] flex-1 sm:max-w-[260px]">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       className="h-8 pl-8 text-xs"
@@ -932,6 +931,7 @@ export default function Apps() {
                       setStatusFilter(v as "all" | AppPublishStatus);
                       setPage(1);
                     }}
+                    className="max-w-full overflow-x-auto"
                   >
                     <TabsList className="h-8">
                       <TabsTrigger value="all" className="text-xs tabular-nums">
@@ -959,7 +959,7 @@ export default function Apps() {
                         setPage(1);
                       }}
                     >
-                      <SelectTrigger aria-label="业务域筛选" className="h-8 w-[140px] text-xs">
+                      <SelectTrigger aria-label="业务域筛选" className="h-8 w-[132px] text-xs">
                         <SelectValue placeholder="全部业务域" />
                       </SelectTrigger>
                       <SelectContent>
@@ -979,7 +979,7 @@ export default function Apps() {
                           setGroupBy(v as "status" | "domain" | "kind" | "none")
                         }
                       >
-                        <SelectTrigger aria-label="分组方式" className="h-8 w-[132px] text-xs">
+                        <SelectTrigger aria-label="分组方式" className="h-8 w-[124px] text-xs">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1013,7 +1013,8 @@ export default function Apps() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     size="xs"
-                    variant={kindFilter === "all" ? "secondary" : "outline"}
+                    variant={kindFilter === "all" ? "secondary" : "ghost"}
+                    className="h-6 px-2 text-[11.5px]"
                     onClick={() => {
                       setKindFilter("all");
                       setPage(1);
@@ -1026,7 +1027,8 @@ export default function Apps() {
                     <Button
                       key={k}
                       size="xs"
-                      variant={kindFilter === k ? "secondary" : "outline"}
+                      variant={kindFilter === k ? "secondary" : "ghost"}
+                      className="h-6 px-2 text-[11.5px]"
                       onClick={() => {
                         setKindFilter(k);
                         setPage(1);
@@ -1045,14 +1047,14 @@ export default function Apps() {
 
               {/* Content area */}
               {!visible.length ? (
-                <div className="rounded-xl border border-dashed bg-card py-16 text-center text-muted-foreground">
+                <div className="rounded-xl border border-dashed bg-card py-14 text-center text-muted-foreground">
                   <ChartColumn className="mx-auto mb-3 size-6 opacity-60" />
                   {q || statusFilter !== "all" || kindFilter !== "all" || domainFilter !== "all"
                     ? "没有匹配的应用，请调整筛选条件"
                     : "暂无应用，运行 SQL 工具后选择图表类型"}
                 </div>
               ) : viewMode === "grid" ? (
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {pageItems.map(renderAppCard)}
                 </div>
               ) : (
@@ -1060,7 +1062,7 @@ export default function Apps() {
                   {groupedPageItems.map(([gTitle, list]) => (
                     <div key={gTitle} className="overflow-hidden rounded-xl border bg-card">
                       {groupBy !== "none" && (
-                        <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2 text-xs">
+                        <div className="flex items-center justify-between border-b bg-muted/40 px-3.5 py-2 text-xs">
                           <span className="font-semibold text-foreground">{gTitle}</span>
                           <span className="text-muted-foreground tabular-nums">
                             {list.length} 项
@@ -1073,9 +1075,9 @@ export default function Apps() {
                 </div>
               )}
 
-              {/* Pagination bar */}
-              {visible.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2.5 text-xs">
+              {/* Pagination bar (only when multi-page or >8 items) */}
+              {(visible.length > 8 || totalPages > 1) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs">
                   <div className="flex flex-wrap items-center gap-3 text-muted-foreground tabular-nums">
                     <span>
                       显示{" "}
@@ -1145,38 +1147,38 @@ export default function Apps() {
             </TabsContent>
 
             {/* TAB 2: Component Library */}
-            <TabsContent value="components" className="mt-0 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5">
+            <TabsContent value="components" className="mt-0 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     size="xs"
-                    variant={compFilter === "all" ? "secondary" : "outline"}
+                    variant={compFilter === "all" ? "secondary" : "ghost"}
                     onClick={() => setCompFilter("all")}
                   >
                     全部组件 {allKindDefs.length}
                   </Button>
                   <Button
                     size="xs"
-                    variant={compFilter === "used" ? "secondary" : "outline"}
+                    variant={compFilter === "used" ? "secondary" : "ghost"}
                     onClick={() => setCompFilter("used")}
                   >
                     已使用 {usedKindCount}
                   </Button>
                   <Button
                     size="xs"
-                    variant={compFilter === "unused" ? "secondary" : "outline"}
+                    variant={compFilter === "unused" ? "secondary" : "ghost"}
                     onClick={() => setCompFilter("unused")}
                   >
                     未启用 {allKindDefs.length - usedKindCount}
                   </Button>
                 </div>
                 <span className="text-xs text-muted-foreground">
-                  左侧选组件 → 右侧切换预览已绑定的真实工具
+                  选定组件后，可切换预览已绑定的真实工具
                 </span>
               </div>
 
-              <div className="grid items-start gap-4 lg:grid-cols-[296px_minmax(0,1fr)]">
-                <aside className="space-y-4">
+              <div className="grid items-start gap-4 lg:grid-cols-[288px_minmax(0,1fr)]">
+                <aside className="space-y-3">
                   {groups.map((g) => {
                     const items = g.items.filter((item) => {
                       const used = (kindCounts.get(item.kind) ?? 0) > 0;
@@ -1191,7 +1193,7 @@ export default function Apps() {
                           <span>{g.title}</span>
                           <span className="tabular-nums">{items.length}</span>
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
                           {items.map((item) => {
                             const cnt = kindCounts.get(item.kind) ?? 0;
                             const active = compSelected === item.kind;
@@ -1200,11 +1202,12 @@ export default function Apps() {
                                 key={item.kind}
                                 variant="outline"
                                 size="fit"
+                                aria-pressed={active}
                                 className={cn(
-                                  "w-full justify-start gap-3 rounded-xl p-2 text-left",
+                                  "w-full justify-start gap-2.5 rounded-xl p-2 text-left",
                                   active
-                                    ? "border-teal-600/70 bg-teal-600/8"
-                                    : "bg-card hover:border-teal-600/40",
+                                    ? "border-teal-600/70 bg-teal-600/8 dark:border-teal-400/70 dark:bg-teal-400/10"
+                                    : "bg-card hover:border-teal-600/40 dark:hover:border-teal-400/40",
                                 )}
                                 onClick={() => {
                                   setCompSelected(item.kind);
@@ -1213,21 +1216,21 @@ export default function Apps() {
                                 }}
                               >
                                 <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
-                                  <Thumb kind={item.kind} className="h-[40px]! w-[68px]!" />
+                                  <Thumb kind={item.kind} className="h-[36px]! w-[60px]!" />
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-0.5">
-                                  <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center justify-between gap-1.5">
                                     <span className="truncate text-[13px] font-semibold">
                                       {types[item.kind]}
                                     </span>
                                     <Badge
                                       variant={cnt > 0 ? "secondary" : "outline"}
-                                      className="shrink-0 text-[11px] tabular-nums"
+                                      className="shrink-0 text-[10.5px] tabular-nums"
                                     >
-                                      {cnt > 0 ? `${cnt} 工具` : "未启用"}
+                                      {cnt > 0 ? `${cnt}` : "未启用"}
                                     </Badge>
                                   </div>
-                                  <div className="truncate text-[11.5px] font-normal text-muted-foreground">
+                                  <div className="truncate text-[11px] font-normal text-muted-foreground">
                                     {item.hint}
                                   </div>
                                 </div>
@@ -1369,44 +1372,47 @@ export default function Apps() {
                           const isSelected = activeCompApp?.id === a.id;
                           const st = appPublishStatus(a, ws.publishedApps);
                           return (
-                            <Button
-                              key={a.id}
-                              variant="outline"
-                              size="fit"
-                              className={cn(
-                                "w-full flex-col items-start gap-1 rounded-lg px-3.5 py-2.5 text-left",
-                                isSelected
-                                  ? "border-teal-600/70 bg-teal-600/8"
-                                  : "bg-background hover:border-teal-600/40",
-                              )}
-                              onClick={() => {
-                                setCompAppId(a.id);
-                                setCompMode(a.kind === "table" ? "table" : "chart");
-                              }}
-                            >
-                              <div className="flex w-full items-center justify-between gap-2">
-                                <span className="truncate text-[13px] font-semibold">
-                                  {a.name}
-                                </span>
-                                <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
-                                  {STATUS_META[st].label}
-                                </span>
-                              </div>
-                              <div className="flex w-full items-center gap-1.5 font-mono text-[11.5px] font-normal text-muted-foreground">
-                                <span className="truncate">
-                                  {toolMap.get(a.toolId)?.name ?? a.toolId}
-                                </span>
-                                <span>· v{a.revision}</span>
-                              </div>
-                            </Button>
-                          );
-                        })}
+                              <Button
+                                key={a.id}
+                                variant="outline"
+                                size="fit"
+                                aria-pressed={isSelected}
+                                className={cn(
+                                  "w-full flex-col items-start gap-1 rounded-lg px-3.5 py-2.5 text-left",
+                                  isSelected
+                                    ? "border-teal-600/70 bg-teal-600/8 dark:border-teal-400/70 dark:bg-teal-400/10"
+                                    : "bg-background hover:border-teal-600/40 dark:hover:border-teal-400/40",
+                                )}
+                                onClick={() => {
+                                  setCompAppId(a.id);
+                                  setCompMode(a.kind === "table" ? "table" : "chart");
+                                }}
+                              >
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span className="truncate text-[13px] font-semibold">
+                                    {a.name}
+                                  </span>
+                                  <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
+                                    {STATUS_META[st].label}
+                                  </span>
+                                </div>
+                                <div className="flex w-full items-center gap-1.5 font-mono text-[11.5px] font-normal text-muted-foreground">
+                                  <span className="truncate">
+                                    {toolMap.get(a.toolId)?.name ?? a.toolId}
+                                  </span>
+                                  <span>· v{a.revision}</span>
+                                </div>
+                              </Button>
+                            );
+                          })}
                         <Button
                           variant="outline"
                           size="fit"
+                          aria-pressed={!activeCompApp}
                           className={cn(
                             "w-full flex-col items-start gap-1 rounded-lg border-dashed px-3.5 py-2.5 text-left",
-                            !activeCompApp && "border-teal-600/70 bg-teal-600/8",
+                            !activeCompApp &&
+                              "border-teal-600/70 bg-teal-600/8 dark:border-teal-400/70 dark:bg-teal-400/10",
                           )}
                           onClick={() => setCompAppId("__sample__")}
                         >

@@ -62,13 +62,14 @@ export interface StudioState {
   selectedToolId: string | null;
   toolFilterConnectionId: string;
   changeDrawerOpen: boolean;
+  changeDrawerTargetId: string | null;
 }
 
 type Action =
   | { type: "SET_PAGE"; page: NavPageId; focus?: string }
   | { type: "PATCH"; workspaceId: string; changes: Partial<Workspace> }
   | { type: "SET_WORKSPACE"; workspaceId: string }
-  | { type: "SET_CHANGE_DRAWER"; open: boolean }
+  | { type: "SET_CHANGE_DRAWER"; open: boolean; targetId?: string | null }
   | { type: "SELECT_PIPELINE"; id: string | null }
   | { type: "SELECT_TOOL"; id: string | null }
   | { type: "SET_TOOL_FILTER_CONN"; connectionId: string }
@@ -155,12 +156,17 @@ function reducer(state: StudioState, action: Action): StudioState {
         focus: undefined,
         activePage: "overview",
         changeDrawerOpen: false,
+        changeDrawerTargetId: null,
         selectedPipelineId: null,
         selectedToolId: null,
         toolFilterConnectionId: "all",
       };
     case "SET_CHANGE_DRAWER":
-      return { ...state, changeDrawerOpen: action.open };
+      return {
+        ...state,
+        changeDrawerOpen: action.open,
+        changeDrawerTargetId: action.open ? (action.targetId ?? null) : null,
+      };
     case "SELECT_PIPELINE":
       return { ...state, selectedPipelineId: action.id };
     case "SELECT_TOOL":
@@ -1041,6 +1047,7 @@ function reducer(state: StudioState, action: Action): StudioState {
         selectedToolId: null,
         toolFilterConnectionId: "all",
         changeDrawerOpen: false,
+        changeDrawerTargetId: null,
       };
     case "REPLACE_WORKSPACE":
       return {
@@ -1058,6 +1065,7 @@ function reducer(state: StudioState, action: Action): StudioState {
         selectedToolId: null,
         toolFilterConnectionId: "all",
         changeDrawerOpen: false,
+        changeDrawerTargetId: null,
       };
     default:
       return state;
@@ -1184,6 +1192,7 @@ function emptyProductionState(): StudioState {
     selectedToolId: null,
     toolFilterConnectionId: "all",
     changeDrawerOpen: false,
+    changeDrawerTargetId: null,
   };
 }
 
@@ -1195,6 +1204,7 @@ function loadInitialState(): StudioState {
       if (parsed?.workspaces?.length) {
         return {
           ...parsed,
+          changeDrawerTargetId: null,
           toolFilterConnectionId: parsed.toolFilterConnectionId || "all",
           workspaces: parsed.workspaces.map(normalizeWorkspace),
         };
@@ -1211,11 +1221,18 @@ function loadInitialState(): StudioState {
     selectedToolId: null,
     toolFilterConnectionId: "all",
     changeDrawerOpen: false,
+    changeDrawerTargetId: null,
   };
 }
 
 export interface IssuedToken {
   endpointId: string;
+  label: string;
+  token: string;
+}
+
+export interface IssuedApiKey {
+  workspaceId: string;
   label: string;
   token: string;
 }
@@ -1554,6 +1571,8 @@ interface StudioContextValue {
   refreshWorkspace: (workspaceId?: string) => Promise<Workspace | undefined>;
   issuedToken: IssuedToken | null;
   clearIssuedToken: () => void;
+  issuedApiKey: IssuedApiKey | null;
+  clearIssuedApiKey: () => void;
   sseStatus: "connected" | "reconnecting" | "offline";
   lastSyncedAt: string;
   registerLeaveGuard: (fn: (() => boolean | Promise<boolean>) | null) => void;
@@ -1569,6 +1588,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [bootError, setBootError] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [issuedToken, setIssuedToken] = useState<IssuedToken | null>(null);
+  const [issuedApiKey, setIssuedApiKey] = useState<IssuedApiKey | null>(null);
   const [sseStatus, setSseStatus] = useState<"connected" | "reconnecting" | "offline">("connected");
   const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
   const leaveGuardRef = useRef<(() => boolean | Promise<boolean>) | null>(null);
@@ -2004,8 +2024,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         void (async () => {
           try {
             const res = await api.issueAPIKey(ws.id, action.label, action.scopes);
+            setIssuedApiKey({ workspaceId: ws.id, label: action.label, token: res.token });
             await refreshWorkspace(ws.id);
-            toast.success(`已签发 Control API Key：${action.label}，令牌仅显示一次：${res.token}`, { duration: 20000 });
+            toast.success(`已签发 Control API Key：${action.label}（仅显示一次，请立即保存）`);
           } catch (e) {
             fail(e);
           }
@@ -2016,6 +2037,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         void (async () => {
           try {
             await api.revokeAPIKey(ws.id, action.keyId);
+            setIssuedApiKey(null);
             await refreshWorkspace(ws.id);
             toast.info("Control API Key 已吊销，立即生效");
           } catch (e) {
@@ -2104,6 +2126,19 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const pendingCrCount = workspace?.changeRequests?.filter((c) => c.status === "pending").length ?? 0;
   const getEndpoint = (id: string) => workspace?.endpoints.find((e) => e.id === id);
   const clearIssuedToken = useCallback(() => setIssuedToken(null), []);
+  const clearIssuedApiKey = useCallback(() => setIssuedApiKey(null), []);
+
+  useEffect(() => {
+    if (!issuedApiKey) return;
+    if (state.activePage !== "agent" || state.activeWorkspaceId !== issuedApiKey.workspaceId) {
+      setIssuedApiKey(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIssuedApiKey(null);
+    }, 20_000);
+    return () => clearTimeout(timer);
+  }, [issuedApiKey, state.activePage, state.activeWorkspaceId]);
 
   const ctxValue = useMemo<StudioContextValue>(
     () => ({
@@ -2117,12 +2152,14 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       refreshWorkspace,
       issuedToken,
       clearIssuedToken,
+      issuedApiKey,
+      clearIssuedApiKey,
       sseStatus,
       lastSyncedAt,
       registerLeaveGuard,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, workspace, production, mode, refreshWorkspace, issuedToken, clearIssuedToken, pendingCrCount, sseStatus, lastSyncedAt, registerLeaveGuard],
+    [state, workspace, production, mode, refreshWorkspace, issuedToken, clearIssuedToken, issuedApiKey, clearIssuedApiKey, pendingCrCount, sseStatus, lastSyncedAt, registerLeaveGuard],
   );
 
   if (forcedProduction && boot === "checking") {

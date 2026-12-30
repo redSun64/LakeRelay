@@ -371,7 +371,7 @@ export function Gallery({
                 <TabsTrigger key={g.title} value={g.title} className="gap-1.5">
                   {g.title}
                   {hasSelected && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-600 dark:bg-teal-400" />
                   )}
                 </TabsTrigger>
               );
@@ -397,14 +397,14 @@ export function Gallery({
                       disabled={disabled}
                       aria-pressed={selected === k}
                       onClick={() => set(k)}
-                      className="relative grid justify-items-center border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5"
+                      className="relative grid justify-items-center border rounded-xl py-3 px-2 gap-1 hover:bg-muted/40 disabled:opacity-45 aria-pressed:ring-1 aria-pressed:ring-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/5 dark:aria-pressed:border-teal-400 dark:aria-pressed:ring-teal-400"
                     >
                       {selected === k && (
-                        <Check className="absolute right-2 top-2 size-4 text-teal-600" />
+                        <Check className="absolute right-2 top-2 size-4 text-teal-600 dark:text-teal-400" />
                       )}
                       <Thumb kind={k} />
                       <span className="font-medium text-[13px]">{types[k]}</span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-center text-xs leading-snug text-muted-foreground">
                         {disabled
                           ? k === "combo"
                             ? "至少需要两个数值指标"

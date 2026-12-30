@@ -1,11 +1,10 @@
 import { ConnectionProfile } from "@/components/connection-profile";
 import { Fragment, useEffect, useState } from "react";
-import { ArrowRightLeft, ChevronDown, ChevronRight, CornerDownRight, Database, MoreHorizontal, Plus, Pencil, Search } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronRight, CornerDownRight, Database, MoreHorizontal, Plus, Pencil, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetHeader, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import {
@@ -25,6 +24,7 @@ import { catalog, makeTool } from "@/lib/query";
 import { connectionFamily, defaultSchemaForConnection, quoteIdent } from "@/lib/connections";
 import { api } from "@/lib/api";
 import { useStudio } from "@/lib/store";
+import { cn } from "@/lib/utils";
 import type { Connection } from "@/types/studio";
 
 type SourceGroup = "analytics" | "sync";
@@ -103,7 +103,7 @@ export function ConnectionsPage() {
     const kw = q.trim().toLowerCase();
     if (!kw) return list;
     return list.filter((c) =>
-      [c.profileName, c.name, c.endpointLabel, driverName(c.kind), c.database]
+      [c.profileName, c.name, c.endpointLabel, driverName(c.kind), c.database, c.schema]
         .join(" ")
         .toLowerCase()
         .includes(kw),
@@ -176,144 +176,239 @@ export function ConnectionsPage() {
     if (!production) toast.success(`已基于 ${conn.name}${tableName ? `.${tableName}` : ""} 创建工具草稿`);
   };
 
-  const renderSection = (group: SourceGroup, matches: Connection[], totalCount: number) => {
+  const renderTable = (group: SourceGroup, matches: Connection[]) => {
     const isAnalytics = group === "analytics";
-    const groups = new Map<string,Connection[]>();
+    const groups = new Map<string, Connection[]>();
     for (const c of matches) {
       const key = c.profileId || c.id;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(c);
     }
+    if (matches.length === 0) {
+      return (
+        <div className="px-5 py-8 text-center text-[12.5px] text-muted-foreground">
+          {q.trim()
+            ? `未找到匹配「${q.trim()}」的${isAnalytics ? "分析直连" : "数据同步"}数据源`
+            : isAnalytics
+              ? "暂无分析直连数据源，点击右上角「添加直连数据源」创建。"
+              : "暂无同步数据源，点击右上角「添加同步数据源」创建。"}
+        </div>
+      );
+    }
     return (
-      <Card className="overflow-hidden py-0 gap-0">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b bg-muted/20 px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2">
-            {isAnalytics ? (
-              <Database className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-            ) : (
-              <ArrowRightLeft className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            )}
-            <CardTitle className="text-[14.5px] leading-5">
-              {isAnalytics ? "分析直连数据源" : "同步数据源"}
-            </CardTitle>
-            <Badge variant="secondary" className="tabular-nums">
-              {totalCount}
-            </Badge>
-          </div>
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <div className="relative w-full sm:w-56">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                className="h-8 pl-8 text-[12.5px]"
-                placeholder={isAnalytics ? "搜索直连数据源..." : "搜索同步数据源..."}
-                aria-label={isAnalytics ? "搜索直连数据源" : "搜索同步数据源"}
-                value={q}
-                onChange={(e) => search(e.target.value)}
-              />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {matches.length > 0 ? (
-            <Table>
-              <TableHeader className="bg-muted/30">
-                <TableRow className="hover:bg-muted/30">
-                  <TableHead>连接</TableHead>
-                  <TableHead>{isAnalytics ? "地址 / 绑定数据库" : "地址 / 采集范围"}</TableHead>
-                  <TableHead>{isAnalytics ? "去向" : "接入能力"}</TableHead>
-                  <TableHead>{isAnalytics ? "下游引用" : "同步任务"}</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {[...groups.entries()].map(([key, members]) => {
-                  const first = members[0];
-                  const isGroup = Boolean(first.profileId);
-                  const open = !isGroup || expanded.includes(key) || !!q.trim();
-                  const toggleGroup = () => {
-                    if (q.trim()) return;
-                    expand(open ? expanded.filter((id) => id !== key) : [...expanded, key]);
-                  };
-                  const groupTools = workspace.tools.filter((t) =>
-                    members.some((m) => m.id === t.connectionId),
-                  ).length;
-                  const groupQueries =
-                    workspace.queries?.filter((x) =>
-                      members.some((m) => m.id === x.connectionId),
-                    ).length ?? 0;
-                  const dbPreview =
-                    members.length === 1
-                      ? members[0]?.database || ""
-                      : `${members[0]?.database || ""} 等 ${members.length} 个库`;
-                  const aggStatus = groupStatus(members);
-                  return (
-                    <Fragment key={key}>
-                      {isGroup && (
-                        <TableRow className="bg-muted/25 hover:bg-muted/40">
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-expanded={open}
-                                aria-label={
-                                  (open ? "收起 " : "展开 ") + (first.profileName || first.name)
-                                }
-                                disabled={!!q.trim()}
-                                onClick={toggleGroup}
+      <Table>
+        <TableHeader className="bg-muted/30">
+          <TableRow className="hover:bg-muted/30">
+            <TableHead>连接</TableHead>
+            <TableHead>{isAnalytics ? "地址 / 绑定数据库" : "地址 / 采集范围"}</TableHead>
+            <TableHead>{isAnalytics ? "去向" : "接入能力"}</TableHead>
+            <TableHead>{isAnalytics ? "下游引用" : "同步任务"}</TableHead>
+            <TableHead>状态</TableHead>
+            <TableHead className="text-right">操作</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {[...groups.entries()].map(([key, members]) => {
+            const first = members[0];
+            const isGroup = Boolean(first.profileId);
+            const open = !isGroup || expanded.includes(key) || !!q.trim();
+            const toggleGroup = () => {
+              if (q.trim()) return;
+              expand(open ? expanded.filter((id) => id !== key) : [...expanded, key]);
+            };
+            const groupTools = workspace.tools.filter((t) =>
+              members.some((m) => m.id === t.connectionId),
+            ).length;
+            const groupQueries =
+              workspace.queries?.filter((x) =>
+                members.some((m) => m.id === x.connectionId),
+              ).length ?? 0;
+            const dbPreview =
+              members.length === 1
+                ? members[0]?.database || ""
+                : `${members[0]?.database || ""} 等 ${members.length} 个库`;
+            const aggStatus = groupStatus(members);
+            return (
+              <Fragment key={key}>
+                {isGroup && (
+                  <TableRow className="bg-muted/25 hover:bg-muted/40">
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-expanded={open}
+                          aria-label={
+                            (open ? "收起 " : "展开 ") + (first.profileName || first.name)
+                          }
+                          disabled={!!q.trim()}
+                          onClick={toggleGroup}
+                        >
+                          {open ? (
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="surface"
+                          size="fit"
+                          disabled={!!q.trim()}
+                          onClick={toggleGroup}
+                          className="flex min-w-0 items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
+                        >
+                          <DbIcon kind={first.kind} size="md" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground">
+                                {first.profileName}
+                              </span>
+                              <Badge
+                                variant="secondary"
+                                className="px-1.5 py-0 text-[11px] font-medium tabular-nums"
                               >
-                                {open ? (
-                                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                ) : (
-                                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                                )}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="surface"
-                                size="fit"
-                                disabled={!!q.trim()}
-                                onClick={toggleGroup}
-                                className="flex min-w-0 items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
-                              >
-                                <DbIcon kind={first.kind} size="md" />
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground">
-                                      {first.profileName}
-                                    </span>
-                                    <Badge
-                                      variant="secondary"
-                                      className="px-1.5 py-0 text-[11px] font-medium tabular-nums"
-                                    >
-                                      {members.length} 库
-                                    </Badge>
-                                  </div>
-                                  <div className="text-[12px] leading-[16px] text-muted-foreground">
-                                    {driverName(first.kind)}
-                                  </div>
+                                {members.length} 库
+                              </Badge>
+                            </div>
+                            <div className="text-[12px] leading-[16px] text-muted-foreground">
+                              {driverName(first.kind)}
+                            </div>
+                          </div>
+                        </Button>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div
+                        className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
+                        title={first.endpointLabel}
+                      >
+                        {first.endpointLabel}
+                      </div>
+                      <div
+                        className="max-w-56 truncate font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums"
+                        title={members.map((m) => m.database).join("、")}
+                      >
+                        {dbPreview}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant="outline" className="text-[11px]">
+                          SQL
+                        </Badge>
+                        <Badge variant="outline" className="text-[11px]">
+                          MCP
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
+                      {`${groupTools} 工具 · ${groupQueries} 查询`}
+                    </TableCell>
+                    <TableCell>
+                      <StatusDot status={aggStatus.status} label={aggStatus.label} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setProfile(first)}
+                      >
+                        管理实例
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )}
+                {open &&
+                  members.map((c) => {
+                    const syncJobs = (workspace.syncJobs ?? []).filter(
+                      (j) => j.connectionId === c.id,
+                    ).length;
+                    const pipes =
+                        workspace.pipelines.filter((p) => p.sourceId === c.id).length +
+                        syncJobs,
+                      tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
+                      queries =
+                        workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
+                    const used = pipes || tools || queries;
+                    return (
+                      <TableRow
+                        key={c.id}
+                        className={cn(
+                          isGroup ? "bg-background hover:bg-muted/20" : undefined,
+                          selected === c.id && "bg-teal-600/6 hover:bg-teal-600/10 dark:bg-teal-500/10",
+                        )}
+                      >
+                        <TableCell className={isGroup ? "pl-9" : undefined}>
+                          {isGroup ? (
+                            <Button
+                              type="button"
+                              variant="surface"
+                              size="fit"
+                              onClick={() => view(c.id)}
+                              className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left"
+                            >
+                              <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/55" />
+                              <div className="min-w-0">
+                                <div className="text-[13px] leading-[19px] font-medium text-foreground hover:underline">
+                                  {c.name}
                                 </div>
-                              </Button>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div
-                              className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
-                              title={first.endpointLabel}
+                              </div>
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="surface"
+                              size="fit"
+                              onClick={() => view(c.id)}
+                              className="flex items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
                             >
-                              {first.endpointLabel}
-                            </div>
+                              <DbIcon kind={c.kind} size="md" />
+                              <div>
+                                <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
+                                  {c.name}
+                                </div>
+                                <div className="text-[12px] leading-[16px] text-muted-foreground">
+                                  {driverName(c.kind)}
+                                </div>
+                              </div>
+                            </Button>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {isGroup ? (
+                            <>
+                              <div className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums">
+                                {c.database}
+                              </div>
+                              <div className="text-[11.5px] leading-[16px] text-muted-foreground">
+                                {childScopeSubtitle(c)}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div
+                                className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
+                                title={c.endpointLabel}
+                              >
+                                {c.endpointLabel}
+                              </div>
+                              <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
+                                {scopeLabel(c, group)}
+                              </div>
+                            </>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {isAnalytics ? (
                             <div
-                              className="max-w-56 truncate font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums"
-                              title={members.map((m) => m.database).join("、")}
+                              className={
+                                isGroup
+                                  ? "flex flex-wrap gap-1 opacity-70"
+                                  : "flex flex-wrap gap-1"
+                              }
                             >
-                              {dbPreview}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
                               <Badge variant="outline" className="text-[11px]">
                                 SQL
                               </Badge>
@@ -321,250 +416,128 @@ export function ConnectionsPage() {
                                 MCP
                               </Badge>
                             </div>
-                          </TableCell>
-                          <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
-                            {`${groupTools} 工具 · ${groupQueries} 查询`}
-                          </TableCell>
-                          <TableCell>
-                            <StatusDot status={aggStatus.status} label={aggStatus.label} />
-                          </TableCell>
-                          <TableCell className="text-right">
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant="outline" className="text-[11px]">
+                                批同步
+                              </Badge>
+                              {c.cdcSupported && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
+                                >
+                                  CDC
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
+                          {isAnalytics
+                            ? `${tools} 工具 · ${queries} 查询`
+                            : `${pipes} 同步任务`}
+                        </TableCell>
+                        <TableCell>
+                          <StatusDot
+                            status={c.status}
+                            label={c.status === "standby" ? "未测试" : undefined}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
                             <Button
                               variant="outline"
                               size="xs"
-                              onClick={() => setProfile(first)}
+                              onClick={() => setEditor({ target: c, usage: group })}
                             >
-                              管理实例
+                              <Pencil />
+                              {c.profileId ? "配置数据库" : "编辑"}
                             </Button>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                      {open &&
-                        members.map((c) => {
-                          const syncJobs = (workspace.syncJobs ?? []).filter(
-                            (j) => j.connectionId === c.id,
-                          ).length;
-                          const pipes =
-                              workspace.pipelines.filter((p) => p.sourceId === c.id).length +
-                              syncJobs,
-                            tools = workspace.tools.filter((t) => t.connectionId === c.id).length,
-                            queries =
-                              workspace.queries?.filter((x) => x.connectionId === c.id).length ?? 0;
-                          const used = pipes || tools || queries;
-                          return (
-                            <TableRow
-                              key={c.id}
-                              className={isGroup ? "bg-background hover:bg-muted/20" : undefined}
-                            >
-                              <TableCell className={isGroup ? "pl-9" : undefined}>
-                                {isGroup ? (
-                                  <Button
-                                    type="button"
-                                    variant="surface"
-                                    size="fit"
-                                    onClick={() => view(c.id)}
-                                    className="flex items-center gap-2 rounded-md px-1 py-0.5 text-left"
-                                  >
-                                    <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/55" />
-                                    <div className="min-w-0">
-                                      <div className="text-[13px] leading-[19px] font-medium text-foreground hover:underline">
-                                        {c.name}
-                                      </div>
-                                    </div>
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    type="button"
-                                    variant="surface"
-                                    size="fit"
-                                    onClick={() => view(c.id)}
-                                    className="flex items-center gap-2.5 rounded-md px-1 py-0.5 text-left"
-                                  >
-                                    <DbIcon kind={c.kind} size="md" />
-                                    <div>
-                                      <div className="text-[13.5px] leading-[20px] font-semibold tracking-[-0.01em] text-foreground hover:underline">
-                                        {c.name}
-                                      </div>
-                                      <div className="text-[12px] leading-[16px] text-muted-foreground">
-                                        {driverName(c.kind)}
-                                      </div>
-                                    </div>
-                                  </Button>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {isGroup ? (
-                                  <>
-                                    <div className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums">
-                                      {c.database}
-                                    </div>
-                                    <div className="text-[11.5px] leading-[16px] text-muted-foreground">
-                                      {childScopeSubtitle(c)}
-                                    </div>
-                                  </>
-                                ) : (
-                                  <>
-                                    <div
-                                      className="max-w-56 truncate font-mono text-[12.5px] leading-[18px] text-foreground/90 tabular-nums"
-                                      title={c.endpointLabel}
-                                    >
-                                      {c.endpointLabel}
-                                    </div>
-                                    <div className="font-mono text-[11.5px] leading-[16px] text-muted-foreground tabular-nums">
-                                      {scopeLabel(c, group)}
-                                    </div>
-                                  </>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                {isAnalytics ? (
-                                  <div
-                                    className={
-                                      isGroup
-                                        ? "flex flex-wrap gap-1 opacity-70"
-                                        : "flex flex-wrap gap-1"
-                                    }
-                                  >
-                                    <Badge variant="outline" className="text-[11px]">
-                                      SQL
-                                    </Badge>
-                                    <Badge variant="outline" className="text-[11px]">
-                                      MCP
-                                    </Badge>
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-wrap gap-1">
-                                    <Badge variant="outline" className="text-[11px]">
-                                      批同步
-                                    </Badge>
-                                    {c.cdcSupported && (
-                                      <Badge
-                                        variant="outline"
-                                        className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
-                                      >
-                                        CDC
-                                      </Badge>
-                                    )}
-                                  </div>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-[12.5px] leading-[18px] text-muted-foreground tabular-nums">
-                                {isAnalytics
-                                  ? `${tools} 工具 · ${queries} 查询`
-                                  : `${pipes} 同步任务`}
-                              </TableCell>
-                              <TableCell>
-                                <StatusDot
-                                  status={c.status}
-                                  label={c.status === "standby" ? "未测试" : undefined}
-                                />
-                              </TableCell>
-                              <TableCell className="text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            onClick={() => setEditor({ target: c, usage: group })}
-                          >
-                            <Pencil />
-                            {c.profileId ? "配置数据库" : "编辑"}
-                          </Button>
-                          {production && isAnalytics && !c.profileId && (
-                            <Button size="xs" variant="ghost" onClick={() => setProfile(c)}>
-                              归入共享实例
-                            </Button>
-                          )}
-                          {!isAnalytics && c.allowSync && (
-                            <Button variant="ghost" size="xs" onClick={() => go("pipelines", "sync/" + c.id)}>
-                              同步
-                            </Button>
-                          )}
-                          {isAnalytics && c.allowDirectQuery && (
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              onClick={() => quickCreateTool(c, c.tables[0]?.name, c.tables[0]?.schema)}
-                            >
-                              建工具
-                            </Button>
-                          )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon-xs" aria-label={c.name + " 更多"}>
-                                <MoreHorizontal />
+                            {production && isAnalytics && !c.profileId && (
+                              <Button size="xs" variant="ghost" onClick={() => setProfile(c)}>
+                                归入共享实例
                               </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => view(c.id)}>连接详情</DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  if (production) {
-                                    void (async () => {
-                                      try {
-                                        const res = await api.testSavedConnection(workspace.id, c.id);
-                                        await refreshWorkspace(workspace.id);
-                                        toast.success(res.message || "连接测试通过");
-                                      } catch (e) {
-                                        toast.error(e instanceof Error ? e.message : String(e));
-                                        await refreshWorkspace(workspace.id).catch(() => undefined);
-                                      }
-                                    })();
-                                    return;
-                                  }
-                                  dispatch({
-                                    type: "UPDATE_CONNECTION",
-                                    connection: { ...c, status: "connected", lastCheckedAt: "刚刚" },
-                                  });
-                                  toast.success("模拟测试通过");
-                                }}
+                            )}
+                            {!isAnalytics && c.allowSync && (
+                              <Button variant="ghost" size="xs" onClick={() => go("pipelines", "sync/" + c.id)}>
+                                同步
+                              </Button>
+                            )}
+                            {isAnalytics && c.allowDirectQuery && (
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => quickCreateTool(c, c.tables[0]?.name, c.tables[0]?.schema)}
                               >
-                                测试连接
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => inspect(c)}>查看 YAML</DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={async () => {
-                                  if (used) return toast.error("请先移除关联的任务、工具或保存查询");
-                                  if (!(await askConfirm({ title: "删除连接", description: `删除连接「${c.name}」？`, confirmLabel: "删除", destructive: true }))) return;
-                                  if (production) {
-                                    void (async () => {
-                                      try {
-                                        await api.deleteConnection(workspace.id, c.id);
-                                        await refreshWorkspace(workspace.id);
-                                        toast.success("连接已删除");
-                                      } catch (e) {
-                                        toast.error(e instanceof Error ? e.message : String(e));
-                                      }
-                                    })();
-                                    return;
-                                  }
-                                  dispatch({ type: "DELETE_CONNECTION", id: c.id });
-                                }}
-                              >
-                                删除连接
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-                    </Fragment>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="px-5 py-6 text-center text-[12.5px] text-muted-foreground">
-              {q.trim()
-                ? `未找到匹配「${q.trim()}」的${isAnalytics ? "分析直连" : "同步"}数据源`
-                : isAnalytics
-                  ? "暂无分析直连数据源，点击右上角「添加直连数据源」创建。"
-                  : "暂无同步数据源，点击右上角「添加同步数据源」创建。"}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                                建工具
+                              </Button>
+                            )}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon-xs" aria-label={c.name + " 更多"}>
+                                  <MoreHorizontal />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => view(c.id)}>连接详情</DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    if (production) {
+                                      void (async () => {
+                                        try {
+                                          const res = await api.testSavedConnection(workspace.id, c.id);
+                                          await refreshWorkspace(workspace.id);
+                                          toast.success(res.message || "连接测试通过");
+                                        } catch (e) {
+                                          toast.error(e instanceof Error ? e.message : String(e));
+                                          await refreshWorkspace(workspace.id).catch(() => undefined);
+                                        }
+                                      })();
+                                      return;
+                                    }
+                                    dispatch({
+                                      type: "UPDATE_CONNECTION",
+                                      connection: { ...c, status: "connected", lastCheckedAt: "刚刚" },
+                                    });
+                                    toast.success("模拟测试通过");
+                                  }}
+                                >
+                                  测试连接
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => inspect(c)}>查看 YAML</DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={async () => {
+                                    if (used) return toast.error("请先移除关联的任务、工具或保存查询");
+                                    if (!(await askConfirm({ title: "删除连接", description: `删除连接「${c.name}」？`, confirmLabel: "删除", destructive: true }))) return;
+                                    if (production) {
+                                      void (async () => {
+                                        try {
+                                          await api.deleteConnection(workspace.id, c.id);
+                                          await refreshWorkspace(workspace.id);
+                                          toast.success("连接已删除");
+                                        } catch (e) {
+                                          toast.error(e instanceof Error ? e.message : String(e));
+                                        }
+                                      })();
+                                      return;
+                                    }
+                                    dispatch({ type: "DELETE_CONNECTION", id: c.id });
+                                  }}
+                                >
+                                  删除连接
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+              </Fragment>
+            );
+          })}
+        </TableBody>
+      </Table>
     );
   };
 
@@ -572,7 +545,7 @@ export function ConnectionsPage() {
     <>
       <Head
         title="数据源"
-        description="按用途分别管理分析直连（SQL & MCP）与数据同步（CDC / 入仓）连接，隔离只读查询与同步账号。"
+        description="隔离管理分析直连（SQL & MCP）与数据同步（CDC / 入仓）连接。"
       >
         <Button
           size="sm"
@@ -589,81 +562,70 @@ export function ConnectionsPage() {
         </Button>
       </Head>
 
-      <div className="space-y-4">
-        <Tabs
-          value={activeGroup}
-          onValueChange={(v) => {
-            setActiveGroup(v as SourceGroup);
-            search("");
-          }}
-        >
-          <TabsList className="grid w-full grid-cols-1 gap-3 bg-transparent p-0 group-data-horizontal/tabs:h-auto sm:grid-cols-2" aria-label="数据源用途">
-            <TabsTrigger
-              value="analytics"
-              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border border-border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:border-sky-500/40 hover:bg-muted/30 data-[state=active]:border-sky-500/60 data-[state=active]:bg-sky-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-sky-500/10"
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:text-sky-300">
-                    <Database className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[13.5px] font-semibold text-foreground">分析直连数据源</span>
-                      <Badge
-                        variant="outline"
-                        className="border-sky-500/30 bg-sky-500/10 text-[11px] text-sky-700 dark:text-sky-300"
-                      >
-                        SQL &amp; MCP
-                      </Badge>
-                    </div>
-                    <div className="text-[11.5px] font-normal text-muted-foreground">
-                      按库绑定 · 只读查询 · SQL 与 MCP
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="flex flex-col gap-2.5 border-b bg-muted/20 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <Tabs
+            value={activeGroup}
+            onValueChange={(v) => {
+              setActiveGroup(v as SourceGroup);
+              search("");
+            }}
+          >
+            <TabsList aria-label="数据源用途" className="h-8 bg-muted/70 p-0.5">
+              <TabsTrigger
+                value="analytics"
+                className="h-7 gap-1.5 px-2.5 text-[12.5px] data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
+              >
+                <Database className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>分析直连</span>
+                <Badge variant="secondary" className="h-4.5 px-1.5 text-[11px] tabular-nums">
                   {analyticsCount}
-                </span>
-              </div>
-            </TabsTrigger>
-
-            <TabsTrigger
-              value="sync"
-              className="group h-auto flex-col items-stretch justify-start gap-2 rounded-xl border border-border bg-card p-4 text-left whitespace-normal shadow-none transition-all hover:border-emerald-500/40 hover:bg-muted/30 data-[state=active]:border-emerald-500/60 data-[state=active]:bg-emerald-500/5 data-[state=active]:shadow-xs dark:data-[state=active]:bg-emerald-500/10"
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
-                    <ArrowRightLeft className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[13.5px] font-semibold text-foreground">同步数据源</span>
-                      <Badge
-                        variant="outline"
-                        className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-700 dark:text-emerald-300"
-                      >
-                        数据集成 / CDC
-                      </Badge>
-                    </div>
-                    <div className="text-[11.5px] font-normal text-muted-foreground">
-                      库可留空 · 支持批同步与 CDC · 不暴露为 MCP
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[22px] font-semibold tracking-tight text-foreground tabular-nums">
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger
+                value="sync"
+                className="h-7 gap-1.5 px-2.5 text-[12.5px] data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>数据同步</span>
+                <Badge variant="secondary" className="h-4.5 px-1.5 text-[11px] tabular-nums">
                   {syncSources.length}
-                </span>
-              </div>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+                </Badge>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
-        {renderSection(
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 bg-background pl-8 pr-7 text-[12.5px]"
+              placeholder={
+                activeGroup === "analytics"
+                  ? "按实例、库名或地址查找…"
+                  : "按名称、库名或地址查找…"
+              }
+              aria-label={activeGroup === "analytics" ? "搜索分析直连数据源" : "搜索数据同步数据源"}
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+            {q && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="清空搜索"
+                onClick={() => search("")}
+                className="absolute top-1/2 right-1 h-6 w-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {renderTable(
           activeGroup,
           activeGroup === "analytics" ? analyticsMatches : syncMatches,
-          activeGroup === "analytics" ? analyticsCount : syncSources.length,
         )}
       </div>
 

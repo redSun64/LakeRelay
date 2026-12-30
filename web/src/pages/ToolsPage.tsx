@@ -214,17 +214,27 @@ export function ToolsPage() {
     return workspace.tools.filter((t) => {
       if (filterConn !== "all" && t.connectionId !== filterConn) return false;
       if (!q) return true;
+      const conn = workspace.connections.find((c) => c.id === t.connectionId);
       return (
         t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q)
+        t.description.toLowerCase().includes(q) ||
+        (conn?.name ?? "").toLowerCase().includes(q) ||
+        (conn?.database ?? "").toLowerCase().includes(q) ||
+        (conn?.profileName ?? "").toLowerCase().includes(q)
       );
     });
-  }, [workspace.tools, filterConn, search]);
+  }, [workspace.tools, workspace.connections, filterConn, search]);
 
   const appToolIds = useMemo(
     () => new Set((workspace.charts ?? []).map((a) => a.toolId)),
     [workspace.charts],
   );
+
+  const connDisplayName = (conn?: (typeof workspace.connections)[number]) => {
+    if (!conn) return "未绑定数据源";
+    if (conn.profileName && conn.database) return `${conn.profileName} / ${conn.database}`;
+    return conn.name;
+  };
 
   const groupedTools = useMemo(() => {
     const groups: Array<{
@@ -241,7 +251,7 @@ export function ToolsPage() {
       if (!g) {
         g = {
           key,
-          name: conn?.name ?? "未绑定数据源",
+          name: connDisplayName(conn),
           kind: conn?.kind,
           items: [],
         };
@@ -891,9 +901,22 @@ export function ToolsPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索工具…"
-            className="h-7.5 pl-8 text-2xs"
+            placeholder="搜索业务名、标识或库名…"
+            aria-label="搜索工具"
+            className="h-7.5 pl-8 pr-7 text-2xs"
           />
+          {search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="清空搜索"
+              onClick={() => setSearch("")}
+              className="absolute top-1/2 right-1 h-5.5 w-5.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          )}
         </div>
 
         <Select
@@ -902,7 +925,7 @@ export function ToolsPage() {
             dispatch({ type: "SET_TOOL_FILTER_CONN", connectionId: v })
           }
         >
-          <SelectTrigger className="h-7.5 w-full min-w-0 text-2xs">
+          <SelectTrigger aria-label="按数据源筛选" className="h-7.5 w-full min-w-0 text-2xs">
             <SelectValue placeholder="全部数据源" />
           </SelectTrigger>
           <SelectContent>
@@ -912,27 +935,34 @@ export function ToolsPage() {
                 全部数据源 ({workspace.tools.length})
               </span>
             </SelectItem>
-            {workspace.connections.map((c) => {
-              const cnt = workspace.tools.filter(
-                (t) => t.connectionId === c.id,
-              ).length;
-              return (
-                <SelectItem key={c.id} value={c.id} className="text-2xs">
-                  <span className="inline-flex items-center gap-1.5">
-                    <DbIcon kind={c.kind} size="xs" />
-                    {c.name} ({cnt})
-                  </span>
-                </SelectItem>
-              );
-            })}
+            {workspace.connections
+              .filter(
+                (c) =>
+                  c.id === filterConn ||
+                  workspace.tools.some((t) => t.connectionId === c.id),
+              )
+              .map((c) => {
+                const cnt = workspace.tools.filter(
+                  (t) => t.connectionId === c.id,
+                ).length;
+                return (
+                  <SelectItem key={c.id} value={c.id} className="text-2xs">
+                    <span className="inline-flex items-center gap-1.5">
+                      <DbIcon kind={c.kind} size="xs" />
+                      <span className="truncate">{connDisplayName(c)}</span>
+                      <span className="text-muted-foreground tabular-nums">({cnt})</span>
+                    </span>
+                  </SelectItem>
+                );
+              })}
           </SelectContent>
         </Select>
 
-        <div className="min-w-0 space-y-3 max-h-[68vh] overflow-x-hidden overflow-y-auto pr-0.5">
+        <div className="min-w-0 space-y-2.5 lg:max-h-[68vh] lg:overflow-x-hidden lg:overflow-y-auto lg:pr-0.5">
           {groupedTools.map((group) => (
             <div key={group.key} className="space-y-1">
               {filterConn === "all" && groupedTools.length > 1 && (
-                <div className="flex items-center justify-between gap-2 px-1.5 pt-1 text-[11px] font-medium tracking-[0.02em] text-muted-foreground">
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 px-1.5 pt-1 pb-1 text-[11px] font-medium text-muted-foreground">
                   <span className="inline-flex min-w-0 items-center gap-1.5">
                     {group.kind && <DbIcon kind={group.kind} size="xs" />}
                     <span className="truncate">{group.name}</span>
@@ -977,7 +1007,7 @@ export function ToolsPage() {
                           className={cn(
                             "w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors",
                             "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                            "aria-pressed:bg-teal-600/8 aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-teal-600/25",
+                            "aria-pressed:bg-teal-600/10 aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-teal-600/30 dark:aria-pressed:bg-teal-500/15 dark:aria-pressed:ring-teal-500/35",
                           )}
                         >
                           <div className="flex w-full min-w-0 items-center gap-1.5">
@@ -989,7 +1019,7 @@ export function ToolsPage() {
                             />
                             <span
                               className={cn(
-                                "min-w-0 flex-1 truncate text-[12.5px] leading-[18px]",
+                                "min-w-0 flex-1 truncate text-[13px] leading-[18px]",
                                 active
                                   ? "font-semibold text-teal-800 dark:text-teal-200"
                                   : "font-medium text-foreground",
@@ -1002,7 +1032,7 @@ export function ToolsPage() {
                             )}
                           </div>
                           {hasTitle && (
-                            <span className="min-w-0 truncate pl-3 font-mono text-[11px] leading-[15px] text-muted-foreground tabular-nums">
+                            <span className="min-w-0 truncate pl-3 font-mono text-[11px] leading-[15px] text-muted-foreground/80 tabular-nums">
                               {tool.name}
                             </span>
                           )}
@@ -1016,7 +1046,7 @@ export function ToolsPage() {
                           {tool.name}
                         </span>
                         <span className="text-[11px] opacity-80">
-                          {conn?.name ?? "—"} · {statusText}
+                          {connDisplayName(conn)} · {statusText}
                           {hasApp ? " · 已配置 MCP App" : ""}
                           {tool.createdBy === "agent" ? " · Agent 创建" : ""}
                         </span>
@@ -1029,7 +1059,7 @@ export function ToolsPage() {
           ))}
           {filteredTools.length === 0 && (
             <div className="rounded-md border border-dashed p-5 text-center text-2xs text-muted-foreground">
-              该数据源下暂无工具
+              {search.trim() ? `未找到匹配「${search.trim()}」的工具` : "该数据源下暂无工具"}
             </div>
           )}
         </div>
@@ -1040,14 +1070,20 @@ export function ToolsPage() {
         {draft ? (
           <>
             {/* Top Editor Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 sm:px-5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <DialectBadge dialect={draft.dialect} />
-                <Input
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                  className="h-7 w-[220px] border-transparent bg-transparent px-1.5 font-mono text-sm font-semibold hover:border-border focus-visible:border-border"
-                />
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
+                    {toolShortTitle(draft)}
+                  </span>
+                  <Input
+                    aria-label="工具技术标识"
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    className="h-6.5 w-full min-w-[140px] max-w-[210px] border-transparent bg-muted/40 px-1.5 font-mono text-[11.5px] text-muted-foreground hover:border-border focus-visible:border-border focus-visible:bg-background focus-visible:text-foreground"
+                  />
+                </div>
                 {draft.readOnlyGuard !== false && (
                   <Badge
                     variant="outline"
@@ -1058,7 +1094,7 @@ export function ToolsPage() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                 <Button
                   variant="outline"
                   size="sm"
@@ -1128,7 +1164,7 @@ export function ToolsPage() {
                       });
                     }}
                   >
-                    <SelectTrigger className="h-8 max-w-[260px] text-xs">
+                    <SelectTrigger aria-label="执行数据源" className="h-8 w-full sm:w-auto sm:max-w-[280px] text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1213,7 +1249,7 @@ export function ToolsPage() {
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium">运行参数</span>
-                        <Button variant="surface" size="fit"
+                        <Button variant="ghost" size="xs"
                           onClick={() => {
                             if (!paramJsonMode) {
                               setParamJsonText(
@@ -1573,6 +1609,7 @@ export function ToolsPage() {
                             </td>
                             <td className="p-1.5 text-center">
                               <Switch
+                                aria-label={`${p.name} 必填`}
                                 checked={p.required}
                                 onCheckedChange={(v) =>
                                   updateParam(idx, { required: v })
@@ -1607,6 +1644,7 @@ export function ToolsPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                aria-label={`删除参数 ${p.name}`}
                                 className="h-7 w-7 text-muted-foreground hover:text-destructive"
                                 onClick={() => removeParam(idx)}
                               >
@@ -1631,7 +1669,7 @@ export function ToolsPage() {
                 </div>
               </TabsContent>
               <TabsContent value="output" className="p-4 min-w-0">
-                <div className="rounded-lg border bg-card p-3.5 space-y-3">
+                <div className="space-y-3.5">
                   <div>
                     <div className="text-[13px] font-medium">返回数据配置</div>
                     <div className="text-[12px] text-muted-foreground">
@@ -1640,7 +1678,7 @@ export function ToolsPage() {
                   </div>
 
                   {/* Channel 1: For Agent (LLM) */}
-                  <div className="rounded-md border bg-muted/20 p-3 space-y-2.5">
+                  <div className="border-t pt-3 space-y-2.5">
                     <div className="text-[12px] font-medium text-foreground">
                       给 Agent（LLM）看 ·{" "}
                       <span className="font-mono text-[11.5px] font-normal text-muted-foreground">
