@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,12 @@ func toolFromPayload(p toolPayload, wsID string, existing *model.Tool) model.Too
 		DatabaseGrants: p.DatabaseGrants, ID: p.ID, WorkspaceID: wsID, Name: strings.TrimSpace(p.Name), Description: p.Description, SourceMode: p.SourceMode,
 		ConnectionID: p.ConnectionID, Dialect: p.Dialect, Kind: p.Kind, Content: p.Content, Params: p.Params, HasApp: p.HasApp,
 		AppURI: p.AppURI, OutputConfig: p.OutputConfig, UIConfig: p.UIConfig, Status: p.Status, Revision: p.Revision, CreatedBy: p.CreatedBy,
+	}
+	if existing != nil {
+		trimmedOutCfg := bytes.TrimSpace(p.OutputConfig)
+		if len(trimmedOutCfg) == 0 || bytes.Equal(trimmedOutCfg, []byte("null")) {
+			t.OutputConfig = existing.OutputConfig
+		}
 	}
 	if t.DatabaseGrants == nil {
 		t.DatabaseGrants = map[string]string{}
@@ -167,6 +174,9 @@ func (s *Server) validateTool(ctx context.Context, wsID string, t model.Tool) er
 		return fmt.Errorf("缺少参数定义 %s", strings.Join(tmpl.Missing, ", "))
 	}
 	if err := engine.ValidateTemplateSQL(t.Content); err != nil {
+		return err
+	}
+	if err := validateToolOutputConfig(t.OutputConfig); err != nil {
 		return err
 	}
 	return nil
@@ -321,6 +331,12 @@ func (s *Server) handleCreateTool(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
+	outCfg, err := ensureToolOutputConfigDynamicChart(t.OutputConfig, false)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+		return
+	}
+	t.OutputConfig = outCfg
 	if t.SourceMode == "direct" {
 		if c, err := s.store.GetConnection(r.Context(), ws.ID, t.ConnectionID); err == nil {
 			t.Dialect = c.Dialect
@@ -341,6 +357,30 @@ func (s *Server) handleCreateTool(w http.ResponseWriter, r *http.Request) {
 	s.audit(ws.ID, "admin", "info", principalFrom(r).Actor, "create_tool_draft", saved.Name, 0, "新建 SQL 工具草稿")
 	s.hub.Publish(ws.ID, "tool", map[string]any{"action": "created", "id": saved.ID, "name": saved.Name})
 	writeJSON(w, http.StatusCreated, saved)
+}
+
+func mergeToolOutputConfigDynamicChart(existing, next json.RawMessage) (json.RawMessage, error) {
+	trimmedNext := bytes.TrimSpace(next)
+	if len(trimmedNext) == 0 || bytes.Equal(trimmedNext, []byte("null")) {
+		return existing, nil
+	}
+	exObj, err := parseToolOutputConfigMap(existing)
+	if err != nil {
+		return next, nil
+	}
+	exDC, ok := exObj["dynamicChart"]
+	if !ok {
+		return next, nil
+	}
+	exDCTrim := bytes.TrimSpace(exDC)
+	if len(exDCTrim) == 0 || bytes.Equal(exDCTrim, []byte("null")) {
+		return next, nil
+	}
+	var exVal bool
+	if err := json.Unmarshal(exDCTrim, &exVal); err != nil {
+		return next, nil
+	}
+	return ensureToolOutputConfigDynamicChart(next, exVal)
 }
 
 func (s *Server) handleUpdateTool(w http.ResponseWriter, r *http.Request) {
@@ -365,6 +405,14 @@ func (s *Server) handleUpdateTool(w http.ResponseWriter, r *http.Request) {
 	if err := s.validateTool(r.Context(), ws.ID, t); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
+	}
+	if t.Kind == "sql" {
+		outCfg, err := mergeToolOutputConfigDynamicChart(existing.OutputConfig, t.OutputConfig)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "validation_error", err.Error())
+			return
+		}
+		t.OutputConfig = outCfg
 	}
 	if t.SourceMode == "direct" {
 		if c, err := s.store.GetConnection(r.Context(), ws.ID, t.ConnectionID); err == nil {

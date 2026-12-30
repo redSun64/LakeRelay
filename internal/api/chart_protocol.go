@@ -37,6 +37,69 @@ func hasToolParam(params []model.ToolParam, name string) bool {
 	return slices.ContainsFunc(params, func(p model.ToolParam) bool { return p.Name == name })
 }
 
+func toolVersionAllowsDynamicChart(kind string, outputConfig json.RawMessage) bool {
+	if kind != "sql" {
+		return false
+	}
+	trimmed := bytes.TrimSpace(outputConfig)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	var cfg struct {
+		DynamicChart *bool `json:"dynamicChart"`
+	}
+	if err := json.Unmarshal(trimmed, &cfg); err != nil || cfg.DynamicChart == nil {
+		return true
+	}
+	return *cfg.DynamicChart
+}
+
+func parseToolOutputConfigMap(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return map[string]json.RawMessage{}, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil || obj == nil {
+		return nil, fmt.Errorf("outputConfig 必须为 JSON 对象")
+	}
+	if dc, ok := obj["dynamicChart"]; ok {
+		dcTrim := bytes.TrimSpace(dc)
+		if len(dcTrim) > 0 && !bytes.Equal(dcTrim, []byte("null")) {
+			var b bool
+			if err := json.Unmarshal(dcTrim, &b); err != nil {
+				return nil, fmt.Errorf("outputConfig.dynamicChart 必须为布尔值")
+			}
+		}
+	}
+	return obj, nil
+}
+
+func validateToolOutputConfig(raw json.RawMessage) error {
+	_, err := parseToolOutputConfigMap(raw)
+	return err
+}
+
+func ensureToolOutputConfigDynamicChart(raw json.RawMessage, defaultVal bool) (json.RawMessage, error) {
+	obj, err := parseToolOutputConfigMap(raw)
+	if err != nil {
+		return nil, err
+	}
+	dc, ok := obj["dynamicChart"]
+	if !ok || len(bytes.TrimSpace(dc)) == 0 || bytes.Equal(bytes.TrimSpace(dc), []byte("null")) {
+		if defaultVal {
+			obj["dynamicChart"] = json.RawMessage("true")
+		} else {
+			obj["dynamicChart"] = json.RawMessage("false")
+		}
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}
+
 func parseChartInput(raw any) (*chartOverride, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {

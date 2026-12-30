@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   History,
@@ -66,6 +66,22 @@ import { cn } from "@/lib/utils";
 import { msg } from "@/lib/i18n";
 import type { EndpointDef } from "@/types/studio";
 
+function pickEndpointForAppFocus(
+  ws: { endpoints: EndpointDef[]; charts?: Array<{ id: string; toolId: string }> },
+  appId: string,
+): string {
+  const eps = ws.endpoints;
+  if (!eps.length) return "";
+  const bound = eps.find((e) => e.appIds.includes(appId));
+  if (bound) return bound.id;
+  const chart = (ws.charts ?? []).find((c) => c.id === appId);
+  if (chart) {
+    const byTool = eps.find((e) => e.toolIds.includes(chart.toolId));
+    if (byTool) return byTool.id;
+  }
+  return eps[0].id;
+}
+
 export function EndpointsPage() {
   const {
     state,
@@ -76,9 +92,36 @@ export function EndpointsPage() {
     clearIssuedToken,
     refreshWorkspace,
   } = useStudio();
-  const [activeId, setActiveId] = useState<string>(
-    workspace.endpoints[0]?.id ?? "",
+  const focusedAppId = state.focus?.startsWith("apps:")
+    ? state.focus.slice("apps:".length).trim()
+    : "";
+  const isAppsFocus = state.focus === "apps" || Boolean(focusedAppId);
+  const focusedApp = focusedAppId
+    ? (workspace.charts ?? []).find((c) => c.id === focusedAppId)
+    : undefined;
+  const [activeId, setActiveId] = useState<string>(() =>
+    focusedAppId
+      ? pickEndpointForAppFocus(workspace, focusedAppId)
+      : (workspace.endpoints[0]?.id ?? ""),
   );
+  const appliedFocusRef = useRef<string>(
+    focusedAppId && workspace.endpoints.length > 0 ? (state.focus ?? "") : "",
+  );
+
+  useEffect(() => {
+    const rawFocus = state.focus ?? "";
+    if (!rawFocus.startsWith("apps:")) {
+      appliedFocusRef.current = rawFocus;
+      return;
+    }
+    if (!workspace.endpoints.length) return;
+    if (appliedFocusRef.current === rawFocus) return;
+    appliedFocusRef.current = rawFocus;
+    const appId = rawFocus.slice("apps:".length).trim();
+    if (!appId) return;
+    const targetId = pickEndpointForAppFocus(workspace, appId);
+    if (targetId) setActiveId(targetId);
+  }, [state.focus, workspace]);
   const [toolSearch, setToolSearch] = useState("");
   const [toolFilter, setToolFilter] = useState<"all" | "selected">("all");
   const [connSearch, setConnSearch] = useState("");
@@ -98,6 +141,10 @@ export function EndpointsPage() {
   const [metaDesc, setMetaDesc] = useState("");
   const [metaSaving, setMetaSaving] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [bindAppOpen, setBindAppOpen] = useState(false);
+  const [bindToolId, setBindToolId] = useState("");
+  const [bindChartId, setBindChartId] = useState("");
+  const [bindSaving, setBindSaving] = useState(false);
 
   const ep =
     workspace.endpoints.find((e) => e.id === activeId) ??
@@ -323,11 +370,100 @@ export function EndpointsPage() {
     : 0;
   const epIsDraft = !ep?.publishedVersion || ep.publishedVersion === "未发布";
 
+  const bindableTools = useMemo(() => {
+    if (!ep || !production) return [];
+    const charts = workspace.charts ?? [];
+    return ep.toolIds
+      .map((id) => ({
+        id,
+        name: workspace.tools.find((t) => t.id === id)?.name ?? id,
+        choices: charts.filter((c) => c.toolId === id),
+      }))
+      .filter((item) => item.choices.length > 0);
+  }, [ep, production, workspace.charts, workspace.tools]);
+
+  const boundAppRows = useMemo(() => {
+    if (!ep || !production) return [];
+    const charts = workspace.charts ?? [];
+    return ep.appIds
+      .map((appId) => {
+        const chart = charts.find((c) => c.id === appId);
+        if (!chart) return null;
+        return {
+          appId,
+          appName: chart.name,
+          toolId: chart.toolId,
+          toolName: workspace.tools.find((t) => t.id === chart.toolId)?.name ?? chart.toolId,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+  }, [ep, production, workspace.charts, workspace.tools]);
+
+  const openBindDialog = () => {
+    if (
+      focusedAppId &&
+      ep &&
+      !ep.appIds.includes(focusedAppId) &&
+      focusedApp &&
+      ep.toolIds.includes(focusedApp.toolId)
+    ) {
+      const targetTool = bindableTools.find((t) => t.id === focusedApp.toolId);
+      if (targetTool && targetTool.choices.some((c) => c.id === focusedAppId)) {
+        setBindToolId(targetTool.id);
+        setBindChartId(focusedAppId);
+        setBindAppOpen(true);
+        return;
+      }
+    }
+    const firstTool = bindableTools[0];
+    if (firstTool) {
+      setBindToolId(firstTool.id);
+      const current = firstTool.choices.find((c) => ep?.appIds.includes(c.id));
+      setBindChartId(current?.id ?? firstTool.choices[0]?.id ?? "");
+    } else {
+      setBindToolId("");
+      setBindChartId("");
+    }
+    setBindAppOpen(true);
+  };
+
+  const handleBindApp = async () => {
+    if (!ep || !bindToolId || !bindChartId || bindSaving) return;
+    const choices = (workspace.charts ?? []).filter((c) => c.toolId === bindToolId);
+    const others = ep.appIds.filter((a) => !choices.some((c) => c.id === a));
+    setBindSaving(true);
+    try {
+      await api.updateEndpoint(workspace.id, ep.id, {
+        appIds: [...others, bindChartId],
+      });
+      await refreshWorkspace(workspace.id);
+      toast.success("已更新应用绑定，发布后生效");
+      setBindAppOpen(false);
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setBindSaving(false);
+    }
+  };
+
+  const handleUnbindApp = async (appId: string) => {
+    if (!ep) return;
+    try {
+      await api.updateEndpoint(workspace.id, ep.id, {
+        appIds: ep.appIds.filter((a) => a !== appId),
+      });
+      await refreshWorkspace(workspace.id);
+      toast.success("已解绑应用，发布后生效");
+    } catch (err) {
+      toast.error(String(err));
+    }
+  };
+
   return (
     <>
       <PageHeader
-        title="MCP 端点与发布快照"
-        description="按场景拆分端点，管理接入凭据、租户隔离映射、工具授权与不可变发布快照。"
+        title="MCP 端点"
+        description="工具授权、接入凭据与快照发布"
         actions={
           workspace.endpoints.length > 0 ? (
             <>
@@ -418,10 +554,10 @@ export function EndpointsPage() {
       ) : (
         <div className="grid min-h-[620px] min-w-0 gap-4 xl:grid-cols-[248px_minmax(0,1fr)]">
           {/* Left: Endpoint Group List */}
-          <aside className="flex flex-col overflow-hidden rounded-xl border bg-card">
-            <div className="flex items-center justify-between border-b px-3.5 py-2.5">
+          <aside className="flex flex-col overflow-hidden rounded-xl border bg-card xl:self-start">
+            <div className="flex items-center justify-between border-b px-3 py-2">
               <span className="text-[12.5px] font-semibold tabular-nums">
-                端点分组 ({workspace.endpoints.length})
+                端点 ({workspace.endpoints.length})
               </span>
               <Button
                 variant="ghost"
@@ -433,10 +569,9 @@ export function EndpointsPage() {
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div className="grid max-h-64 flex-1 grid-cols-1 gap-1.5 overflow-y-auto p-2 sm:grid-cols-2 xl:max-h-none xl:grid-cols-1">
+            <div className="grid max-h-64 grid-cols-1 content-start gap-0.5 overflow-y-auto p-1.5 sm:grid-cols-2 xl:max-h-none xl:grid-cols-1">
               {workspace.endpoints.map((item) => {
                 const selected = ep?.id === item.id;
-                const count = item.toolIds.length + item.prebuiltToolKeys.length;
                 const isDraft = !item.publishedVersion || item.publishedVersion === "未发布";
                 return (
                   <Button
@@ -445,35 +580,29 @@ export function EndpointsPage() {
                     size="fit"
                     onClick={() => setActiveId(item.id)}
                     className={cn(
-                      "w-full flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                      "h-auto w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-colors",
                       selected
-                        ? "border-teal-600/40 bg-teal-600/8 hover:bg-teal-600/10"
-                        : "border-transparent hover:bg-muted/60",
+                        ? "border-teal-600/35 bg-teal-600/8 hover:bg-teal-600/10 dark:border-teal-400/40 dark:bg-teal-400/12 dark:hover:bg-teal-400/15"
+                        : "border-transparent bg-transparent hover:bg-muted/60",
                     )}
                   >
-                    <div className="flex w-full min-w-0 items-center justify-between gap-2">
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <Radio
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0",
-                            selected ? "text-teal-600" : "text-muted-foreground",
-                          )}
-                        />
-                        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium tracking-[-0.01em] text-foreground">
-                          {item.name}
-                        </span>
-                      </span>
-                      <StatusDot
-                        status={isDraft ? "draft" : "published"}
-                        label={isDraft ? "草稿" : item.publishedVersion}
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <Radio
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          selected
+                            ? "text-teal-600 dark:text-teal-400"
+                            : "text-muted-foreground",
+                        )}
                       />
-                    </div>
-                    <div className="flex w-full min-w-0 items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
-                      <span className="min-w-0 truncate font-mono">
-                        {item.slug}
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[-0.01em] text-foreground">
+                        {item.name}
                       </span>
-                      <span className="shrink-0 tabular-nums">{count} 工具</span>
-                    </div>
+                    </span>
+                    <StatusDot
+                      status={isDraft ? "draft" : "published"}
+                      label={isDraft ? "草稿" : "已发布"}
+                    />
                   </Button>
                 );
               })}
@@ -483,15 +612,15 @@ export function EndpointsPage() {
           {/* Right: Active Endpoint Full-Width Workspace */}
           {ep ? (
             <section className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-              <div className="flex flex-col gap-2 border-b px-5 py-3.5 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+                <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="truncate text-[16px] font-semibold tracking-[-0.01em]">
                       {ep.name}
                     </h2>
                     {epIsDraft ? (
                       <Badge variant="outline" className="text-muted-foreground">
-                        <StatusDot status="draft" label="草稿 · 未发布" />
+                        <StatusDot status="draft" label="草稿" />
                       </Badge>
                     ) : (
                       <Badge
@@ -510,19 +639,17 @@ export function EndpointsPage() {
                       </Badge>
                     )}
                   </div>
-                  <p className="truncate text-[12.5px] text-muted-foreground">
-                    {ep.description || "按工具白名单暴露给调用方的 MCP 端点"}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-muted-foreground tabular-nums sm:block sm:text-right">
-                  <div>{ep.callsToday.toLocaleString()} 次 / 今日</div>
-                  <div>平均 {ep.avgLatencyMs} ms</div>
+                  {ep.description && (
+                    <p className="truncate text-[12px] text-muted-foreground">
+                      {ep.description}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <Tabs
                 key={ep.id}
-                defaultValue={state.focus === "apps" ? "apps" : "tools"}
+                defaultValue={isAppsFocus ? "apps" : "tools"}
                 className="flex min-w-0 flex-1 flex-col"
               >
                 <div className="border-b px-3 sm:px-5">
@@ -544,41 +671,36 @@ export function EndpointsPage() {
 
                 {/* Tab 1: Tools Authorization (full-width 2-column picker) */}
                 <TabsContent value="tools" className="space-y-4 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-[13.5px] font-semibold">
-                      按数据源授权工具
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center rounded-lg border bg-muted/25 p-0.5">
-                        <Button
-                          size="xs"
-                          variant={toolFilter === "all" ? "secondary" : "ghost"}
-                          onClick={() => setToolFilter("all")}
-                        >
-                          全部
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant={
-                            toolFilter === "selected" ? "secondary" : "ghost"
-                          }
-                          onClick={() => setToolFilter("selected")}
-                        >
-                          仅已授权 ({totalToolCount})
-                        </Button>
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="font-normal tabular-nums"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center rounded-lg border bg-muted/25 p-0.5">
+                      <Button
+                        size="xs"
+                        variant={toolFilter === "all" ? "secondary" : "ghost"}
+                        onClick={() => setToolFilter("all")}
                       >
-                        预估上下文 ~{estTokens.toLocaleString()} tokens
-                      </Badge>
+                        全部
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant={
+                          toolFilter === "selected" ? "secondary" : "ghost"
+                        }
+                        onClick={() => setToolFilter("selected")}
+                      >
+                        已授权 ({totalToolCount})
+                      </Button>
                     </div>
+                    <Badge
+                      variant="outline"
+                      className="font-normal tabular-nums"
+                    >
+                      ~{estTokens.toLocaleString()} tokens
+                    </Badge>
                   </div>
 
                   <div className="grid min-h-[480px] gap-4 lg:grid-cols-[264px_minmax(0,1fr)]">
                     {/* Datasource List */}
-                    <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10">
+                    <aside className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-muted/10">
                       <div className="relative border-b p-2.5">
                         <Search className="pointer-events-none absolute top-1/2 left-5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                         <Input
@@ -606,7 +728,7 @@ export function EndpointsPage() {
                               className={cn(
                                 "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
                                 active
-                                  ? "border-teal-600/35 bg-teal-600/8 hover:bg-teal-600/10"
+                                  ? "border-teal-600/35 bg-teal-600/8 hover:bg-teal-600/10 dark:border-teal-400/40 dark:bg-teal-400/12 dark:hover:bg-teal-400/15"
                                   : "border-transparent hover:bg-muted/50",
                               )}
                             >
@@ -644,7 +766,7 @@ export function EndpointsPage() {
                     </aside>
 
                     {/* Active Datasource Tools */}
-                    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4">
+                    <section className="min-w-0 space-y-4 rounded-lg border bg-background p-4">
                       {activeGroup ? (
                         <>
                           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
@@ -674,14 +796,9 @@ export function EndpointsPage() {
                           </div>
 
                           <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[12px] font-semibold tabular-nums">
-                                自定义工具 ({activeCustomTools.length})
-                              </span>
-                              <span className="text-[12px] text-muted-foreground">
-                                来自「工具开发」的发布 / 草稿工具
-                              </span>
-                            </div>
+                            <span className="block text-[12px] font-semibold tabular-nums">
+                              自定义工具 ({activeCustomTools.length})
+                            </span>
                             {activeCustomTools.length ? (
                               <div className="divide-y overflow-hidden rounded-lg border">
                                 {activeCustomTools.map((t) => {
@@ -730,37 +847,34 @@ export function EndpointsPage() {
                                 })}
                               </div>
                             ) : (
-                              <p className="rounded-lg border border-dashed py-6 text-center text-[12px] text-muted-foreground">
+                              <p className="rounded-lg border border-dashed py-5 text-center text-[12px] text-muted-foreground">
                                 {toolFilter === "selected"
-                                  ? "该数据源下没有已授权工具"
-                                  : "该数据源暂无匹配的自定义工具"}
+                                  ? "无已授权工具"
+                                  : "暂无匹配工具"}
                               </p>
                             )}
                           </div>
 
                           {activeGroup.prebuilt.length > 0 && (
                             <div className="space-y-2 border-t pt-3">
-                              {production && (
-                                <p className="text-xs leading-5 text-muted-foreground">
-                                  按库授权，发布后生效。执行 SQL 可读取该库中账号有权访问的业务表，单次最多 500 行。
-                                  {activeGroup.conn.tenantPolicy?.enabled
-                                    ? "已启用 MySQL 租户规则过滤。"
-                                    : "未启用行级隔离，请使用权限受限的只读账号。"}
-                                </p>
-                              )}
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-[12px] font-semibold tabular-nums">
                                   预置只读工具 ({activePrebuilt.length})
                                 </span>
                                 {activePrebuiltDb && (
-                                  <span className="text-[12px] text-muted-foreground">
-                                    SQL 执行落库 ·{" "}
-                                    <span className="font-mono text-foreground/80">
-                                      {activePrebuiltDb}
-                                    </span>
+                                  <span className="font-mono text-[11.5px] text-muted-foreground">
+                                    {activePrebuiltDb}
                                   </span>
                                 )}
                               </div>
+                              {production && (
+                                <p className="text-[12px] leading-5 text-muted-foreground">
+                                  发布后生效 · 单次最多 500 行 ·{" "}
+                                  {activeGroup.conn.tenantPolicy?.enabled
+                                    ? "已启用 MySQL 租户规则过滤"
+                                    : "未启用行级隔离，请使用受限只读账号"}
+                                </p>
+                              )}
                               {activePrebuilt.length ? (
                                 <div className="divide-y overflow-hidden rounded-lg border">
                                   {activePrebuilt.map((pt) => {
@@ -799,7 +913,7 @@ export function EndpointsPage() {
                                 </div>
                               ) : (
                                 <p className="rounded-lg border border-dashed py-4 text-center text-[12px] text-muted-foreground">
-                                  该数据源暂无匹配的预置只读工具
+                                  暂无匹配预置工具
                                 </p>
                               )}
                             </div>
@@ -819,16 +933,11 @@ export function EndpointsPage() {
                 {/* Tab 2: Unified Access, Auth, Tokens, Tenant Secret & Metadata */}
                 <TabsContent value="access" className="divide-y">
                   {/* 1. Endpoint URL + Auth mode */}
-                  <section className="space-y-4 p-5">
-                    <div className="space-y-0.5">
-                      <h3 className="flex items-center gap-1.5 text-[14px] font-semibold">
-                        <Link2 className="h-4 w-4 text-muted-foreground" />
-                        接入地址与鉴权方式
-                      </h3>
-                      <p className="text-[12px] text-muted-foreground">
-                        将下方地址与访问凭据配置到 MCP 客户端或网关；若仅限集群内调用，可将域名替换为内网 Service 地址。
-                      </p>
-                    </div>
+                  <section className="space-y-3 p-5">
+                    <h3 className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+                      <Link2 className="h-4 w-4 text-muted-foreground" />
+                      接入地址与鉴权
+                    </h3>
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
                       <div className="space-y-1.5">
                         <Label className="text-[12px]">MCP 端点地址</Label>
@@ -924,7 +1033,7 @@ export function EndpointsPage() {
                     </div>
 
                     {issuedToken?.endpointId === ep.id && (
-                      <div className="space-y-2 rounded-lg border border-teal-600/35 bg-teal-600/6 p-3">
+                      <div className="space-y-2 rounded-lg border border-teal-600/35 bg-teal-600/6 p-3 dark:border-teal-400/40 dark:bg-teal-400/10">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium">
                           <span>
                             新签发凭据 · {issuedToken.label}（仅显示一次，请立即保存）
@@ -1088,13 +1197,13 @@ export function EndpointsPage() {
                     <Collapsible
                       open={metaOpen || metaDirty}
                       onOpenChange={setMetaOpen}
-                      className="rounded-xl border bg-card"
+                      className="rounded-lg border"
                     >
                       <CollapsibleTrigger asChild>
                         <Button
                           type="button"
                           variant="ghost"
-                          className="flex h-auto w-full items-center justify-between gap-3 rounded-xl p-4 text-left"
+                          className="flex h-auto w-full items-center justify-between gap-3 rounded-lg p-3.5 text-left"
                         >
                           <div className="flex min-w-0 flex-wrap items-center gap-2">
                             <h3 className="text-[14px] font-semibold">基本信息与端点管理</h3>
@@ -1188,26 +1297,98 @@ export function EndpointsPage() {
                 {production && (
                   <TabsContent value="apps" className="space-y-4 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[13.5px] font-semibold tabular-nums">
-                          MCP Apps 绑定 ({ep.appIds.length})
-                        </div>
-                        <p className="text-[12px] text-muted-foreground">
-                          每个已授权工具可选一个展示应用（图表或表格）；未配置时仅返回结构化数据。
-                        </p>
+                      <span className="text-[13.5px] font-semibold tabular-nums">
+                        已绑定应用 ({boundAppRows.length})
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            dispatch({ type: "SET_PAGE", page: "apps" })
+                          }
+                        >
+                          管理应用
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={!bindableTools.length}
+                          onClick={openBindDialog}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          绑定应用
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          dispatch({ type: "SET_PAGE", page: "apps" })
-                        }
-                      >
-                        管理应用
-                      </Button>
                     </div>
 
-                    <div className="space-y-1.5 rounded-lg border bg-muted/15 px-3.5 py-3">
+                    <div className="overflow-x-auto rounded-lg border">
+                      <Table>
+                        <TableHeader className="bg-muted/30">
+                          <TableRow className="hover:bg-muted/30">
+                            <TableHead>应用名</TableHead>
+                            <TableHead>对应工具</TableHead>
+                            <TableHead className="text-right">操作</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {boundAppRows.map((row) => {
+                            const isFocusedRow =
+                              Boolean(focusedAppId) && row.appId === focusedAppId;
+                            return (
+                              <TableRow
+                                key={row.appId}
+                                className={cn(
+                                  isFocusedRow &&
+                                    "bg-teal-600/8 hover:bg-teal-600/10 dark:bg-teal-400/12 dark:hover:bg-teal-400/15",
+                                )}
+                              >
+                                <TableCell className="font-medium">
+                                  {row.appName}
+                                </TableCell>
+                                <TableCell className="font-mono text-[12px] text-muted-foreground">
+                                  {row.toolName}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    onClick={() => void handleUnbindApp(row.appId)}
+                                  >
+                                    解绑
+                                  </Button>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                          {!boundAppRows.length && (
+                            <TableRow>
+                              <TableCell
+                                colSpan={3}
+                                className="py-6 text-center text-[12px] text-muted-foreground"
+                              >
+                                {!ep.toolIds.length
+                                  ? "请先在「工具授权」勾选工具"
+                                  : bindableTools.length
+                                    ? "尚未绑定应用，点击「绑定应用」添加"
+                                    : "当前已授权工具暂无候选应用"}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+
+                    {focusedApp &&
+                      !ep.appIds.includes(focusedApp.id) && (
+                        <p className="text-[12px] text-muted-foreground">
+                          待绑定：{focusedApp.name}
+                          {ep.toolIds.includes(focusedApp.toolId)
+                            ? "（点击「绑定应用」将默认预选）"
+                            : "（请先在「工具授权」勾选对应工具）"}
+                        </p>
+                      )}
+
+                    <div className="space-y-1.5 border-t pt-3">
                       <Label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
                         <Checkbox
                           checked={!!ep.chartExport}
@@ -1226,96 +1407,11 @@ export function EndpointsPage() {
                         允许导出数据库名、SQL 和图表配置（发布后生效）
                       </Label>
                       {ep.chartExport && (
-                        <p className="pl-6 text-[12px] text-muted-foreground">
+                        <p className="pl-6 text-[12px] text-amber-700 dark:text-amber-300">
                           导出的是不含租户条件的原始业务 SQL，下游重跑须自行附加租户过滤。
                         </p>
                       )}
                     </div>
-
-                    {ep.prebuiltToolKeys.some(k=>k.endsWith(":execute_sql")) && (
-                      <div className="space-y-1 rounded-lg border p-3 text-xs">
-                        <p className="font-medium">动态 SQL 图表 · 随查询工具启用</p>
-                        <p className="text-muted-foreground">Agent 可传入 chart 指定图形和结果列，省略时展示表格。无需预先绑定固定图表。</p>
-                        <code className="block break-all">{JSON.stringify({chart:{kind:"bar",x:"name",y:["total"]}})}</code>
-                      </div>
-                    )}
-                    {ep.toolIds.some((id) => workspace.tools.find((t) => t.id === id)?.kind === "sql") && (
-                      <div className="space-y-1 rounded-lg border bg-muted/15 p-3 text-xs">
-                        <p className="font-medium">SQL 工具灵活图表 · 已自动启用</p>
-                        <p className="text-muted-foreground">
-                          所有 SQL 工具默认支持传入 <code className="font-mono">chart</code> 指定图形与字段，并在对话气泡内切换兼容图型；下方预设仅用于固定默认视图、字段别名与分页。
-                        </p>
-                      </div>
-                    )}
-                    {!ep.toolIds.length && !ep.prebuiltToolKeys.length ? (
-                      <p className="rounded-lg border border-dashed py-10 text-center text-[12.5px] text-muted-foreground">
-                        请先在「工具授权」中勾选工具，再为工具绑定随端点发布的 MCP App。
-                      </p>
-                    ) : (
-                      <div className="grid gap-3 md:grid-cols-2">
-                        {ep.toolIds.map((id) => {
-                          const choices = (workspace.charts ?? []).filter(
-                            (c) => c.toolId === id,
-                          );
-                          if (!choices.length) return null;
-                          const others = ep.appIds.filter(
-                            (a) => !choices.some((c) => c.id === a),
-                          );
-                          return (
-                            <div
-                              key={id}
-                              className="space-y-1.5 rounded-lg border bg-card p-3"
-                            >
-                              <Label
-                                htmlFor={"app-" + id}
-                                className="block truncate font-mono text-[12px]"
-                              >
-                                {workspace.tools.find((t) => t.id === id)?.name}
-                              </Label>
-                              <Select
-                                value={
-                                  choices.find((c) => ep.appIds.includes(c.id))
-                                    ?.id ?? "__data__"
-                                }
-                                onValueChange={async (value) => {
-                                  try {
-                                    await api.updateEndpoint(
-                                      workspace.id,
-                                      ep.id,
-                                      {
-                                        appIds:
-                                          value === "__data__"
-                                            ? others
-                                            : [...others, value],
-                                      },
-                                    );
-                                    await refreshWorkspace(workspace.id);
-                                    toast.success("已更新应用绑定，发布后生效");
-                                  } catch (err) {
-                                    toast.error(String(err));
-                                  }
-                                }}
-                              >
-                                <SelectTrigger
-                                  id={"app-" + id}
-                                  className="w-full min-w-0"
-                                >
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__data__">默认表格 · 可切灵活图表</SelectItem>
-                                  {choices.map((c) => (
-                                    <SelectItem key={c.id} value={c.id}>
-                                      {c.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
                   </TabsContent>
                 )}
               </Tabs>
@@ -1326,6 +1422,94 @@ export function EndpointsPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Bind MCP App Dialog */}
+      {production && (
+        <Dialog open={bindAppOpen} onOpenChange={setBindAppOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>绑定应用</DialogTitle>
+              <DialogDescription>
+                同一工具仅可绑定一个应用，选择新应用将替换原有绑定，发布后生效。
+              </DialogDescription>
+            </DialogHeader>
+            {(() => {
+              const selectedTool = bindableTools.find((t) => t.id === bindToolId);
+              const currentBound = selectedTool?.choices.find((c) =>
+                ep?.appIds.includes(c.id),
+              );
+              return (
+                <div className="space-y-3 py-1">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bind-app-tool" className="text-[12px]">
+                      已授权工具
+                    </Label>
+                    <Select
+                      value={bindToolId}
+                      onValueChange={(nextToolId) => {
+                        setBindToolId(nextToolId);
+                        const tool = bindableTools.find((t) => t.id === nextToolId);
+                        const bound = tool?.choices.find((c) =>
+                          ep?.appIds.includes(c.id),
+                        );
+                        setBindChartId(bound?.id ?? tool?.choices[0]?.id ?? "");
+                      }}
+                    >
+                      <SelectTrigger id="bind-app-tool" className="w-full min-w-0">
+                        <SelectValue placeholder="选择工具" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {bindableTools.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bind-app-chart" className="text-[12px]">
+                      候选应用
+                    </Label>
+                    <Select
+                      value={bindChartId}
+                      onValueChange={setBindChartId}
+                      disabled={!selectedTool}
+                    >
+                      <SelectTrigger id="bind-app-chart" className="w-full min-w-0">
+                        <SelectValue placeholder="选择应用" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(selectedTool?.choices ?? []).map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {currentBound && currentBound.id !== bindChartId && (
+                      <p className="text-[11.5px] text-muted-foreground">
+                        将替换当前绑定：{currentBound.name}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setBindAppOpen(false)}>
+                取消
+              </Button>
+              <Button
+                disabled={!bindToolId || !bindChartId || bindSaving}
+                onClick={() => void handleBindApp()}
+              >
+                {bindSaving ? "保存中…" : "确认绑定"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Publish Release Dialog */}

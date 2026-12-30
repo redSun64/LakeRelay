@@ -209,7 +209,8 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	s.addPrebuilt(server, mc)
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
-		allowChart := tv.Kind == "sql" && !hasToolParam(tv.Params, "chart")
+		allowDynamicChart := toolVersionAllowsDynamicChart(tv.Kind, tv.OutputConfig)
+		allowChart := allowDynamicChart && !hasToolParam(tv.Params, "chart")
 		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params, allowChart)}
 		if tv.Kind == "sql" {
 			openWorld := false
@@ -217,7 +218,7 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 		}
 		if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
 			s.attachChartForTool(server, tool, chart, mc.release.ID, tv)
-		} else if tv.Kind == "sql" {
+		} else if allowDynamicChart {
 			s.attachChartForTool(server, tool, model.Chart{ID: "dynamic-" + tv.ToolID, Kind: "table", Name: tv.Name}, mc.release.ID, tv)
 		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -242,16 +243,24 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		c := chart
 		baseChart = &c
 	}
+	allowDynamicChart := toolVersionAllowsDynamicChart(tv.Kind, tv.OutputConfig)
 	var reqChart *chartOverride
-	if tv.Kind == "sql" && !hasToolParam(tv.Params, "chart") {
+	if !hasToolParam(tv.Params, "chart") {
 		if rawChart, ok := input["chart"]; ok {
-			delete(input, "chart")
-			if rawChart != nil {
-				parsed, perr := parseChartInput(rawChart)
-				if perr != nil {
-					return toolError(perr.Error()), nil
+			if !allowDynamicChart {
+				if rawChart != nil {
+					return toolError("当前工具未启用动态图表，不支持 chart 参数覆盖"), nil
 				}
-				reqChart = parsed
+				delete(input, "chart")
+			} else {
+				delete(input, "chart")
+				if rawChart != nil {
+					parsed, perr := parseChartInput(rawChart)
+					if perr != nil {
+						return toolError(perr.Error()), nil
+					}
+					reqChart = parsed
+				}
 			}
 		}
 	}
@@ -274,7 +283,7 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		return toolError(err.Error()), nil
 	}
 	var effectiveChart *model.Chart
-	if baseChart != nil || tv.Kind == "sql" {
+	if baseChart != nil || allowDynamicChart {
 		resolved, cerr := resolveEffectiveChart(baseChart, reqChart, res.Columns, tv.Name)
 		if cerr != nil {
 			s.recordToolRun(ctx, mc.ws.ID, mc.actor, tv.ToolID, tv.Name, "failed", len(res.Rows), dur, cerr.Error())

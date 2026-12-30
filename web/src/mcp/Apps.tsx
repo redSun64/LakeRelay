@@ -16,6 +16,7 @@ import {
   Search,
   Table2,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -64,7 +65,6 @@ import type { ToolDef } from "@/types/studio";
 import {
   appPublishStatus,
   chartPagingIssue,
-  chartPagingMode,
   chartPagingSummary,
   defaultToolInput,
   formatChartDescription,
@@ -190,13 +190,6 @@ function ChartSurface({ c, rows }: { c: Chart; rows: Row[] }) {
   );
 }
 
-function chartFieldSummary(c: Chart): string {
-  const keys = (noX(c.kind) ? c.y : [c.x, ...c.y]).filter(Boolean);
-  const labels = keys.map((k) => fieldLabel(c, k));
-  if (labels.length <= 3) return labels.join(" / ") || "未配置字段";
-  return `${labels.slice(0, 3).join(" / ")} 等 ${labels.length} 列`;
-}
-
 function mappedCols(c: Chart): Array<{ key: string; label: string; role: string }> {
   const out: Array<{ key: string; label: string; role: string }> = [];
   if (!noX(c.kind) && c.x) {
@@ -224,7 +217,7 @@ function mappedCols(c: Chart): Array<{ key: string; label: string; role: string 
 }
 
 export default function Apps() {
-  const { workspace: ws, refreshWorkspace, dispatch } = useStudio();
+  const { workspace: ws, state, refreshWorkspace, dispatch } = useStudio();
   const tools = useMemo(
     () => ws.tools.filter((t) => t.kind === "sql"),
     [ws.tools],
@@ -235,6 +228,13 @@ export default function Apps() {
     [tools],
   );
   const seed = handoff?.workspace === ws.id ? handoff : undefined;
+
+  const focusedToolId = useMemo(() => {
+    const rawFocus = state.focus ?? "";
+    if (!rawFocus.startsWith("tool:")) return "";
+    const id = rawFocus.slice("tool:".length).trim();
+    return id;
+  }, [state.focus]);
 
   // Editor state (kept intact for create/edit flow)
   const [chart, set] = useState<Chart | undefined>(seed?.chart);
@@ -259,6 +259,18 @@ export default function Apps() {
   const [groupBy, setGroupBy] = useState<"status" | "domain" | "kind" | "none">("status");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(8);
+  const [toolFilterId, setToolFilterId] = useState<string>(focusedToolId);
+  const lastAppliedFocusRef = useRef<string>(focusedToolId);
+
+  useEffect(() => {
+    if (focusedToolId === lastAppliedFocusRef.current) return;
+    lastAppliedFocusRef.current = focusedToolId;
+    setToolFilterId(focusedToolId);
+    if (focusedToolId) {
+      setMainTab("apps");
+      setPage(1);
+    }
+  }, [focusedToolId]);
 
   // Component library state
   const [compFilter, setCompFilter] = useState<"all" | "used" | "unused">("all");
@@ -430,22 +442,47 @@ export default function Apps() {
     }
   }
 
+  function clearToolFilter() {
+    setToolFilterId("");
+    lastAppliedFocusRef.current = "";
+    setPage(1);
+    if (focusedToolId) {
+      dispatch({ type: "SET_PAGE", page: "apps" });
+    }
+  }
+
+  function startNewApp() {
+    const preselected =
+      (toolFilterId && toolMap.has(toolFilterId) ? toolFilterId : "") ||
+      tools[0]?.id ||
+      "";
+    if (preselected) choose(preselected);
+    else dispatch({ type: "SET_PAGE", page: "tools" });
+  }
+
+  const focusedTool = toolFilterId ? toolMap.get(toolFilterId) : undefined;
+  const scopedApps = useMemo(
+    () =>
+      toolFilterId ? apps.filter((a) => a.toolId === toolFilterId) : apps,
+    [apps, toolFilterId],
+  );
+
   // Stats & derived filters
   const statusCounts = useMemo(() => {
-    const counts = { all: apps.length, published: 0, outdated: 0, unbound: 0 };
-    for (const a of apps) {
+    const counts = { all: scopedApps.length, published: 0, outdated: 0, unpublished: 0 };
+    for (const a of scopedApps) {
       counts[appPublishStatus(a, ws.publishedApps)]++;
     }
     return counts;
-  }, [apps, ws.publishedApps]);
+  }, [scopedApps, ws.publishedApps]);
 
   const domains = useMemo(() => {
     const setD = new Set<string>();
-    for (const a of apps) {
+    for (const a of scopedApps) {
       setD.add(toolDomain(toolMap.get(a.toolId)?.name));
     }
     return Array.from(setD).sort();
-  }, [apps, toolMap]);
+  }, [scopedApps, toolMap]);
 
   const kindCounts = useMemo(() => {
     const counts = new Map<Kind, number>();
@@ -453,9 +490,15 @@ export default function Apps() {
     return counts;
   }, [apps]);
 
+  const scopedKindCounts = useMemo(() => {
+    const counts = new Map<Kind, number>();
+    for (const a of scopedApps) counts.set(a.kind, (counts.get(a.kind) ?? 0) + 1);
+    return counts;
+  }, [scopedApps]);
+
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return apps.filter((a) => {
+    return scopedApps.filter((a) => {
       const t = toolMap.get(a.toolId);
       const st = appPublishStatus(a, ws.publishedApps);
       if (statusFilter !== "all" && st !== statusFilter) return false;
@@ -473,7 +516,7 @@ export default function Apps() {
       }
       return true;
     });
-  }, [apps, toolMap, ws.publishedApps, q, statusFilter, kindFilter, domainFilter]);
+  }, [scopedApps, toolMap, ws.publishedApps, q, statusFilter, kindFilter, domainFilter]);
 
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -571,8 +614,6 @@ export default function Apps() {
   function renderAppCard(a: Chart) {
     const t = toolMap.get(a.toolId);
     const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
-    const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
-    const pagingMode = chartPagingMode(a);
     const isSelected = previewAppId === a.id;
     return (
       <Card
@@ -585,7 +626,7 @@ export default function Apps() {
         )}
       >
         <div className="border-b bg-muted/25 px-3 py-2">
-          <Thumb kind={a.kind} className="h-[72px]! w-full!" />
+          <Thumb kind={a.kind} className="h-[68px]! w-full!" />
         </div>
         <div className="flex flex-1 flex-col gap-2 p-3">
           <div className="min-w-0 space-y-1">
@@ -604,23 +645,10 @@ export default function Apps() {
                 {types[a.kind]}
               </span>
               <span aria-hidden>·</span>
-              <span className="truncate font-mono tabular-nums">
+              <span className="truncate font-mono">
                 {t?.name ?? a.toolId}
               </span>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
-            <span>v{a.revision}</span>
-            <span aria-hidden>·</span>
-            <span className="truncate">{chartFieldSummary(a)}</span>
-            {a.unit && <span>· {a.unit}</span>}
-            {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
-            {a.kind === "table" && pagingMode === "cursor" && (
-              <Badge variant="outline" className="h-4 px-1.5 text-[10.5px]">
-                游标分页
-              </Badge>
-            )}
           </div>
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-1.5 border-t pt-2">
@@ -629,10 +657,14 @@ export default function Apps() {
               size="xs"
               className="max-w-[120px] truncate px-1.5 text-muted-foreground"
               onClick={() =>
-                dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
+                dispatch({
+                  type: "SET_PAGE",
+                  page: "endpoints",
+                  focus: `apps:${a.id}`,
+                })
               }
             >
-              {links.length ? `已绑 ${links.length} 端点` : "绑定端点"}
+              {links.length ? `端点 ${links.length}` : "绑定端点"}
             </Button>
             <div className="flex items-center gap-1 shrink-0">
               <Button variant="secondary" size="xs" onClick={() => openPreview(a)}>
@@ -668,7 +700,6 @@ export default function Apps() {
   function renderAppListRow(a: Chart) {
     const t = toolMap.get(a.toolId);
     const links = ws.endpoints.filter((ep) => ep.appIds.includes(a.id));
-    const fieldLabelCount = Object.keys(a.fieldLabels ?? {}).length;
     const isSelected = previewAppId === a.id;
     return (
       <div
@@ -680,7 +711,7 @@ export default function Apps() {
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="shrink-0 overflow-hidden rounded-md border bg-muted/20 px-1">
-            <Thumb kind={a.kind} className="h-[40px]! w-[68px]!" />
+            <Thumb kind={a.kind} className="h-[38px]! w-[64px]!" />
           </div>
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -696,11 +727,8 @@ export default function Apps() {
               </Badge>
               {renderStatusBadge(a)}
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted-foreground tabular-nums">
-              <span className="truncate font-mono">{t?.name ?? a.toolId}</span>
-              <span>· v{a.revision}</span>
-              <span className="truncate">· {chartFieldSummary(a)}</span>
-              {fieldLabelCount > 0 && <span>· {fieldLabelCount} 中文字段</span>}
+            <div className="truncate font-mono text-[11.5px] text-muted-foreground">
+              {t?.name ?? a.toolId}
             </div>
           </div>
         </div>
@@ -710,7 +738,11 @@ export default function Apps() {
             size="xs"
             className="px-1.5 text-muted-foreground"
             onClick={() =>
-              dispatch({ type: "SET_PAGE", page: "endpoints", focus: "apps" })
+              dispatch({
+                type: "SET_PAGE",
+                page: "endpoints",
+                focus: `apps:${a.id}`,
+              })
             }
           >
             {links.length ? `端点 ${links.length}` : "绑定端点"}
@@ -840,22 +872,10 @@ export default function Apps() {
       {!tid ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.02em]">
-                MCP Apps
-              </h2>
-              <p className="text-xs leading-[18px] text-muted-foreground">
-                为 SQL 工具配置交互图表与数据视图，随 MCP 端点发布。
-              </p>
-            </div>
-            <Button
-              size="sm"
-              onClick={() =>
-                tools.length
-                  ? choose(tools[0].id)
-                  : dispatch({ type: "SET_PAGE", page: "tools" })
-              }
-            >
+            <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.02em]">
+              MCP Apps
+            </h2>
+            <Button size="sm" onClick={startNewApp}>
               <Plus />
               {tools.length ? "新建应用" : "开发工具"}
             </Button>
@@ -871,7 +891,7 @@ export default function Apps() {
                 <TabsTrigger value="apps" className="gap-1.5">
                   已配应用
                   <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
-                    {apps.length}
+                    {scopedApps.length}
                   </Badge>
                 </TabsTrigger>
                 <TabsTrigger value="components" className="gap-1.5">
@@ -881,30 +901,22 @@ export default function Apps() {
                   </Badge>
                 </TabsTrigger>
               </TabsList>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-                <span>
-                  <strong className="font-medium text-emerald-600 dark:text-emerald-400">
-                    {statusCounts.published}
-                  </strong>{" "}
-                  已发布
-                </span>
-                {statusCounts.outdated > 0 && (
-                  <span>
-                    <strong className="font-medium text-amber-600 dark:text-amber-400">
-                      {statusCounts.outdated}
-                    </strong>{" "}
-                    待更新
+              {toolFilterId && (
+                <div className="flex items-center gap-1.5 rounded-md border border-teal-600/35 bg-teal-600/8 px-2.5 py-1 text-xs dark:border-teal-400/35 dark:bg-teal-400/10">
+                  <span className="text-muted-foreground">当前工具</span>
+                  <span className="max-w-[220px] truncate font-mono font-medium text-foreground">
+                    {focusedTool?.name ?? toolFilterId}
                   </span>
-                )}
-                <span>
-                  <strong className="font-medium text-foreground">
-                    {statusCounts.unbound}
-                  </strong>{" "}
-                  未绑定
-                </span>
-                <span aria-hidden>·</span>
-                <span>{tools.length} 个 SQL 工具</span>
-              </div>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="清除工具筛选"
+                    onClick={clearToolFilter}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* TAB 1: Configured Apps */}
@@ -916,7 +928,7 @@ export default function Apps() {
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       className="h-8 pl-8 text-xs"
-                      placeholder="搜索应用名、工具名或中文字段"
+                      placeholder="搜索应用或工具"
                       value={q}
                       onChange={(e) => {
                         search(e.target.value);
@@ -945,8 +957,8 @@ export default function Apps() {
                           待更新 {statusCounts.outdated}
                         </TabsTrigger>
                       )}
-                      <TabsTrigger value="unbound" className="text-xs tabular-nums">
-                        未绑定 {statusCounts.unbound}
+                      <TabsTrigger value="unpublished" className="text-xs tabular-nums">
+                        未发布 {statusCounts.unpublished}
                       </TabsTrigger>
                     </TabsList>
                   </Tabs>
@@ -1021,9 +1033,8 @@ export default function Apps() {
                     }}
                   >
                     全部类型
-                    <span className="text-muted-foreground tabular-nums">{apps.length}</span>
                   </Button>
-                  {Array.from(kindCounts.entries()).map(([k, cnt]) => (
+                  {Array.from(scopedKindCounts.entries()).map(([k]) => (
                     <Button
                       key={k}
                       size="xs"
@@ -1039,7 +1050,6 @@ export default function Apps() {
                         style={{ backgroundColor: KIND_COLOR[k] }}
                       />
                       {types[k]}
-                      <span className="text-muted-foreground tabular-nums">{cnt}</span>
                     </Button>
                   ))}
                 </div>
@@ -1049,9 +1059,24 @@ export default function Apps() {
               {!visible.length ? (
                 <div className="rounded-xl border border-dashed bg-card py-14 text-center text-muted-foreground">
                   <ChartColumn className="mx-auto mb-3 size-6 opacity-60" />
-                  {q || statusFilter !== "all" || kindFilter !== "all" || domainFilter !== "all"
-                    ? "没有匹配的应用，请调整筛选条件"
-                    : "暂无应用，运行 SQL 工具后选择图表类型"}
+                  {toolFilterId && scopedApps.length === 0 ? (
+                    <div className="space-y-3">
+                      <div>该工具暂无绑定应用</div>
+                      <div className="flex items-center justify-center gap-2">
+                        <Button size="xs" onClick={startNewApp}>
+                          <Plus />
+                          新建应用
+                        </Button>
+                        <Button variant="outline" size="xs" onClick={clearToolFilter}>
+                          查看全部
+                        </Button>
+                      </div>
+                    </div>
+                  ) : q || statusFilter !== "all" || kindFilter !== "all" || domainFilter !== "all" ? (
+                    "没有匹配的应用，请调整筛选条件"
+                  ) : (
+                    "暂无应用，运行 SQL 工具后选择图表类型"
+                  )}
                 </div>
               ) : viewMode === "grid" ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -1275,24 +1300,20 @@ export default function Apps() {
                     )}
                   </div>
 
-                  <div className="space-y-5 p-5">
+                  <div className="space-y-4 p-4 sm:p-5">
                     {/* Preview Stage */}
-                    <div className="overflow-hidden rounded-xl border bg-background">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2.5">
+                    <div className="overflow-hidden rounded-lg border bg-background">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-3.5 py-2">
                         <div className="flex flex-wrap items-baseline gap-2 min-w-0">
-                          <span className="text-[13.5px] font-semibold">
+                          <span className="text-[13px] font-semibold">
                             {activeCompApp
                               ? activeCompApp.name
-                              : `${types[compSelected]} · 抽象样式示意`}
+                              : `${types[compSelected]} · 样式示意`}
                           </span>
-                          {activeCompApp ? (
+                          {activeCompApp && (
                             <span className="font-mono text-[11.5px] text-muted-foreground">
                               {toolMap.get(activeCompApp.toolId)?.name}
                             </span>
-                          ) : (
-                            <Badge variant="outline" className="text-[11px]">
-                              不含业务假数据
-                            </Badge>
                           )}
                         </div>
                         {activeCompApp && activeCompApp.kind !== "table" && (
@@ -1357,11 +1378,7 @@ export default function Apps() {
                         <Button
                           size="xs"
                           variant="outline"
-                          onClick={() =>
-                            tools.length
-                              ? choose(tools[0].id)
-                              : dispatch({ type: "SET_PAGE", page: "tools" })
-                          }
+                          onClick={startNewApp}
                         >
                           <Plus />
                           新建应用
@@ -1464,11 +1481,11 @@ export default function Apps() {
                     </SheetDescription>
                   </SheetHeader>
 
-                  <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                    {/* Simulated chat embed card */}
-                    <div className="rounded-xl border bg-muted/20 p-4 space-y-3">
+                  <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+                    {/* Simulated chat embed preview */}
+                    <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        <span>模拟对话内嵌视图（真实 SQL 查询结果）</span>
+                        <span>对话内嵌预览</span>
                         <div className="flex items-center gap-2">
                           {previewApp.kind !== "table" && (
                             <Tabs
@@ -1495,14 +1512,14 @@ export default function Apps() {
                             onClick={() => void runDrawerQuery(previewApp, drawerParams, true)}
                           >
                             <RefreshCw className={cn(drawerBusy && "animate-spin")} />
-                            {drawerBusy ? "查询中…" : "刷新数据"}
+                            {drawerBusy ? "查询中…" : "刷新"}
                           </Button>
                         </div>
                       </div>
 
-                      <div className="overflow-hidden rounded-xl border bg-card">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-                          <span className="text-[13.5px] font-semibold">
+                      <div className="overflow-hidden rounded-lg border bg-card">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-3.5 py-2">
+                          <span className="text-[13px] font-semibold">
                             {previewApp.name}
                           </span>
                           <span className="text-xs text-muted-foreground tabular-nums">
@@ -1613,9 +1630,9 @@ export default function Apps() {
                     )}
 
                     {/* Resource description (matches backend chartDescription) */}
-                    <div className="space-y-1.5 rounded-xl border bg-card px-4 py-3 text-xs">
+                    <div className="space-y-1.5 border-t pt-3.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">MCP 资源描述（自动生成）</span>
+                        <span className="font-semibold">资源描述</span>
                         <Button
                           variant="ghost"
                           size="xs"
@@ -1637,11 +1654,11 @@ export default function Apps() {
                     </div>
 
                     {/* Field mapping table */}
-                    <div className="overflow-hidden rounded-xl border bg-card">
-                      <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2 text-xs">
-                        <span className="font-semibold">绑定字段与中文化映射</span>
+                    <div className="overflow-hidden rounded-lg border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/30 px-3.5 py-2 text-xs">
+                        <span className="font-semibold">字段映射</span>
                         <span className="text-muted-foreground tabular-nums">
-                          共 {Object.keys(previewApp.fieldLabels ?? {}).length} 条映射
+                          {Object.keys(previewApp.fieldLabels ?? {}).length} 条
                         </span>
                       </div>
                       <Table className="text-xs">
@@ -1670,8 +1687,8 @@ export default function Apps() {
 
                     {/* Paging summary */}
                     {previewApp.kind === "table" && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5 text-xs">
-                        <span className="font-semibold">表格分页配置</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs">
+                        <span className="font-semibold">表格分页</span>
                         <span className="text-muted-foreground font-mono">
                           {chartPagingSummary(previewApp)}
                         </span>
@@ -1679,8 +1696,8 @@ export default function Apps() {
                     )}
                   </div>
 
-                  <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
-                    <div className="flex items-center gap-2">
+                  <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         variant="outline"
                         size="sm"
@@ -1689,7 +1706,7 @@ export default function Apps() {
                           dispatch({
                             type: "SET_PAGE",
                             page: "endpoints",
-                            focus: "apps",
+                            focus: `apps:${previewApp.id}`,
                           });
                         }}
                       >
@@ -1715,7 +1732,7 @@ export default function Apps() {
                       )}
                     </div>
                     <Button size="sm" onClick={() => openEditor(previewApp)}>
-                      打开配置编辑器
+                      编辑配置
                     </Button>
                   </SheetFooter>
                 </>

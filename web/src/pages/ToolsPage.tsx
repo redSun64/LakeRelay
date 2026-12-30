@@ -318,17 +318,53 @@ export function ToolsPage() {
     }));
   }, [selectedConn, workspace.assets]);
 
-  const outputConfig: ToolOutputConfig = draft?.outputConfig ?? {
+  const outputConfig: ToolOutputConfig = {
     maxRows: 50,
     uiMaxRows: 200,
     includeStructured: true,
     summaryMode: "full",
     includeQuery: false,
+    ...(draft?.outputConfig ?? {}),
+    ...(draft?.kind === "sql"
+      ? { dynamicChart: draft?.outputConfig?.dynamicChart ?? true }
+      : {}),
   };
+
+  const hasChartParamConflict = Boolean(
+    draft?.kind === "sql" &&
+      draft.params.some((p) => p.name.trim() === "chart"),
+  );
+
+  const isSavedTool = Boolean(
+    draft && workspace.tools.some((t) => t.id === draft.id),
+  );
+
+  const isDirty = Boolean(
+    draft && activeTool && JSON.stringify(draft) !== JSON.stringify(activeTool),
+  );
 
   const updateOutputConfig = (changes: Partial<ToolOutputConfig>) => {
     if (!draft) return;
     setDraft({ ...draft, outputConfig: { ...outputConfig, ...changes } });
+  };
+
+  const handleOpenApps = async () => {
+    if (!draft || draft.kind !== "sql" || !isSavedTool) return;
+    if (isDirty) {
+      const saveAndOpen = await askConfirm({
+        title: "存在未保存修改",
+        description: "跳转 MCP Apps 前将先保存当前工具草稿。",
+        confirmLabel: "保存并跳转",
+        cancelLabel: "取消",
+      });
+      if (!saveAndOpen) return;
+      if (!(await handleSave())) return;
+    }
+    dispatch({
+      type: "SET_PAGE",
+      page: "apps",
+      focus: `tool:${draft.id}`,
+    });
   };
 
   const updateUiConfig = (changes: Partial<McpAppVisualConfig>) => {
@@ -441,6 +477,17 @@ export function ToolsPage() {
               },
       ],
       hasApp: false,
+      outputConfig:
+        isHttp || isRedis
+          ? undefined
+          : {
+              maxRows: 50,
+              uiMaxRows: 200,
+              includeStructured: true,
+              summaryMode: "full",
+              includeQuery: false,
+              dynamicChart: false,
+            },
       status: "draft",
       revision: 1,
       callsToday: 0,
@@ -527,8 +574,20 @@ export function ToolsPage() {
       toast.error(templateError);
       return false;
     }
+    const nextOutputConfig: ToolOutputConfig = {
+      ...outputConfig,
+      ...(draft.kind === "sql"
+        ? {
+            dynamicChart: hasChartParamConflict
+              ? false
+              : (draft.outputConfig?.dynamicChart ?? true),
+          }
+        : {}),
+    };
     const next: ToolDef = {
       ...draft,
+      outputConfig:
+        draft.kind === "sql" ? nextOutputConfig : draft.outputConfig,
       status: draft.status === "published" ? "modified" : draft.status,
       revision: draft.revision + 1,
     };
@@ -1095,6 +1154,17 @@ export function ToolsPage() {
               </div>
 
               <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {draft.kind === "sql" && isSavedTool && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1 text-2xs text-muted-foreground hover:text-foreground"
+                    onClick={() => void handleOpenApps()}
+                  >
+                    <BarChart3 className="h-3.5 w-3.5" />
+                    MCP Apps
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -1106,7 +1176,7 @@ export function ToolsPage() {
                 </Button>
                 <Button
                   size="sm"
-                  variant="ghost"
+                  className="h-8 text-2xs"
                   onClick={async () => {
                     if (await handleSave())
                       dispatch({
@@ -1368,9 +1438,7 @@ export function ToolsPage() {
                     <div className="text-xs font-medium">运行结果</div>
                     <div className="flex flex-col items-center justify-center gap-2 py-9 text-xs text-muted-foreground">
                       <Table2 className="size-5" />
-                      {running
-                        ? "正在查询…"
-                        : "运行工具后，在这里查看结果并创建 MCP App"}
+                      {running ? "正在查询…" : "运行工具后查看结果"}
                     </div>
                   </div>
                 )}
@@ -1543,12 +1611,12 @@ export function ToolsPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="text-xs font-medium">
-                        入参定义与参数绑定 ({draft.params.length})
+                        入参定义 ({draft.params.length})
                       </div>
                       <div className="text-3xs text-muted-foreground">
                         {draft.kind === "sql"
-                          ? "条件与占位符共用入参。未传时使用默认值，显式清空可跳过非空条件。"
-                          : "按模板中的变量名称定义入参。"}
+                          ? "条件与占位符共用入参，未传取默认值。"
+                          : "按模板变量名定义入参。"}
                       </div>
                     </div>
                     <Button
@@ -1671,16 +1739,13 @@ export function ToolsPage() {
               <TabsContent value="output" className="p-4 min-w-0">
                 <div className="space-y-3.5">
                   <div>
-                    <div className="text-[13px] font-medium">返回数据配置</div>
-                    <div className="text-[12px] text-muted-foreground">
-                      设置工具响应格式和返回行数。
-                    </div>
+                    <div className="text-[13px] font-medium">返回配置</div>
                   </div>
 
                   {/* Channel 1: For Agent (LLM) */}
                   <div className="border-t pt-3 space-y-2.5">
                     <div className="text-[12px] font-medium text-foreground">
-                      给 Agent（LLM）看 ·{" "}
+                      Agent 响应 ·{" "}
                       <span className="font-mono text-[11.5px] font-normal text-muted-foreground">
                         content
                       </span>
@@ -1803,19 +1868,46 @@ export function ToolsPage() {
                             : "命令"})
                       </div>
                       <div className="text-[12px] text-muted-foreground">
-                        默认关闭（避免暴露内部表名或增加
-                        Token）。开启后在返回值中附带参数绑定后的{" "}
+                        在返回值附带参数绑定后的{" "}
                         <span className="font-mono text-[11.5px]">query</span>{" "}
-                        字段，便于审计与核对口径。
+                        字段（默认关闭）。
                       </div>
                     </div>
                     <Switch
+                      aria-label="返回实际执行语句"
                       checked={Boolean(outputConfig.includeQuery)}
                       onCheckedChange={(v) =>
                         updateOutputConfig({ includeQuery: v })
                       }
                     />
                   </div>
+                  {/* Dynamic chart toggle (production SQL tools only) */}
+                  {production && draft.kind === "sql" && (
+                    <div className="flex items-center justify-between gap-4 border-t pt-2.5">
+                      <div className="space-y-0.5">
+                        <div className="text-[12.5px] font-medium text-foreground">
+                          动态图表
+                        </div>
+                        <div className="text-[12px] text-muted-foreground">
+                          {hasChartParamConflict
+                            ? "已定义同名参数 chart，不支持动态图表。"
+                            : "允许调用方选择图表与字段，发布后生效。"}
+                        </div>
+                      </div>
+                      <Switch
+                        aria-label="动态图表"
+                        disabled={hasChartParamConflict}
+                        checked={
+                          hasChartParamConflict
+                            ? false
+                            : Boolean(outputConfig.dynamicChart)
+                        }
+                        onCheckedChange={(v) =>
+                          updateOutputConfig({ dynamicChart: v })
+                        }
+                      />
+                    </div>
+                  )}
                   {allResultColumns.length > 0 && (
                     <div className="space-y-1.5 border-t pt-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
@@ -1869,7 +1961,7 @@ export function ToolsPage() {
                       setDraft({ ...draft, description: e.target.value })
                     }
                     rows={2}
-                    placeholder="描述工具用途和适用场景，帮助 Agent 选择工具"
+                    placeholder="描述工具用途与适用场景"
                     className="text-xs"
                   />
                 </div>
@@ -1896,11 +1988,10 @@ export function ToolsPage() {
                   <CollapsibleContent className="mt-2 rounded-md border bg-muted/25 p-3 flex items-center justify-between">
                     <div>
                       <div className="text-2xs font-medium">
-                        强制只读 SQL / 命令护栏
+                        强制只读护栏
                       </div>
                       <div className="text-3xs text-muted-foreground">
-                        拒绝 DML /
-                        DDL（INSERT/UPDATE/DELETE/DROP）以保护企业源库
+                        拒绝 DML / DDL（INSERT / UPDATE / DELETE / DROP）。
                       </div>
                     </div>
                     <Switch
@@ -2238,10 +2329,9 @@ export function ToolsPage() {
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
             <Wrench className="h-6 w-6 text-muted-foreground" />
-            <div className="text-sm font-medium">选择或新建一个 MCP 工具</div>
+            <div className="text-sm font-medium">选择或新建工具</div>
             <p className="text-2xs text-muted-foreground">
-              支持直连企业只读库（零 ETL）、Redis 命令、HTTP API
-              或查询平台内置存储的分析库。
+              支持直连只读库、Redis、HTTP API 与平台分析库。
             </p>
 
           </div>

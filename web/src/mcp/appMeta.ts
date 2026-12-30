@@ -72,14 +72,14 @@ export const KIND_DESC: Record<Kind, { summary: string; bestFor: string }> = {
   },
 };
 
-export type AppPublishStatus = "published" | "outdated" | "unbound";
+export type AppPublishStatus = "published" | "outdated" | "unpublished";
 
 export function appPublishStatus(
   app: Chart,
   publishedApps?: Record<string, number>,
 ): AppPublishStatus {
   const pubRev = publishedApps?.[app.id];
-  if (pubRev === undefined) return "unbound";
+  if (pubRev === undefined) return "unpublished";
   if (pubRev === app.revision) return "published";
   return "outdated";
 }
@@ -100,8 +100,8 @@ export const STATUS_META: Record<
       "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
     dotClass: "bg-amber-500",
   },
-  unbound: {
-    label: "未绑定",
+  unpublished: {
+    label: "未发布",
     badgeClass: "border-border bg-muted/60 text-muted-foreground",
     dotClass: "bg-slate-400",
   },

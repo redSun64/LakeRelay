@@ -66,16 +66,16 @@ func (s *Server) workspaceBundle(ctx context.Context, ws model.Workspace) (map[s
 		"kind":       "WorkspaceBundle",
 		"metadata":   map[string]any{"workspace": ws.Slug, "name": ws.Name},
 		"agentPolicy": map[string]any{
-			"autonomy":  ws.AutonomyPolicy,
+			"autonomy":   ws.AutonomyPolicy,
 			"controlMcp": "/control-mcp/" + ws.Slug,
 		},
-		"sources":    sanitizedConns,
-		"syncJobs":   syncJobs,
-		"models":     modelsList,
-		"workflows":  workflows,
-		"tools":      tools,
-		"apps":       apps,
-		"endpoints":  endpoints,
+		"sources":     sanitizedConns,
+		"syncJobs":    syncJobs,
+		"models":      modelsList,
+		"workflows":   workflows,
+		"tools":       tools,
+		"apps":        apps,
+		"endpoints":   endpoints,
 		"generatedAt": model.NowISO(),
 	}, nil
 }
@@ -523,6 +523,14 @@ func (s *Server) submitChangeRequest(ctx context.Context, wsID, actor string, re
 		if err := s.validateTool(ctx, wsID, t); err != nil {
 			return req, err
 		}
+		if t.Kind == "sql" {
+			outCfg, err := ensureToolOutputConfigDynamicChart(t.OutputConfig, false)
+			if err != nil {
+				return req, err
+			}
+			t.OutputConfig = outCfg
+		}
+		req.Proposed, _ = json.Marshal(t)
 		req.Action = "create"
 		req.Title = defaultString(req.Title, "新增工具草稿 "+t.Name)
 		req.Summary = defaultString(req.Summary, "Agent 提交的工具草稿，等待人工审核")
@@ -710,6 +718,13 @@ func (s *Server) applyChangeRequest(ctx context.Context, ws model.Workspace, cr 
 		}
 		if err := s.validateTool(ctx, ws.ID, t); err != nil {
 			return nil, err
+		}
+		if t.Kind == "sql" {
+			outCfg, err := ensureToolOutputConfigDynamicChart(t.OutputConfig, false)
+			if err != nil {
+				return nil, err
+			}
+			t.OutputConfig = outCfg
 		}
 		t.WorkspaceID = ws.ID
 		t.ID = ""
