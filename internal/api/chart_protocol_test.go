@@ -69,9 +69,9 @@ func TestCuratedToolFlexibleChartProtocol(t *testing.T) {
 	token := do("POST", "endpoints/"+ep["id"].(string)+"/tokens", obj{"label": "test"}, 201)["token"].(string)
 	do("POST", "releases", obj{"summary": "Flexible chart release"}, 201)
 
-	// Verify both preset-bound and unbound SQL tools expose resourceUri + chart schema.
+	// Only fixed and generator tools expose UI.
 	code, listBody := mcpCall(t, e.srv.URL+"/mcp/default/flex", token, "", nil)
-	if code != 200 || !strings.Contains(listBody, savedApp["id"].(string)) || !strings.Contains(listBody, "dynamic-"+unboundTool["id"].(string)) {
+	if code != 200 || !strings.Contains(listBody, savedApp["id"].(string)) || !strings.Contains(listBody, "dynamic-generate_chart") {
 		t.Fatalf("unexpected tools/list: %d %s", code, listBody)
 	}
 
@@ -90,6 +90,18 @@ func TestCuratedToolFlexibleChartProtocol(t *testing.T) {
 	}
 	defer session.Close()
 
+	listRes, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var toolNames []string
+	for _, tool := range listRes.Tools {
+		toolNames = append(toolNames, tool.Name)
+	}
+	if len(toolNames) != 3 || toolNames[0] != "generate_chart" || toolNames[1] != "flex_preset" || toolNames[2] != "flex_unbound" {
+		t.Fatalf("expected generate_chart first with remaining tools in original order, got %v", toolNames)
+	}
+
 	// 1. Default preset tool call returns preset bar chart.
 	res1, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "flex_preset", Arguments: obj{}})
 	if err != nil || res1.IsError {
@@ -100,19 +112,11 @@ func TestCuratedToolFlexibleChartProtocol(t *testing.T) {
 		t.Fatalf("expected preset bar + fieldLabels, got %s", b1)
 	}
 
-	// 2. Preset tool with chart override switches to pie and keeps preset fieldLabels + unit.
-	res2, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "flex_preset",
-		Arguments: obj{"chart": obj{"kind": "pie", "x": "dept", "y": []string{"total"}}},
-	})
-	if err != nil || res2.IsError {
-		t.Fatalf("preset override call failed: err=%v res=%#v", err, res2)
+	// Fixed apps cannot become dynamic sources.
+	res2, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "generate_chart", Arguments: obj{"tool": "flex_preset", "arguments": obj{}, "chart": obj{"kind": "pie", "x": "dept", "y": []string{"total"}}}})
+	if err != nil || !res2.IsError {
+		t.Fatal("fixed source accepted", err)
 	}
-	b2, _ := json.Marshal(res2.StructuredContent)
-	if !strings.Contains(string(b2), `"kind":"pie"`) || !strings.Contains(string(b2), `"unit":"人"`) {
-		t.Fatalf("expected overridden pie + preset unit, got %s", b2)
-	}
-
 	// 3. Preset tool with mismatched branch columns falls back to table safely.
 	res3, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "flex_preset",
@@ -125,33 +129,47 @@ func TestCuratedToolFlexibleChartProtocol(t *testing.T) {
 	if !strings.Contains(string(b3), `"kind":"table"`) || !strings.Contains(string(b3), `"hits":9`) {
 		t.Fatalf("expected safe table fallback, got %s", b3)
 	}
+	if strings.Contains(string(b3), `"y":null`) || !strings.Contains(string(b3), `"y":[]`) {
+		t.Fatalf("expected safe table fallback to normalize y as empty array, got %s", b3)
+	}
 
-	// 4. Unbound SQL tool defaults to table and supports explicit chart override.
+	// 4. Unbound SQL tool returns data only.
 	res4, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "flex_unbound", Arguments: obj{}})
 	if err != nil || res4.IsError {
 		t.Fatalf("unbound default call failed: err=%v res=%#v", err, res4)
 	}
 	b4, _ := json.Marshal(res4.StructuredContent)
-	if !strings.Contains(string(b4), `"kind":"table"`) {
-		t.Fatalf("expected table for unbound default, got %s", b4)
+	if strings.Contains(string(b4), `"chart":`) {
+		t.Fatal("unexpected chart")
 	}
-
 	res5, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "flex_unbound",
-		Arguments: obj{"chart": obj{"kind": "ring", "x": "team", "y": []string{"score"}}},
+		Name: "generate_chart", Arguments: obj{"tool": "flex_unbound", "arguments": obj{}, "chart": obj{"kind": "ring", "x": "team", "y": []string{"score"}}},
 	})
 	if err != nil || res5.IsError {
 		t.Fatalf("unbound chart override failed: err=%v res=%#v", err, res5)
 	}
 	b5, _ := json.Marshal(res5.StructuredContent)
-	if !strings.Contains(string(b5), `"kind":"ring"`) {
-		t.Fatalf("expected ring chart, got %s", b5)
+	if !strings.Contains(string(b5), `"kind":"ring"`) || strings.Contains(string(b5), `"y":null`) {
+		t.Fatalf("expected ring chart without null y, got %s", b5)
 	}
 
+	// Older clients may send extra keys. Only the generator requires exact arguments.
+	plain, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "flex_unbound", Arguments: obj{"extra": "legacy"}})
+	if err != nil || plain.IsError {
+		t.Fatal("plain query rejected extra metadata", err)
+	}
+	for _, args := range []obj{
+		{"tool": "flex_unbound", "arguments": obj{"extra": "legacy"}, "chart": obj{"kind": "table"}},
+		{"tool": "flex_unbound", "arguments": obj{}, "chart": obj{"kind": "table", "unit": "kg"}},
+	} {
+		denied, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "generate_chart", Arguments: args})
+		if err != nil || !denied.IsError {
+			t.Fatal("unexpected generator input accepted", err)
+		}
+	}
 	// 5. Invalid chart field returns tool error.
 	res6, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "flex_unbound",
-		Arguments: obj{"chart": obj{"kind": "bar", "x": "team", "y": []string{"missing_col"}}},
+		Name: "generate_chart", Arguments: obj{"tool": "flex_unbound", "arguments": obj{}, "chart": obj{"kind": "bar", "x": "team", "y": []string{"missing_col"}}},
 	})
 	if err != nil || !res6.IsError {
 		t.Fatalf("expected tool error for missing field, got err=%v res=%#v", err, res6)
@@ -337,10 +355,10 @@ func TestDynamicChartOutputConfigPolicy(t *testing.T) {
 	if ok, typ := hasChartSchema(byName["dc_param_chart"]); !ok || typ != "string" {
 		t.Fatalf("expected business param chart (string) kept, got ok=%v type=%q", ok, typ)
 	}
-	if !strings.Contains(hasUI(byName["dc_legacy_missing"]), "dynamic-"+legacyTool["id"].(string)) {
+	if !strings.Contains(hasUI(byName["generate_chart"]), "dynamic-generate_chart") {
 		t.Fatalf("expected legacy missing dynamicChart to keep dynamic UI, got %s", hasUI(byName["dc_legacy_missing"]))
 	}
-	if ok, typ := hasChartSchema(byName["dc_legacy_missing"]); !ok || typ != "object" {
+	if ok, typ := hasChartSchema(byName["generate_chart"]); !ok || typ != "object" {
 		t.Fatalf("expected legacy missing dynamicChart to keep chart schema, got ok=%v type=%q", ok, typ)
 	}
 
@@ -383,7 +401,7 @@ func TestDynamicChartOutputConfigPolicy(t *testing.T) {
 	}
 
 	// Legacy tool_version missing dynamicChart preserves dynamic chart behavior.
-	r4, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "dc_legacy_missing", Arguments: obj{"chart": obj{"kind": "bar", "x": "label", "y": []string{"total"}}}})
+	r4, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "generate_chart", Arguments: obj{"tool": "dc_legacy_missing", "arguments": obj{}, "chart": obj{"kind": "bar", "x": "label", "y": []string{"total"}}}})
 	if err != nil || r4.IsError {
 		t.Fatalf("dc_legacy_missing override failed: err=%v res=%#v", err, r4)
 	}

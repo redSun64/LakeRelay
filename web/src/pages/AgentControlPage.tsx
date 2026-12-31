@@ -1,10 +1,8 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  Bot,
   CheckCircle2,
   ChevronDown,
-  KeyRound,
   ListChecks,
   Play,
   Shield,
@@ -13,7 +11,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { askConfirm } from "@/components/confirm-dialog";
-import { CopyButton, PageHeader } from "@/components/studio-bits";
+import { ControlMcpAccess } from "@/components/control-mcp-access";
+import { PageHeader } from "@/components/studio-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +20,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { formatTimestamp } from "@/lib/schedule";
 import { useStudio } from "@/lib/store";
@@ -101,19 +99,9 @@ const RISK_META = {
 } as const;
 
 export function AgentControlPage() {
-  const {
-    workspace,
-    dispatch,
-    production,
-    refreshWorkspace,
-    issuedApiKey,
-    clearIssuedApiKey,
-  } = useStudio();
-  const [keyLabel, setKeyLabel] = useState("agent-key");
-  const [keyFormOpen, setKeyFormOpen] = useState(false);
+  const { workspace, dispatch, production, refreshWorkspace } = useStudio();
   const [simRunning, setSimRunning] = useState(false);
   const [simSteps, setSimSteps] = useState<{ label: string; detail: string }[]>([]);
-  const [jsonOpen, setJsonOpen] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
 
@@ -122,22 +110,6 @@ export function AgentControlPage() {
   const activePolicy =
     POLICIES.find((p) => p.id === workspace.autonomyPolicy) ?? POLICIES[0];
   const totalToolsCount = MCP_TOOLS.reduce((sum, g) => sum + g.items.length, 0);
-
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8080";
-  const controlEndpoint = `${origin}/control-mcp/${workspace.slug}`;
-  const controlMcpJson = JSON.stringify(
-    {
-      mcpServers: {
-        [`ads-control-${workspace.slug}`]: {
-          url: controlEndpoint,
-          headers: { Authorization: "Bearer <WORKSPACE_API_KEY>" },
-        },
-      },
-    },
-    null,
-    2,
-  );
 
   const openReviewQueue = (targetId?: string) =>
     dispatch({ type: "SET_CHANGE_DRAWER", open: true, targetId: targetId ?? null });
@@ -411,160 +383,8 @@ export function AgentControlPage() {
         )}
       </section>
 
-      {/* 2. Control MCP Connection + API Key */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border bg-card p-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="flex items-center gap-1.5 text-[14px] font-semibold">
-                  <Bot className="h-4 w-4 text-muted-foreground" />
-                  Control MCP 接入
-                </h2>
-                <p className="text-[12px] text-muted-foreground">
-                  供 Claude Code / Codex / 内部助手接入，自动附带{" "}
-                  <code className="font-mono text-foreground/80">get_guide</code> 引导
-                </p>
-              </div>
-              <CopyButton text={controlMcpJson} label="复制 JSON" size="xs" />
-            </div>
-
-            <code className="block overflow-x-auto rounded-lg border bg-muted/30 px-3 py-2 font-mono text-[12px] whitespace-nowrap">
-              {controlEndpoint}
-            </code>
-          </div>
-
-          <Collapsible open={jsonOpen} onOpenChange={setJsonOpen} className="border-t pt-2.5">
-            <CollapsibleTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="w-full justify-between px-1.5 text-muted-foreground hover:text-foreground"
-              >
-                <span>{jsonOpen ? "收起客户端配置 JSON" : "展开客户端配置 JSON"}</span>
-                <ChevronDown
-                  className={cn("h-3.5 w-3.5 transition-transform", jsonOpen && "rotate-180")}
-                />
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
-              <pre className="overflow-x-auto rounded-lg border bg-muted/35 p-3 font-mono text-[11.5px] leading-relaxed">
-                {controlMcpJson}
-              </pre>
-            </CollapsibleContent>
-          </Collapsible>
-        </section>
-
-        <section className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="flex items-center gap-1.5 text-[14px] font-semibold">
-                <KeyRound className="h-4 w-4 text-muted-foreground" />
-                Control API Key
-              </h2>
-              <p className="text-[12px] text-muted-foreground">
-                与业务 Endpoint Token 隔离，不暴露源库密码
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant={keyFormOpen ? "ghost" : "outline"}
-              onClick={() => setKeyFormOpen((v) => !v)}
-            >
-              {keyFormOpen ? "收起" : "签发新 Key"}
-            </Button>
-          </div>
-
-          {keyFormOpen && (
-            <form
-              className="flex flex-wrap items-center gap-2 border-t pt-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const label = keyLabel.trim() || "agent-key";
-                dispatch({
-                  type: "ISSUE_API_KEY",
-                  label,
-                  scopes: ["catalog:read", "pipeline:draft", "tool:draft", "dry_run"],
-                });
-                if (!production) toast.success(`已签发 Control Key：${label}`);
-              }}
-            >
-              <Input
-                value={keyLabel}
-                onChange={(e) => setKeyLabel(e.target.value)}
-                className="h-8 min-w-0 flex-1 text-[12.5px]"
-                placeholder="Key 备注"
-                aria-label="Key 备注"
-              />
-              <Button type="submit" size="sm" className="shrink-0">
-                生成 Key
-              </Button>
-            </form>
-          )}
-
-          {issuedApiKey?.workspaceId === workspace.id && (
-            <div className="space-y-2 rounded-lg border border-teal-600/35 bg-teal-600/6 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium">
-                <span>
-                  新签发 Key · {issuedApiKey.label}（仅显示一次，请立即保存）
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <CopyButton text={issuedApiKey.token} label="复制 Key" size="xs" />
-                  <Button type="button" size="xs" variant="ghost" onClick={clearIssuedApiKey}>
-                    隐藏
-                  </Button>
-                </div>
-              </div>
-              <code className="block break-all rounded border bg-background/80 px-2.5 py-2 font-mono text-[12px]">
-                {issuedApiKey.token}
-              </code>
-            </div>
-          )}
-
-          <div className="divide-y rounded-lg border">
-            {workspace.apiKeys.length === 0 ? (
-              <div className="p-4 text-center text-[12px] text-muted-foreground">
-                暂无 Control API Key
-              </div>
-            ) : (
-              workspace.apiKeys.map((k) => (
-                <div
-                  key={k.id}
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={k.revoked ? "line-through text-muted-foreground" : "font-medium"}>
-                        {k.label}
-                      </span>
-                      <code className="font-mono text-[11px] text-muted-foreground">{k.prefix}</code>
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                      {k.scopes.join(" · ")}
-                    </div>
-                  </div>
-                  {k.revoked ? (
-                    <Badge variant="outline" className="shrink-0 text-[11px]">
-                      已撤销
-                    </Badge>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => dispatch({ type: "REVOKE_API_KEY", keyId: k.id })}
-                    >
-                      撤销
-                    </Button>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      </div>
+      {/* 2. Control MCP Access */}
+      <ControlMcpAccess />
 
       {/* 3. Autonomy Policy (Expandable on demand) */}
       <Collapsible open={policyOpen} onOpenChange={setPolicyOpen} className="rounded-xl border bg-card">

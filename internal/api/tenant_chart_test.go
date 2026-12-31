@@ -66,7 +66,8 @@ func TestTenantMCPChart(t *testing.T) {
 	query := "SELECT 'demo' AS label, amount FROM chart_fixture"
 	tool := post("tools", obj{"name": "demo_chart", "sourceMode": "direct", "kind": "sql", "connectionId": conn.ID, "dialect": "mysql", "content": query, "params": []any{}})
 	app := post("apps", obj{"name": "Totals", "toolId": tool["id"], "kind": "bar", "x": "label", "y": []string{"amount"}})
-	ep := post("endpoints", obj{"slug": "metrics", "prebuiltToolKeys": []string{conn.ID + "::mysql:list_tables", conn.ID + "::mysql:execute_sql"}, "authMode": "token", "toolIds": []any{tool["id"]}, "appIds": []any{app["id"]}, "chartExport": true})
+	source := post("tools", obj{"name": "metrics_source", "sourceMode": "direct", "kind": "sql", "connectionId": conn.ID, "dialect": "mysql", "content": query, "params": []any{}, "outputConfig": obj{"dynamicChart": true}})
+	ep := post("endpoints", obj{"slug": "metrics", "prebuiltToolKeys": []string{conn.ID + "::mysql:list_tables", conn.ID + "::mysql:execute_sql"}, "authMode": "token", "toolIds": []any{tool["id"], source["id"]}, "appIds": []any{app["id"]}, "chartExport": true})
 	token := post("endpoints/"+ep["id"].(string)+"/tokens", obj{"label": "demo"})["token"].(string)
 	secret := os.Getenv("ADS_MCP_IDENTITY_SECRET")
 	t.Setenv("ADS_MCP_IDENTITY_SECRET", "")
@@ -87,7 +88,7 @@ func TestTenantMCPChart(t *testing.T) {
 			t.Fatal(err)
 		}
 		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "demo_chart", Arguments: obj{}})
-		dynamic, e2 := session.CallTool(ctx, &mcp.CallToolParams{Name: "mysql_execute_sql", Arguments: obj{"sql": query, "chart": obj{"kind": "bar", "x": "label", "y": []string{"amount"}}}})
+		dynamic, e2 := session.CallTool(ctx, &mcp.CallToolParams{Name: "generate_chart", Arguments: obj{"tool": "metrics_source", "arguments": obj{}, "chart": obj{"kind": "bar", "x": "label", "y": []string{"amount"}}}})
 		if e2 != nil || dynamic.IsError != (id == "") {
 			t.Fatalf("dynamic %s %v %+v", id, e2, dynamic)
 		}

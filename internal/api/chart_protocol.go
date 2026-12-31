@@ -20,15 +20,14 @@ type chartOverride struct {
 func chartSchemaProperty() map[string]any {
 	return map[string]any{
 		"type":                 "object",
-		"description":          "可选图表配置：指定 kind、维度列 x 和数值列数组 y；省略时使用默认视图或表格。",
+		"description":          "指定图型 kind、标题 title、维度列 x 和数值列数组 y。",
 		"additionalProperties": false,
 		"required":             []string{"kind"},
 		"properties": map[string]any{
-			"kind": map[string]any{"type": "string", "enum": []string{"table", "line", "bar", "pie", "area", "row", "ring", "stack", "scatter", "combo", "number", "gauge", "funnel"}},
-			"x":    map[string]any{"type": "string"},
-			"y":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
-			"name": map[string]any{"type": "string", "maxLength": 80},
-			"unit": map[string]any{"type": "string", "maxLength": 24},
+			"kind":  map[string]any{"type": "string", "enum": []string{"table", "line", "bar", "pie", "area", "row", "ring", "stack", "scatter", "combo", "number", "gauge", "funnel"}},
+			"x":     map[string]any{"type": "string"},
+			"y":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 16},
+			"title": map[string]any{"type": "string", "maxLength": 80},
 		},
 	}
 }
@@ -111,6 +110,9 @@ func parseChartInput(raw any) (*chartOverride, error) {
 	if err := dec.Decode(&ch); err != nil {
 		return nil, fmt.Errorf("图表参数格式错误")
 	}
+	if ch.Y == nil {
+		ch.Y = []string{}
+	}
 	if err := validateChartOverride(&ch); err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func chartColumnsExist(c model.Chart, cols []model.Column) bool {
 }
 
 func resolveEffectiveChart(base *model.Chart, req *chartOverride, cols []model.Column, fallbackName string) (model.Chart, error) {
-	chart := model.Chart{Kind: "table", Name: fallbackName}
+	chart := model.Chart{Kind: "table", Name: fallbackName, Y: []string{}}
 	if base != nil {
 		chart = *base
 		if chart.Name == "" {
@@ -191,7 +193,7 @@ func resolveEffectiveChart(base *model.Chart, req *chartOverride, cols []model.C
 	if base != nil && !chartColumnsExist(*base, cols) {
 		chart.Kind = "table"
 		chart.X = ""
-		chart.Y = nil
+		chart.Y = []string{}
 	}
 	return chart, nil
 }

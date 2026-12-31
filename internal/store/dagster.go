@@ -254,6 +254,26 @@ func (s *Store) SetDagsterLoaded(ctx context.Context, wsID, loadedReleaseID, syn
 	return err
 }
 
+// ClearDagsterLocationErrorIf clears a persisted Code Location load error only
+// when the workspace still has no active release and the stored error is still
+// the exact value expectedErr. The conditional update prevents duplicate writes
+// and avoids clearing a newer concurrent error or an activated release's state.
+func (s *Store) ClearDagsterLocationErrorIf(ctx context.Context, wsID, expectedErr string) (bool, error) {
+	if expectedErr == "" {
+		return false, nil
+	}
+	now := model.NowISO()
+	res, err := s.db.ExecContext(ctx, `UPDATE dagster_state SET last_sync_error='', last_sync_at=?, updated_at=? WHERE workspace_id=? AND active_release_id='' AND last_sync_error=?`, now, now, wsID, expectedErr)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // ---------- Dagster Executions (Idempotency Ledger) ----------
 
 const dagsterExecCols = `exec_key, workspace_id, release_id, task_id, task_name, task_kind, task_revision, dagster_run_id, logical_period, biz_date, timezone, trigger_kind, source_exec_key, attempt, status, has_start_state, start_watermark, start_asset_id, bound_inputs_json, output_asset_id, output_version_id, outputs_json, row_count, no_new_version, batch_id, error, log_text, started_at, finished_at, duration_ms, is_historical, created_at, updated_at`

@@ -55,6 +55,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { appsTabForFocusedTool } from "@/lib/dynamic-chart";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { askConfirm } from "@/components/confirm-dialog";
@@ -76,6 +77,7 @@ import {
   type AppPublishStatus,
 } from "./appMeta";
 import { paint } from "./chart";
+import { DynamicChartsTab } from "./DynamicChartsTab";
 import { Gallery, handoff, mapping, Thumb, transfer } from "./Gallery";
 import {
   fieldLabel,
@@ -249,8 +251,13 @@ export default function Apps() {
   const [error, warn] = useState("");
   const [detail, expand] = useState(false);
 
-  // List & Dual-Tab state
-  const [mainTab, setMainTab] = useState<"apps" | "components">("apps");
+  // List & Tab state (dynamic charts is the default tab; a focused tool selects its tab on mount)
+  const [mainTab, setMainTab] = useState<"dynamic" | "apps" | "components">(
+    () =>
+      focusedToolId
+        ? appsTabForFocusedTool(toolMap.get(focusedToolId))
+        : "dynamic",
+  );
   const [q, search] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | AppPublishStatus>("all");
   const [kindFilter, setKindFilter] = useState<"all" | Kind>("all");
@@ -267,10 +274,12 @@ export default function Apps() {
     lastAppliedFocusRef.current = focusedToolId;
     setToolFilterId(focusedToolId);
     if (focusedToolId) {
-      setMainTab("apps");
+      setMainTab(
+        appsTabForFocusedTool(toolMap.get(focusedToolId)),
+      );
       setPage(1);
     }
-  }, [focusedToolId]);
+  }, [focusedToolId, toolMap]);
 
   // Component library state
   const [compFilter, setCompFilter] = useState<"all" | "used" | "unused">("all");
@@ -875,21 +884,25 @@ export default function Apps() {
             <h2 className="text-[20px] leading-[28px] font-semibold tracking-[-0.02em]">
               MCP Apps
             </h2>
-            <Button size="sm" onClick={startNewApp}>
+            {mainTab === "apps" && <Button size="sm" onClick={startNewApp}>
               <Plus />
               {tools.length ? "新建应用" : "开发工具"}
-            </Button>
+            </Button>}
           </div>
 
           <Tabs
             value={mainTab}
-            onValueChange={(v) => setMainTab(v as "apps" | "components")}
+            onValueChange={(v) => setMainTab(v as "dynamic" | "apps" | "components")}
             className="space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-              <TabsList>
+              <TabsList className="h-auto max-w-full flex-wrap">
+                <TabsTrigger value="dynamic" className="gap-1.5">
+                  <ChartColumn className="size-3.5" />
+                  动态图表
+                </TabsTrigger>
                 <TabsTrigger value="apps" className="gap-1.5">
-                  已配应用
+                  固定应用
                   <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
                     {scopedApps.length}
                   </Badge>
@@ -919,6 +932,11 @@ export default function Apps() {
               )}
             </div>
 
+            {/* TAB 0: Dynamic Charts (SQL tools with the dynamic chart switch on) */}
+            <TabsContent value="dynamic" className="mt-0 space-y-3">
+              <DynamicChartsTab key={toolFilterId} toolFilterId={toolFilterId} />
+            </TabsContent>
+
             {/* TAB 1: Configured Apps */}
             <TabsContent value="apps" className="mt-0 space-y-3">
               {/* Compact Filter toolbar */}
@@ -943,7 +961,7 @@ export default function Apps() {
                       setStatusFilter(v as "all" | AppPublishStatus);
                       setPage(1);
                     }}
-                    className="max-w-full overflow-x-auto"
+                    className="min-w-0 max-w-full [&_[role=tablist]]:h-auto [&_[role=tablist]]:max-w-full [&_[role=tablist]]:flex-wrap"
                   >
                     <TabsList className="h-8">
                       <TabsTrigger value="all" className="text-xs tabular-nums">

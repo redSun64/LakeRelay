@@ -1,3 +1,4 @@
+import { toolHasDynamicChart } from "@/lib/dynamic-chart";
 import { ToolDatabases } from "@/components/tool-databases";
 import { parseToolSql, renderToolSql } from "@/lib/tool-sql";
 import { useRef, useEffect, useMemo, useState } from "react";
@@ -264,6 +265,7 @@ export function ToolsPage() {
   }, [filteredTools, workspace.connections]);
 
   function toolShortTitle(tool: ToolDef): string {
+    if (tool.outputConfig?.displayName?.trim()) return tool.outputConfig.displayName.trim();
     const desc = (tool.description ?? "").trim();
     if (!desc) return tool.name;
     const first = desc.split(/[。；;\r\n]/)[0]?.trim();
@@ -562,6 +564,10 @@ export function ToolsPage() {
   ]);
   const handleSave = async () => {
     if (!draft) return false;
+    if (draft.name.trim() === "generate_chart") {
+      toast.error("generate_chart 为系统保留名称，请更换技术标识");
+      return false;
+    }
     if (
       !draft.name.trim() ||
       !draft.content.trim() ||
@@ -1040,6 +1046,7 @@ export function ToolsPage() {
                   const shortTitle = toolShortTitle(tool);
                   const hasTitle =
                     Boolean(tool.description?.trim()) && shortTitle !== tool.name;
+                  const dynamic = toolHasDynamicChart(tool);
                   const hasApp = appToolIds.has(tool.id) || tool.hasApp;
                   const statusDot =
                     tool.status === "published"
@@ -1086,7 +1093,7 @@ export function ToolsPage() {
                             >
                               {hasTitle ? shortTitle : tool.name}
                             </span>
-                            {hasApp && (
+                            {(dynamic || hasApp) && (
                               <BarChart3 className="size-3 shrink-0 text-teal-600/80 dark:text-teal-400" />
                             )}
                           </div>
@@ -1106,7 +1113,7 @@ export function ToolsPage() {
                         </span>
                         <span className="text-[11px] opacity-80">
                           {connDisplayName(conn)} · {statusText}
-                          {hasApp ? " · 已配置 MCP App" : ""}
+                          {dynamic ? " · 出图来源" : ""}{hasApp ? " · 已配置 MCP App" : ""}
                           {tool.createdBy === "agent" ? " · Agent 创建" : ""}
                         </span>
                       </TooltipContent>
@@ -1136,6 +1143,14 @@ export function ToolsPage() {
                   <span className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-foreground">
                     {toolShortTitle(draft)}
                   </span>
+                  <Input
+                    aria-label="中文显示名"
+                    placeholder="中文显示名（可选）"
+                    maxLength={80}
+                    value={outputConfig.displayName ?? ""}
+                    onChange={(e) => updateOutputConfig({ displayName: e.target.value })}
+                    className="h-7 max-w-[180px]"
+                  />
                   <Input
                     aria-label="工具技术标识"
                     value={draft.name}
@@ -1891,7 +1906,8 @@ export function ToolsPage() {
                         <div className="text-[12px] text-muted-foreground">
                           {hasChartParamConflict
                             ? "已定义同名参数 chart，不支持动态图表。"
-                            : "允许调用方选择图表与字段，发布后生效。"}
+                            : "发布后允许 generate_chart 按原参数重查。端点绑定固定应用时不作为来源。"}
+                          {!hasChartParamConflict && outputConfig.dynamicChart && isSavedTool && production && <Button variant="link" size="sm" className="h-auto px-1 py-0 text-xs" onClick={handleOpenApps}>在 MCP Apps 中查看</Button>}
                         </div>
                       </div>
                       <Switch

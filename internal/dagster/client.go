@@ -116,6 +116,36 @@ type RepoMetadata struct {
 	Error      string            `json:"error,omitempty"`
 }
 
+const (
+	dagsterLocationLoadErrPrefix    = "Dagster code location 加载异常: "
+	dagsterLocationMissingErrPrefix = "未找到 Dagster code location: "
+)
+
+// IsDagsterLocationLoadError reports whether msg was produced by the Code
+// Location load/metadata probe. It is used to clear only stale location errors
+// after recovery and never unrelated sync/publish/schedule errors.
+func IsDagsterLocationLoadError(msg string) bool {
+	m := strings.TrimSpace(msg)
+	if m == "" {
+		return false
+	}
+	if strings.HasPrefix(m, dagsterLocationLoadErrPrefix) || strings.HasPrefix(m, dagsterLocationMissingErrPrefix) {
+		return true
+	}
+	for _, p := range []string{
+		"连接 Dagster GraphQL 失败: ",
+		"Dagster GraphQL HTTP ",
+		"解析 Dagster GraphQL 响应失败: ",
+		"Dagster GraphQL 错误: ",
+		"Dagster GraphQL URL 未配置",
+	} {
+		if strings.HasPrefix(m, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) HealthCheck(ctx context.Context) error {
 	var res struct {
 		Version string `json:"version"`
@@ -240,7 +270,7 @@ func (c *Client) GetLoadedMetadata(ctx context.Context) (RepoMetadata, error) {
 		meta.LoadStatus = entry.LoadStatus
 		if entry.Location.Typename == "PythonError" {
 			meta.Error = entry.Location.Message
-			return meta, fmt.Errorf("Dagster code location 加载异常: %s", entry.Location.Message)
+			return meta, fmt.Errorf("%s%s", dagsterLocationLoadErrPrefix, entry.Location.Message)
 		}
 		for _, repo := range entry.Location.Repositories {
 			meta.TaskCount += len(repo.AssetNodes)
@@ -269,7 +299,7 @@ func (c *Client) GetLoadedMetadata(ctx context.Context) (RepoMetadata, error) {
 		}
 		return meta, nil
 	}
-	return meta, fmt.Errorf("未找到 Dagster code location: %s", c.LocationName)
+	return meta, fmt.Errorf("%s%s", dagsterLocationMissingErrPrefix, c.LocationName)
 }
 
 func (c *Client) ListSchedules(ctx context.Context) (map[string]string, error) {
@@ -336,8 +366,8 @@ func (c *Client) StopSchedule(ctx context.Context, scheduleName string) error {
 	var res struct {
 		Schedules struct {
 			Results []struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
+				ID    string `json:"id"`
+				Name  string `json:"name"`
 				State struct {
 					ID     string `json:"id"`
 					Status string `json:"status"`
@@ -394,10 +424,10 @@ func (c *Client) StopSchedule(ctx context.Context, scheduleName string) error {
 }
 
 type LaunchRunInput struct {
-	JobName        string
-	AssetKeys      [][]string
-	Tags           map[string]string
-	RunConfigJSON  map[string]any
+	JobName       string
+	AssetKeys     [][]string
+	Tags          map[string]string
+	RunConfigJSON map[string]any
 }
 
 func (c *Client) LaunchRun(ctx context.Context, in LaunchRunInput) (string, error) {

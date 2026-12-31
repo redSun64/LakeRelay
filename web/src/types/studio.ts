@@ -424,6 +424,7 @@ export interface ToolOutputConfig {
   includeStructured?: boolean;
   summaryMode?: "full" | "compact";
   includeQuery?: boolean;
+  displayName?: string;
   dynamicChart?: boolean;
 }
 

@@ -172,7 +172,8 @@ export function formatChartDescription(c: Chart): string {
   const label = (k: string) => c.fieldLabels?.[k]?.trim() || k;
   const parts: string[] = [c.name.trim() || "未命名", KIND_DESC_LABEL[c.kind] || "图表"];
   if (c.x) parts.push(`维度 ${label(c.x)}`);
-  if (c.y.length > 0) parts.push(`指标 ${c.y.map(label).join("、")}`);
+  const y = Array.isArray(c.y) ? c.y : [];
+  if (y.length > 0) parts.push(`指标 ${y.map(label).join("、")}`);
   if (c.unit) parts.push(`单位 ${c.unit}`);
   return parts.join("，");
 }

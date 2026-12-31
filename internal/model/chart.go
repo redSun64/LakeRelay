@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 type ChartPaging struct {
 	Enabled     bool   `json:"enabled"`
 	CursorField string `json:"cursorField,omitempty"`
@@ -19,4 +21,13 @@ type Chart struct {
 	Paging      *ChartPaging      `json:"paging,omitempty"`
 	Revision    int               `json:"revision"`
 	UpdatedAt   string            `json:"updatedAt"`
+}
+
+// MarshalJSON 保证 y 始终输出为数组，避免历史空值序列化为 null。
+func (c Chart) MarshalJSON() ([]byte, error) {
+	type plain Chart
+	if c.Y == nil {
+		c.Y = []string{}
+	}
+	return json.Marshal(plain(c))
 }

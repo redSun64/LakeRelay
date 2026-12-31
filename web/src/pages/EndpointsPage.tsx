@@ -1431,7 +1431,7 @@ export function EndpointsPage() {
             <DialogHeader>
               <DialogTitle>绑定应用</DialogTitle>
               <DialogDescription>
-                同一工具仅可绑定一个应用，选择新应用将替换原有绑定，发布后生效。
+                绑定后该工具将退出 generate_chart 来源。同一工具仅可绑定一个应用，选择新应用将替换原有绑定，发布后生效。
               </DialogDescription>
             </DialogHeader>
             {(() => {
@@ -1522,7 +1522,7 @@ export function EndpointsPage() {
             </DialogTitle>
             <DialogDescription>
               {production
-                ? "发布将固定当前所有端点的工具版本、参数契约与数据资产版本，并立即切换新会话运行时。"
+                ? "发布将固定工具和资产版本。每个端点有可出图的授权查询时自动提供一个 generate_chart，排除预置和固定应用。"
                 : "发布前客户端将继续使用旧快照。"}
             </DialogDescription>
           </DialogHeader>

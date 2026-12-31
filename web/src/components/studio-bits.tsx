@@ -131,20 +131,40 @@ export function PageHeader({
   );
 }
 
-export function CopyButton({ text, label = "复制", size = "sm" }: { text: string; label?: string; size?: "sm" | "xs" | "icon" }) {
+export function CopyButton({
+  text,
+  label = "复制",
+  size = "sm",
+  disabled = false,
+  toastMessage,
+}: {
+  text: string;
+  label?: string;
+  size?: "sm" | "xs" | "icon";
+  disabled?: boolean;
+  toastMessage?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
+    if (disabled) return;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // fallback silently in restricted contexts
+      toast.error("复制失败，请检查浏览器剪贴板权限");
+      return;
     }
     setCopied(true);
-    toast.success("已复制到剪贴板");
+    toast.success(toastMessage ?? "已复制到剪贴板");
     setTimeout(() => setCopied(false), 1600);
   };
   return (
-    <Button variant="outline" size={size === "xs" ? "sm" : size} className={size === "xs" ? "h-7 gap-1 px-2 text-2xs" : "gap-1.5"} onClick={handleCopy}>
+    <Button
+      variant="outline"
+      size={size === "xs" ? "sm" : size}
+      className={size === "xs" ? "h-7 gap-1 px-2 text-2xs" : "gap-1.5"}
+      onClick={handleCopy}
+      disabled={disabled}
+    >
       {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
       {size !== "icon" && label}
     </Button>

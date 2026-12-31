@@ -103,7 +103,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		actor = "endpoint-token:" + tok.Prefix
 	}
 	if !hasLiveEp {
-		ep, err := s.store.GetEndpoint(r.Context(), ws.ID, target.ID)
+		ep, err := s.store.GetEndpointConfig(r.Context(), ws.ID, target.ID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "读取端点配置失败")
 			return
@@ -150,7 +150,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	s.mcpHTTP.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func inputSchemaForParams(params []model.ToolParam, allowChart bool) json.RawMessage {
+func inputSchemaForParams(params []model.ToolParam) json.RawMessage {
 	props := map[string]any{}
 	required := []string{}
 	for _, p := range params {
@@ -189,9 +189,6 @@ func inputSchemaForParams(params []model.ToolParam, allowChart bool) json.RawMes
 			required = append(required, p.Name)
 		}
 	}
-	if allowChart && !hasToolParam(params, "chart") {
-		props["chart"] = chartSchemaProperty()
-	}
 	schema := map[string]any{"type": "object", "properties": props}
 	if len(required) > 0 {
 		schema["required"] = required
@@ -205,21 +202,37 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	if mc == nil {
 		return nil
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "LakeRelay", Version: s.cfg.Version}, nil)
+	var serverOpts *mcp.ServerOptions
+	if instructions := buildMCPInstructions(mc); instructions != "" {
+		serverOpts = &mcp.ServerOptions{Instructions: instructions}
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "LakeRelay", Version: s.cfg.Version}, serverOpts)
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			res, err := next(ctx, method, req)
+			if err == nil && method == "tools/list" {
+				if list, ok := res.(*mcp.ListToolsResult); ok {
+					pinGeneratorToolFirst(list)
+				}
+			}
+			return res, err
+		}
+	})
 	s.addPrebuilt(server, mc)
+	sources := chartSources(mc)
+	s.addGenerator(server, mc, sources)
 	for i := range mc.toolVersions {
 		tv := mc.toolVersions[i]
-		allowDynamicChart := toolVersionAllowsDynamicChart(tv.Kind, tv.OutputConfig)
-		allowChart := allowDynamicChart && !hasToolParam(tv.Params, "chart")
-		tool := &mcp.Tool{Name: tv.Name, Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params, allowChart)}
+		tool := &mcp.Tool{Name: tv.Name, Title: displayName(tv), Description: tv.Description, InputSchema: inputSchemaForParams(tv.Params)}
+		if _, ok := sources[tv.Name]; ok {
+			tool.Description += " 可用 generate_chart 传入本工具名和原参数重查出图，x、y 使用返回列名。"
+		}
 		if tv.Kind == "sql" {
 			openWorld := false
 			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &openWorld}
 		}
 		if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
 			s.attachChartForTool(server, tool, chart, mc.release.ID, tv)
-		} else if allowDynamicChart {
-			s.attachChartForTool(server, tool, model.Chart{ID: "dynamic-" + tv.ToolID, Kind: "table", Name: tv.Name}, mc.release.ID, tv)
 		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return s.callMCPTool(ctx, mc, tv, req)
@@ -228,8 +241,28 @@ func (s *Server) mcpServerForRequest(r *http.Request) *mcp.Server {
 	return server
 }
 
+// pinGeneratorToolFirst moves the chart generator to the front of tools/list
+// while keeping the relative order of all other tools unchanged.
+func pinGeneratorToolFirst(list *mcp.ListToolsResult) {
+	if list == nil || len(list.Tools) < 2 {
+		return
+	}
+	idx := -1
+	for i, tool := range list.Tools {
+		if tool != nil && tool.Name == generator {
+			idx = i
+			break
+		}
+	}
+	if idx <= 0 {
+		return
+	}
+	picked := list.Tools[idx]
+	copy(list.Tools[1:idx+1], list.Tools[:idx])
+	list.Tools[0] = picked
+}
+
 func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVersion, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	start := time.Now()
 	input := map[string]any{}
 	if req != nil && req.Params != nil && len(req.Params.Arguments) > 0 && string(bytes.TrimSpace(req.Params.Arguments)) != "null" {
 		dec := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
@@ -238,32 +271,18 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 			return toolError("调用参数应为 JSON 对象: " + err.Error()), nil
 		}
 	}
+	if _, ok := input["chart"]; ok && !hasToolParam(tv.Params, "chart") {
+		return toolError("查询不接受 chart 覆盖，请检查端点出图能力"), nil
+	}
+	return s.runQuery(ctx, mc, tv, input, nil)
+}
+
+func (s *Server) runQuery(ctx context.Context, mc *mcpReqCtx, tv model.ToolVersion, input map[string]any, reqChart *chartOverride) (*mcp.CallToolResult, error) {
 	var baseChart *model.Chart
-	if chart, ok := mc.endpoint.Apps[tv.ToolID]; ok {
-		c := chart
+	if c, ok := mc.endpoint.Apps[tv.ToolID]; ok {
 		baseChart = &c
 	}
-	allowDynamicChart := toolVersionAllowsDynamicChart(tv.Kind, tv.OutputConfig)
-	var reqChart *chartOverride
-	if !hasToolParam(tv.Params, "chart") {
-		if rawChart, ok := input["chart"]; ok {
-			if !allowDynamicChart {
-				if rawChart != nil {
-					return toolError("当前工具未启用动态图表，不支持 chart 参数覆盖"), nil
-				}
-				delete(input, "chart")
-			} else {
-				delete(input, "chart")
-				if rawChart != nil {
-					parsed, perr := parseChartInput(rawChart)
-					if perr != nil {
-						return toolError(perr.Error()), nil
-					}
-					reqChart = parsed
-				}
-			}
-		}
-	}
+	start := time.Now()
 	pins := make([]model.AssetPin, 0, len(tv.Assets))
 	for _, a := range tv.Assets {
 		pins = append(pins, model.AssetPin{AssetID: a.AssetID, Name: a.Name, Schema: a.Schema, Version: a.Version, VersionID: a.VersionID, Path: a.Path, Files: a.Files, Columns: a.Columns, DuckLake: a.DuckLake})
@@ -283,7 +302,7 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 		return toolError(err.Error()), nil
 	}
 	var effectiveChart *model.Chart
-	if baseChart != nil || allowDynamicChart {
+	if baseChart != nil || reqChart != nil {
 		resolved, cerr := resolveEffectiveChart(baseChart, reqChart, res.Columns, tv.Name)
 		if cerr != nil {
 			s.recordToolRun(ctx, mc.ws.ID, mc.actor, tv.ToolID, tv.Name, "failed", len(res.Rows), dur, cerr.Error())
@@ -311,6 +330,13 @@ func (s *Server) callMCPTool(ctx context.Context, mc *mcpReqCtx, tv model.ToolVe
 			export := map[string]any{"database": res.Database, "sql": res.RenderedSQL}
 			if opt := buildChartExportOption(*effectiveChart, res.Rows); opt != nil {
 				export["option"] = opt
+			}
+			kinds, options := buildChartExportOptions(*effectiveChart, res.Rows)
+			if len(kinds) > 0 {
+				export["kinds"] = kinds
+			}
+			if len(options) > 0 {
+				export["options"] = options
 			}
 			meta = mcp.Meta{"chartExport": export}
 		}

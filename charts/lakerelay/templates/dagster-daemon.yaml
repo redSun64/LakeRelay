@@ -18,7 +18,7 @@ spec:
         {{- include "ads.labels" . | nindent 8 }}
         app: dagster-daemon
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | replace "\r" "" | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

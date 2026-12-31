@@ -103,6 +103,9 @@ func toolFromPayload(p toolPayload, wsID string, existing *model.Tool) model.Too
 }
 
 func (s *Server) validateTool(ctx context.Context, wsID string, t model.Tool) error {
+	if strings.TrimSpace(t.Name) == generator {
+		return fmt.Errorf("generate_chart 为系统保留名称")
+	}
 	if strings.TrimSpace(t.Name) == "" || len(t.Name) > 96 {
 		return fmt.Errorf("请填写工具名（不超过 96 个字符）")
 	}

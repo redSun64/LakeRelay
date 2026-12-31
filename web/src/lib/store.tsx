@@ -36,6 +36,7 @@ function localizeSeed<T>(value: T): T {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, eventsUrl, setProductionMode, setAccessToken, rememberAccessToken, restoreAccessToken } from "@/lib/api";
+import { controlApiKeyPrefix, createDemoControlApiKey } from "@/lib/control-mcp";
 import type {
   AutonomyPolicy,
   ChangeRequest,
@@ -109,7 +110,7 @@ type Action =
   | { type: "TOGGLE_ENDPOINT_APP"; endpointId: string; appId: string }
   | { type: "ISSUE_ENDPOINT_TOKEN"; endpointId: string; label: string }
   | { type: "REVOKE_ENDPOINT_TOKEN"; endpointId: string; tokenId: string }
-  | { type: "ISSUE_API_KEY"; label: string; scopes: string[] }
+  | { type: "ISSUE_API_KEY"; label: string; scopes: string[]; token?: string }
   | { type: "REVOKE_API_KEY"; keyId: string }
   | { type: "PUBLISH_RELEASE"; summary: string }
   | { type: "ROLLBACK_RELEASE"; releaseId: string }
@@ -767,7 +768,7 @@ function reducer(state: StudioState, action: Action): StudioState {
           {
             id: `ak-${Date.now()}`,
             label: action.label,
-            prefix: `ads_ctl_${Math.random().toString(16).slice(2, 6)}…`,
+            prefix: action.token ? controlApiKeyPrefix(action.token) : "ads_ctl_????????…",
             scopes: action.scopes,
             createdAt: "2026-12-22",
             lastUsedAt: "未使用",
@@ -1569,6 +1570,7 @@ interface StudioContextValue {
   production: boolean;
   mode: "checking" | "production" | "prototype";
   refreshWorkspace: (workspaceId?: string) => Promise<Workspace | undefined>;
+  issueApiKey: (label: string, scopes: string[]) => Promise<string>;
   issuedToken: IssuedToken | null;
   clearIssuedToken: () => void;
   issuedApiKey: IssuedApiKey | null;
@@ -1698,6 +1700,42 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     return mapped;
   }, []);
 
+  const handleFailure = useCallback((e: unknown) => {
+    const status = (e as { status?: number })?.status;
+    if (status === 401) {
+      setProductionMode(true);
+      setMode("checking");
+      setBoot("unauthorized");
+      setBootError("令牌无效或已失效，请重新认证后继续");
+      return;
+    }
+    toast.error(e instanceof Error ? e.message : String(e));
+  }, []);
+
+  const issueApiKey = useCallback(async (label: string, scopes: string[]): Promise<string> => {
+    const ws = stateRef.current.workspaces.find((w) => w.id === stateRef.current.activeWorkspaceId) || stateRef.current.workspaces[0];
+    if (!ws) throw new Error("未找到工作空间");
+    try {
+      if (modeRef.current === "production") {
+        const res = await api.issueAPIKey(ws.id, label, scopes);
+        if (stateRef.current.activeWorkspaceId === ws.id) {
+          setIssuedApiKey({ workspaceId: ws.id, label, token: res.token });
+        }
+        await refreshWorkspace(ws.id);
+        toast.success(`已签发 Control API Key：${label}（仅显示一次，请立即保存）`);
+        return res.token;
+      }
+      const token = createDemoControlApiKey();
+      setIssuedApiKey({ workspaceId: ws.id, label, token });
+      baseDispatch({ type: "ISSUE_API_KEY", label, scopes, token });
+      toast.success(`已签发 Control API Key：${label}（仅显示一次，请立即保存）`);
+      return token;
+    } catch (e) {
+      handleFailure(e);
+      throw e;
+    }
+  }, [refreshWorkspace, handleFailure]);
+
   // Production SSE subscription with automatic reconnect and visible status.
   const activeWsId = state.workspaces.find((w) => w.id === state.activeWorkspaceId)?.id;
   useEffect(() => {
@@ -1816,17 +1854,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const productionDispatch = (action: Action) => {
     const ws = stateRef.current.workspaces.find((w) => w.id === stateRef.current.activeWorkspaceId) || stateRef.current.workspaces[0];
-    const fail = (e: unknown) => {
-      const status = (e as { status?: number })?.status;
-      if (status === 401) {
-        setProductionMode(true);
-        setMode("checking");
-        setBoot("unauthorized");
-        setBootError("令牌无效或已失效，请重新认证后继续");
-        return;
-      }
-      toast.error(e instanceof Error ? e.message : String(e));
-    };
+    const fail = handleFailure;
     switch (action.type) {
       case "SET_PAGE":
       case "SET_CHANGE_DRAWER":
@@ -2021,16 +2049,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       case "ISSUE_API_KEY": {
-        void (async () => {
-          try {
-            const res = await api.issueAPIKey(ws.id, action.label, action.scopes);
-            setIssuedApiKey({ workspaceId: ws.id, label: action.label, token: res.token });
-            await refreshWorkspace(ws.id);
-            toast.success(`已签发 Control API Key：${action.label}（仅显示一次，请立即保存）`);
-          } catch (e) {
-            fail(e);
-          }
-        })();
+        void issueApiKey(action.label, action.scopes).catch(() => undefined);
         return;
       }
       case "REVOKE_API_KEY": {
@@ -2120,6 +2139,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       writeRouteToUrl(ws?.slug || action.workspaceId, stateRef.current.activePage, undefined, false);
     }
     if (modeRef.current === "production") productionDispatch(action);
+    else if (action.type === "ISSUE_API_KEY") void issueApiKey(action.label, action.scopes).catch(() => undefined);
     else baseDispatch(action);
   };
 
@@ -2150,6 +2170,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       production,
       mode,
       refreshWorkspace,
+      issueApiKey,
       issuedToken,
       clearIssuedToken,
       issuedApiKey,
@@ -2159,7 +2180,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       registerLeaveGuard,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, workspace, production, mode, refreshWorkspace, issuedToken, clearIssuedToken, issuedApiKey, clearIssuedApiKey, pendingCrCount, sseStatus, lastSyncedAt, registerLeaveGuard],
+    [state, workspace, production, mode, refreshWorkspace, issueApiKey, issuedToken, clearIssuedToken, issuedApiKey, clearIssuedApiKey, pendingCrCount, sseStatus, lastSyncedAt, registerLeaveGuard],
   );
 
   if (forcedProduction && boot === "checking") {

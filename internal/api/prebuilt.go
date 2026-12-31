@@ -72,19 +72,16 @@ func (s *Server) addPrebuilt(server *mcp.Server, mc *mcpReqCtx) {
 		desc := "列出已授权数据库的表和字段，不返回样本行。"
 		execute := strings.HasSuffix(name, "_execute_sql")
 		if execute {
-			desc = "在指定库执行单条只读 SELECT，最多 500 行。使用基本 SELECT、JOIN、聚合及子查询，不支持 CTE、变量或任意函数。先用 list_tables 核对字段。可指定 chart，x 为维度，y 为数值列别名数组。"
+			desc = "在指定库执行单条只读 SELECT，最多 500 行。使用基本 SELECT、JOIN、聚合及子查询，不支持 CTE、变量或任意函数。先用 list_tables 核对字段。"
 			required = append(required, "sql")
 			props["sql"] = map[string]any{"type": "string", "maxLength": 32768}
-			props["chart"] = chartSchemaProperty()
+
 		}
 		schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 		if len(required) > 0 {
 			schema["required"] = required
 		}
 		tool := &mcp.Tool{Name: name, Description: desc, InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
-		if execute {
-			s.attachChart(server, tool, model.Chart{ID: "dynamic-" + name, Kind: "table", Name: "动态查询结果"}, mc.release.ID)
-		}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			start := time.Now()
 			result, err := s.callPrebuilt(ctx, mc, dbs, execute, req.Params.Arguments)
@@ -106,16 +103,15 @@ func (s *Server) callPrebuilt(ctx context.Context, mc *mcpReqCtx, dbs map[string
 	var a struct {
 		Database string
 		SQL      string
-		Chart    *chartOverride
 	}
-	if len(raw) > 0 && json.Unmarshal(raw, &a) != nil {
+	var keys map[string]any
+	if len(raw) > 0 && (json.Unmarshal(raw, &a) != nil || json.Unmarshal(raw, &keys) != nil) {
 		return nil, fmt.Errorf("查询参数格式错误")
 	}
-	if !execute && (a.SQL != "" || a.Chart != nil) {
-		return nil, fmt.Errorf("表清单工具不接受查询或图表参数")
-	}
-	if err := validateChartOverride(a.Chart); err != nil {
-		return nil, err
+	for k := range keys {
+		if k != "database" && !(execute && k == "sql") {
+			return nil, fmt.Errorf("不支持该查询参数")
+		}
 	}
 	if a.Database == "" && len(dbs) == 1 {
 		for db := range dbs {
@@ -134,7 +130,7 @@ func (s *Server) callPrebuilt(ctx context.Context, mc *mcpReqCtx, dbs map[string
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	out := map[string]any{"database": c.Database}
-	var meta mcp.Meta
+
 	if !execute {
 		tables, err := direct.TestConnection(ctx, c, "", s.cfg.DataDir, true)
 		if err != nil {
@@ -165,22 +161,10 @@ func (s *Server) callPrebuilt(ctx context.Context, mc *mcpReqCtx, dbs map[string
 			return nil, fmt.Errorf("查询失败，请检查字段、租户规则和 SQL 语法")
 		}
 		out["columns"], out["rows"], out["rowCount"], out["truncated"] = res.Columns, res.Rows, res.RowCount, res.Truncated
-		chart, err := resolveEffectiveChart(nil, a.Chart, res.Columns, "动态查询结果")
-		if err != nil {
-			return nil, err
-		}
-		out["chart"] = chart
-		if mc.endpoint.ChartExport {
-			export := map[string]any{"database": c.Database, "sql": sql}
-			if option := buildChartExportOption(chart, res.Rows); option != nil {
-				export["option"] = option
-			}
-			meta = mcp.Meta{"chartExport": export}
-		}
 	}
 	b, err := json.Marshal(out)
 	if err != nil || len(b) > 4<<20 {
 		return nil, fmt.Errorf("查询结果过大，请缩小查询范围")
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}, StructuredContent: out, Meta: meta}, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}, StructuredContent: out}, nil
 }

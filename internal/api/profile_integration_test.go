@@ -137,7 +137,7 @@ func TestPGPrebuilt(t *testing.T) {
 	ep := post("endpoints", obj{"slug": "pg", "authMode": "token", "prebuiltToolKeys": []string{c.ID + "::postgres:execute_sql", c.ID + "::postgres:list_tables"}})
 	token := post("endpoints/"+ep["id"].(string)+"/tokens", obj{"label": "pg"})["token"].(string)
 	post("releases", obj{})
-	for name, args := range map[string]obj{"postgres_list_tables": {}, "postgres_execute_sql": {"sql": "select label,sum(amount) as total from points group by label", "chart": obj{"kind": "line", "x": "label", "y": []string{"total"}}}} {
+	for name, args := range map[string]obj{"postgres_list_tables": {}, "postgres_execute_sql": {"sql": "select label,sum(amount) as total from points group by label"}} {
 		result := callMCPTool(t, e.srv.URL+"/mcp/default/pg", token, name, args)
 		if name == "postgres_list_tables" && !strings.Contains(result, "points") || name == "postgres_execute_sql" && (!strings.Contains(result, "99") || !strings.Contains(result, "line")) {
 			t.Fatal(result)

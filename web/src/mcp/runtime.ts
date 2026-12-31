@@ -1,5 +1,5 @@
 import { App } from "@modelcontextprotocol/ext-apps/app-with-deps";
-import { issue, types, type Chart, type Row } from "./schema";
+import { issue, normalizeChart, types, type Chart, type Row } from "./schema";
 import { compatibleCharts } from "./flexible";
 import { paint } from "./chart";
 
@@ -16,7 +16,9 @@ type RuntimeMeta = {
   };
 };
 
-const initialConfig: Chart = JSON.parse(document.getElementById("config")!.textContent!);
+const initialConfig: Chart = normalizeChart(
+  JSON.parse(document.getElementById("config")!.textContent!),
+);
 let config = initialConfig;
 const runtimeEl = document.getElementById("runtime");
 const runtimeMeta: RuntimeMeta = runtimeEl?.textContent
@@ -180,28 +182,24 @@ function renderToolbar(showTable: boolean) {
     return;
   }
   kindBar.hidden = false;
+  const select = document.createElement("select");
+  select.className = "metric-sel";
+  select.setAttribute("aria-label", txt("Chart type", "图表类型"));
   for (const candidate of availableCharts) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.dataset.kind = candidate.kind;
-    btn.textContent = txt(EN_TYPES[candidate.kind], types[candidate.kind]);
-    const pressed = showTable
-      ? candidate.kind === "table"
-      : candidate.kind === activeChart.kind;
-    btn.setAttribute("aria-pressed", String(pressed));
-    btn.onclick = () => {
-      if (candidate.kind === "table") {
-        activeChart = candidate;
-        showRawMode = true;
-      } else {
-        activeChart = candidate;
-        showRawMode = false;
-        autoTableMode = false;
-      }
-      draw();
-    };
-    kindSwitch.append(btn);
+    if (candidate.kind !== "table") {
+      select.add(new Option(txt(EN_TYPES[candidate.kind], types[candidate.kind]), candidate.kind));
+    }
   }
+  select.value = activeChart.kind;
+  select.onchange = () => {
+    activeChart = availableCharts.find(c => c.kind === select.value)!;
+    showRawMode = autoTableMode = false;
+    notice.hidden = true;
+    draw();
+    kindSwitch.querySelector("select")?.focus();
+  };
+  kindSwitch.append(select);
+  kindBar.hidden = showTable;
 
   if (!showTable && activeChart.kind !== "table" && availableMetrics.length > 1) {
     metricSelect.replaceChildren();
@@ -411,6 +409,7 @@ function renderPager(showTable: boolean) {
 
     if (allRows.length > 10) {
       const sizeSel = document.createElement("select");
+      sizeSel.className = "pager-size";
       sizeSel.setAttribute("aria-label", txt("Rows per page", "每页条数"));
       for (const sz of [10, 20, 50]) {
         const opt = document.createElement("option");
@@ -484,11 +483,27 @@ app.ontoolinput = (params) => {
 };
 
 app.ontoolresult = (result) => {
+  try {
+    renderToolResult(result);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(txt("MCP App render failed", "MCP App 渲染失败"), err);
+    switcher.hidden = true;
+    kindBar.hidden = true;
+    metricSelect.hidden = true;
+    meta.hidden = true;
+    notice.hidden = true;
+    pager.hidden = true;
+    setEmpty(txt(`Chart render failed: ${msg}`, `图表渲染失败：${msg}`));
+  }
+};
+
+function renderToolResult(result: Parameters<NonNullable<typeof app.ontoolresult>>[0]) {
   dispose?.();
   dispose = undefined;
   const sc = result.structuredContent as StructuredResult | undefined;
   if (sc?.chart) {
-    config = sc.chart;
+    config = normalizeChart(sc.chart);
     document.querySelector("h3")!.textContent = config.name;
   } else {
     config = initialConfig;
@@ -553,7 +568,7 @@ app.ontoolresult = (result) => {
     }
   }
   draw();
-};
+}
 
 app.connect().catch(() => {
   setEmpty(txt("Unable to connect to MCP host", "无法连接 MCP 客户端"));

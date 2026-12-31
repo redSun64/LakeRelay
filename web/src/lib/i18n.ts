@@ -177,6 +177,8 @@ const PATTERN_RULES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^已处理\s*\(([\d,]+)\)$/, (m) => `Processed (${m[1]})`],
   [/^已签发 Control API Key[：:]\s*(.+?)（仅显示一次，请立即保存）$/, (m) => `Issued Control API Key: ${m[1].trim()} (shown once; save now)`],
   [/^新签发 Key\s*[·•]\s*(.+?)（仅显示一次，请立即保存）$/, (m) => `New Key · ${m[1].trim()} (shown once; save now)`],
+  [/^新签发 Key\s*[·•]\s*(.+?)（仅本次展示，20 秒后自动隐藏）$/, (m) => `New key · ${m[1].trim()} (shown once; hides automatically after 20s)`],
+  [/^将撤销 Key「(.+?)」（(.+?)），使用该 Key 的客户端会立即失去访问权限，且无法恢复。$/, (m) => `Revoke key "${m[1]}" (${m[2]}). Clients using this key lose access immediately; this cannot be undone.`],
   [/^已签发 Control Key[：:]\s*(.+)$/, (m) => `Issued Control Key: ${m[1].trim()}`],
   [/^自主权策略已切换为[：:]\s*(.+)$/, (m) => `Autonomy policy switched to: ${translateText(m[1].trim(), "en")}`],
   [/^(?:·\s*)?([\d,]+)\s*中文字段$/, (m) => `${m[0].trim().startsWith("·") ? "· " : ""}${m[1]} Chinese fields`],

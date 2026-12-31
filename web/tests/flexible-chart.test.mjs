@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compatibleCharts } from "../src/mcp/flexible.ts";
+import { issue, normalizeChart } from "../src/mcp/schema.ts";
 
 const baseTable = {
   id: "dynamic-t1",
@@ -60,5 +61,49 @@ test("compatibleCharts hides pie when negative values exist and hides chart pill
   assert.deepEqual(
     textOnly.charts.map((c) => c.kind),
     ["table"],
+  );
+});
+
+test("compatibleCharts and issue tolerate historical chart.y = null", () => {
+  const rows = [
+    { dept: "一车间", count: 12 },
+    { dept: "二车间", count: 8 },
+  ];
+  const legacy = { ...baseTable, y: null };
+
+  assert.deepEqual(normalizeChart(legacy).y, []);
+  assert.equal(issue({ ...legacy, kind: "bar", x: "dept" }, rows), "请选取有效的数值字段");
+  assert.equal(issue({ ...legacy, kind: "bar", x: "dept", y: ["count"] }, rows), "");
+
+  const { charts, metrics } = compatibleCharts(legacy, rows);
+  const kinds = charts.map((c) => c.kind);
+  assert.ok(kinds.includes("bar"));
+  assert.ok(kinds.includes("pie"));
+  assert.ok(kinds.includes("table"));
+  assert.deepEqual(
+    charts.find((c) => c.kind === "bar")?.y,
+    ["count"],
+  );
+  assert.deepEqual(metrics, [{ key: "count", label: "count" }]);
+});
+
+test("compatibleCharts keeps explicit chart configuration", () => {
+  const rows = [
+    { dept: "一车间", count: 12, rate: 30 },
+    { dept: "二车间", count: 8, rate: 70 },
+  ];
+  const explicit = { ...baseTable, kind: "pie", x: "dept", y: ["count"] };
+  const { charts, metrics } = compatibleCharts(explicit, rows);
+  const pie = charts.find((c) => c.kind === "pie");
+  assert.ok(pie);
+  assert.equal(pie.x, "dept");
+  assert.deepEqual(pie.y, ["count"]);
+  assert.deepEqual(
+    charts.find((c) => c.kind === "bar")?.y,
+    ["count"],
+  );
+  assert.deepEqual(
+    metrics.map((m) => m.key),
+    ["count", "rate"],
   );
 });

@@ -77,12 +77,19 @@ func (s *Store) ListEndpoints(ctx context.Context, wsID string) ([]model.Endpoin
 	return out, nil
 }
 
-func (s *Store) GetEndpoint(ctx context.Context, wsID, endpointID string) (model.Endpoint, error) {
+// GetEndpointConfig loads the endpoint row without resolving published release
+// version or listing tokens, keeping MCP hot-path lookups lightweight.
+func (s *Store) GetEndpointConfig(ctx context.Context, wsID, endpointID string) (model.Endpoint, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+endpointCols+` FROM endpoints e WHERE e.workspace_id = ? AND e.id = ?`, wsID, endpointID)
 	e, err := scanEndpoint(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
+	return e, err
+}
+
+func (s *Store) GetEndpoint(ctx context.Context, wsID, endpointID string) (model.Endpoint, error) {
+	e, err := s.GetEndpointConfig(ctx, wsID, endpointID)
 	if err != nil {
 		return e, err
 	}
@@ -297,7 +304,7 @@ func (s *Store) FindActiveEndpointToken(ctx context.Context, hash string) (model
 	if err := s.db.QueryRowContext(ctx, `SELECT workspace_id FROM endpoints WHERE id = ?`, token.EndpointID).Scan(&wsID); err != nil {
 		return model.Endpoint{}, token, err
 	}
-	ep, err := s.GetEndpoint(ctx, wsID, token.EndpointID)
+	ep, err := s.GetEndpointConfig(ctx, wsID, token.EndpointID)
 	if err != nil {
 		return ep, token, err
 	}

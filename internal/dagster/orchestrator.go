@@ -98,6 +98,7 @@ type Orchestrator struct {
 	Audit         func(wsID, category, level, actor, action, target string, durationMs int64, detail string)
 
 	mu              sync.Mutex
+	reconcileMu     sync.Mutex
 	wsWriteMu       map[string]*sync.Mutex
 	manualReqMu     map[string]*manualLock
 	ctx             context.Context
@@ -531,15 +532,30 @@ func (o *Orchestrator) ReconcileAll(ctx context.Context) { o.reconcile(ctx, "") 
 
 // Manual requests may only affect the selected workspace. Repository reloads
 // are shared infrastructure and belong to the background reconciler.
+// If a background pass is already running, return without blocking the HTTP
+// handler: that pass reconciles all workspaces and will converge this one.
 func (o *Orchestrator) ReconcileWorkspace(ctx context.Context, wsID string) {
-	if wsID != "" {
-		o.reconcile(ctx, wsID)
+	if wsID == "" || !o.Enabled() {
+		return
 	}
+	if !o.reconcileMu.TryLock() {
+		slog.Debug("dagster reconcile busy; skipping manual workspace reconcile", "workspace", wsID)
+		return
+	}
+	defer o.reconcileMu.Unlock()
+	o.reconcileLocked(ctx, wsID)
 }
 func (o *Orchestrator) reconcile(ctx context.Context, scope string) {
 	if !o.Enabled() {
 		return
 	}
+	// Serialize reconciliation passes so a recovery probe cannot race with a
+	// concurrent failure probe and clear a freshly written location error.
+	o.reconcileMu.Lock()
+	defer o.reconcileMu.Unlock()
+	o.reconcileLocked(ctx, scope)
+}
+func (o *Orchestrator) reconcileLocked(ctx context.Context, scope string) {
 	// P0-01: finish manual requests whose Dagster Run was persisted before
 	// Studio could save the link/response. This must happen even if the
 	// subsequent release/schedule metadata query is temporarily unavailable.
@@ -564,10 +580,33 @@ func (o *Orchestrator) reconcile(ctx context.Context, scope string) {
 	}
 	meta, err := o.Client.GetLoadedMetadata(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		errMsg := err.Error()
 		for _, ws := range workspaces {
-			_ = o.Store.SetDagsterLoaded(ctx, ws.ID, "", err.Error())
+			// Skip identical rewrites every reconcile tick; still write when the
+			// stored state differs (first failure or a changed error).
+			if st, gerr := o.Store.GetDagsterState(ctx, ws.ID); gerr == nil && st.LoadedReleaseID == "" && st.LastSyncError == errMsg {
+				continue
+			}
+			_ = o.Store.SetDagsterLoaded(ctx, ws.ID, "", errMsg)
 		}
 		return
+	}
+	// The Code Location probe succeeded: clear only stale location-load errors on
+	// workspaces without an active release. Still-failing probes return above and
+	// unrelated sync/publish/schedule errors are left untouched.
+	for _, ws := range workspaces {
+		st, gerr := o.Store.GetDagsterState(ctx, ws.ID)
+		if gerr != nil || st.ActiveReleaseID != "" || !IsDagsterLocationLoadError(st.LastSyncError) {
+			continue
+		}
+		if cleared, cerr := o.Store.ClearDagsterLocationErrorIf(ctx, ws.ID, st.LastSyncError); cerr != nil {
+			slog.Warn("dagster clear stale location error failed", "workspace", ws.ID, "err", cerr)
+		} else if cleared {
+			slog.Info("dagster stale location error cleared", "workspace", ws.ID)
+		}
 	}
 	needReload := false
 	for _, ws := range workspaces {

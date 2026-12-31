@@ -54,7 +54,9 @@ function buildCandidate(
   const validYPool = numbers.filter((k) => noX(kind) || k !== defaultX);
   const pickedOverride =
     metricOverride && validYPool.includes(metricOverride) ? metricOverride : "";
-  const baseY = base.y.filter((k) => validYPool.includes(k));
+  const baseY = (Array.isArray(base.y) ? base.y : []).filter((k) =>
+    validYPool.includes(k),
+  );
 
   let y: string[];
   if (pickedOverride) {

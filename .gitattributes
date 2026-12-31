@@ -1,2 +1,3 @@
 scripts/dagster_review/*.sh text eol=lf
 scripts/dagster_review/capture_ui.py text eol=lf
+charts/lakerelay/** text eol=lf

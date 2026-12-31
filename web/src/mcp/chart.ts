@@ -25,7 +25,7 @@ use([
   TooltipComponent,
   CanvasRenderer,
 ]);
-import { fieldLabel, issue, type Chart, type Row } from "./schema";
+import { fieldLabel, issue, normalizeChart, type Chart, type Row } from "./schema";
 
 const palette = [
   "#2563eb",
@@ -279,6 +279,7 @@ function renderKpi(el: HTMLElement, c: Chart, rows: Row[]) {
 }
 
 export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
+  c = normalizeChart(c);
   el.replaceChildren();
   const error = raw ? "" : issue(c, rows);
   if (error && !raw) {
@@ -298,9 +299,12 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
 
   const plot = init(el);
   const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  const fg = dark ? "#e2e8f0" : "#0f172a";
-  const muted = dark ? "#94a3b8" : "#64748b";
-  const split = dark ? "rgba(148,163,184,.15)" : "rgba(15,23,42,.08)";
+  const computed = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) =>
+    computed.getPropertyValue(name).trim() || fallback;
+  const fg = token("--foreground", dark ? "#e2e8f0" : "#0f172a");
+  const muted = token("--muted-foreground", dark ? "#94a3b8" : "#64748b");
+  const split = token("--chart-split", dark ? "rgba(148,163,184,.15)" : "rgba(15,23,42,.08)");
   const showLegend = c.y.length > 1;
   const horizontal = c.kind === "row";
   const pie = c.kind === "pie" || c.kind === "ring";
@@ -326,9 +330,19 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
     confine: true,
     padding: [8, 12],
     backgroundColor: dark ? "#1e293b" : "#ffffff",
-    borderColor: dark ? "#334155" : "#e2e8f0",
+    borderColor: dark ? "rgba(255,255,255,.1)" : "#e2e8f0",
     borderWidth: 1,
+    extraCssText: "border-radius:8px;box-shadow:0 4px 12px rgba(15,23,42,.08);",
     textStyle: { color: fg, fontSize: 12, fontFamily },
+  };
+  const legendBase = {
+    bottom: 0,
+    type: "scroll" as const,
+    icon: "roundRect" as const,
+    itemWidth: 10,
+    itemHeight: 10,
+    itemGap: 14,
+    textStyle: { color: muted, fontSize: 12, fontFamily },
   };
   const axisTooltipFormatter = (params: unknown) => {
     const list = Array.isArray(params) ? params : [params];
@@ -441,7 +455,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
         formatter: (p: { name?: string; value?: unknown; percent?: number }) =>
           `${p.name ?? ""}\n${formatWithUnit(p.value, c.unit)}`,
       },
-      legend: { bottom: 0, type: "scroll", textStyle: { color: muted, fontSize: 11.5, fontFamily } },
+      legend: legendBase,
       series: [
         {
           type: "funnel",
@@ -479,7 +493,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
         formatter: (p: { name?: string; value?: unknown; percent?: number }) =>
           `${p.name ?? ""}\n${formatWithUnit(p.value, c.unit)}（${p.percent ?? 0}%）`,
       },
-      legend: { bottom: 0, type: "scroll", textStyle: { color: muted, fontSize: 11.5, fontFamily } },
+      legend: legendBase,
       series: [
         {
           type: "pie",
@@ -515,7 +529,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       textStyle: { fontFamily },
       color: palette,
       tooltip: { ...tooltipBase, trigger: "item" },
-      legend: showLegend ? { bottom: 0, type: "scroll", textStyle: { color: muted, fontSize: 11.5, fontFamily } } : { show: false },
+      legend: showLegend ? legendBase : { show: false },
       grid: { top: 24, bottom: showLegend ? 38 : 12, left: 10, right: 24, containLabel: true },
       xAxis: {
         type: "value",
@@ -542,7 +556,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
       textStyle: { fontFamily },
       color: palette,
       tooltip: { ...tooltipBase, trigger: "axis", formatter: axisTooltipFormatter },
-      legend: showLegend ? { bottom: 0, type: "scroll", textStyle: { color: muted, fontSize: 11.5, fontFamily } } : { show: false },
+      legend: showLegend ? legendBase : { show: false },
       grid: { top: 28, bottom: showLegend ? 38 : 12, left: 8, right: 10, containLabel: true },
       xAxis: categoryAxis,
       yAxis: [
@@ -585,7 +599,7 @@ export function paint(el: HTMLElement, c: Chart, rows: Row[], raw = false) {
         },
         formatter: axisTooltipFormatter,
       },
-      legend: showLegend ? { bottom: 0, type: "scroll", textStyle: { color: muted, fontSize: 11.5, fontFamily } } : { show: false },
+      legend: showLegend ? legendBase : { show: false },
       grid: {
         top: isBar && c.labels && !horizontal ? 28 : 18,
         bottom: showLegend ? 38 : 10,

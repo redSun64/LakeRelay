@@ -78,6 +78,11 @@ export function fieldLabel(c: Pick<Chart, "fieldLabels">, key: string): string {
   const mapped = c.fieldLabels?.[key]?.trim();
   return mapped || key;
 }
+// 兼容历史缓存中 chart.y 为 null/缺失的情况，统一归一化为字符串数组。
+export function normalizeChart(c: Chart): Chart {
+  if (Array.isArray(c.y)) return c;
+  return { ...c, y: [] };
+}
 export type Row = Record<string, string | number | boolean | null>;
 export const noX = (k: Kind) => k === "number" || k === "gauge";
 export const single = (k: Kind) =>
@@ -98,21 +103,22 @@ export function fields(rows: Row[]) {
 export function issue(c: Chart, rows: Row[]) {
   if (!rows.length) return "查询未返回数据，请调整参数后重新运行";
   const { keys, numbers } = fields(rows);
+  const y = Array.isArray(c.y) ? c.y : [];
   if (!noX(c.kind) && !keys.includes(c.x)) return "请选择有效的维度字段";
   if (c.kind === "scatter" && !numbers.includes(c.x))
     return "散点图的 X 轴需要数值字段";
   if (
-    (!c.y.length && c.kind !== "table") ||
-    c.y.some((k) => !(c.kind === "table" ? keys : numbers).includes(k))
+    (!y.length && c.kind !== "table") ||
+    y.some((k) => !(c.kind === "table" ? keys : numbers).includes(k))
   )
     return c.kind === "table" ? "请选择展示字段" : "请选取有效的数值字段";
-  if (c.kind === "combo" && c.y.length < 2)
+  if (c.kind === "combo" && y.length < 2)
     return "双轴图至少需要两个数值指标字段";
-  if (!noX(c.kind) && c.y.includes(c.x)) return "维度与指标不能相同";
+  if (!noX(c.kind) && y.includes(c.x)) return "维度与指标不能相同";
   if (
     ["pie", "ring", "funnel"].includes(c.kind) &&
-    (rows.some((r) => Number(r[c.y[0]]) < 0) ||
-      !rows.some((r) => Number(r[c.y[0]]) > 0))
+    (rows.some((r) => Number(r[y[0]]) < 0) ||
+      !rows.some((r) => Number(r[y[0]]) > 0))
   )
     return "该图表需要非负数值且总和大于零";
   return "";
