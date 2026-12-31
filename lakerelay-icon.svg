@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="LakeRelay">
+  <rect width="64" height="64" rx="15" fill="#06112C"/>
+  <circle cx="48" cy="16" r="5.75" fill="#FFDF36"/>
+  <path fill="#94F9DD" d="M7 33C19 26 23 31 30 32.6C39 34.8 47 26 57 21V28C47 33 39 41.8 30 39.6C23 38 19 33 7 40Z"/>
+  <path fill="#00D9BE" d="M7 44C19 37 23 42 30 43.6C39 45.8 47 37 57 32V39C47 44 39 52.8 30 50.6C23 49 19 44 7 51Z"/>
+</svg>
