@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LakeRelay FAQ | LakeRelay</title>
+<meta name="description" content="Deployment requirements, database connections, agent permissions and interactive chart support.">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/en/faq/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/faq/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/faq/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/faq/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="LakeRelay FAQ | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/en/faq/">
+<meta property="og:description" content="Deployment requirements, database connections, agent permissions and interactive chart support.">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/en/faq/","inLanguage":"en","description":"Deployment requirements, database connections, agent permissions and interactive chart support.","name":"LakeRelay FAQ","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does LakeRelay require a language model?","acceptedAnswer":{"@type":"Answer","text":"The core workbench runs without a model. To use tools in a conversation, connect an MCP-compatible client separately."}},{"@type":"Question","name":"What runs on a single host?","acceptedAnswer":{"@type":"Answer","text":"Try the built-in warehouse, direct read-only queries and SQL tool publishing in one container. Use the repository’s Docker Compose setup for Dagster scheduling and OLake sync. The single-container demo has no sign-in. Keep it on loopback."}},{"@type":"Question","name":"How do I connect MySQL to an agent?","acceptedAnswer":{"@type":"Answer","text":"Configure a read-only account. Test a parameterized query with a limited scope and grant the tool to a business endpoint. The client connects to that endpoint without the database password."}},{"@type":"Question","name":"How does Control MCP differ from a business endpoint?","acceptedAnswer":{"@type":"Answer","text":"Control MCP is for workspace development and administration. A sales assistant only needs a business endpoint with the relevant sales tools."}},{"@type":"Question","name":"Why is there no chart in my client?","acceptedAnswer":{"@type":"Answer","text":"Check the tool’s MCP App binding and the client’s MCP Apps support. Other clients can still receive text or structured results. The website demo uses sample data and never connects to your database."}},{"@type":"Question","name":"Do draft changes affect active agents?","acceptedAnswer":{"@type":"Answer","text":"Test edits separately. Clients use the new tool after you publish a snapshot. You can roll back to an earlier release."}}]}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/en/">← LakeRelay</a><a href="/LakeRelay/faq/">中文</a></nav>
+<h1>LakeRelay FAQ</h1><p>Deployment requirements, database connections, agent permissions and interactive chart support.</p>
+<section><h2>Does LakeRelay require a language model?</h2><p>The core workbench runs without a model. To use tools in a conversation, connect an MCP-compatible client separately.</p>
+
+</section><section><h2>What runs on a single host?</h2><p>Try the built-in warehouse, direct read-only queries and SQL tool publishing in one container. Use the repository’s Docker Compose setup for Dagster scheduling and OLake sync. The single-container demo has no sign-in. Keep it on loopback.</p>
+
+</section><section><h2>How do I connect MySQL to an agent?</h2><p>Configure a read-only account. Test a parameterized query with a limited scope and grant the tool to a business endpoint. The client connects to that endpoint without the database password.</p>
+
+</section><section><h2>How does Control MCP differ from a business endpoint?</h2><p>Control MCP is for workspace development and administration. A sales assistant only needs a business endpoint with the relevant sales tools.</p>
+
+</section><section><h2>Why is there no chart in my client?</h2><p>Check the tool’s MCP App binding and the client’s MCP Apps support. Other clients can still receive text or structured results. The website demo uses sample data and never connects to your database.</p>
+
+</section><section><h2>Do draft changes affect active agents?</h2><p>Test edits separately. Clients use the new tool after you publish a snapshot. You can roll back to an earlier release.</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/en/#deploy">Deploy</a><a href="/LakeRelay/en/sql-to-mcp/">How to publish a SQL query as an MCP tool</a><a href="/LakeRelay/en/duckdb/">Direct SQL or a DuckDB warehouse?</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>

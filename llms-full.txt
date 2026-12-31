@@ -1,0 +1,149 @@
+# LakeRelay — 面向 AI Agent 的开源数据开发平台
+
+在一台机器上直连业务库或使用 DuckDB 和 DuckLake，发布有权限控制的 SQL 工具，让 Agent 在对话里展示 MCP Apps 图表。
+
+https://redsun64.github.io/LakeRelay/
+
+# 如何把 SQL 查询发布成 MCP 工具？
+
+https://redsun64.github.io/LakeRelay/sql-to-mcp/
+
+用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。
+
+## 1. 导入示例订单
+下载下方的 orders.csv。打开「文件导入」，将文件导入 main.orders。门店 A 有两笔已付款订单，金额为 100 和 50。门店 B 有一笔已取消的订单，金额为 90。
+
+## 2. 定义查询参数
+在「工具开发」中新建 store_sales，选择内置数仓。添加必填字符串参数 store，将下列 SQL 粘贴到编辑器。
+SELECT store, SUM(amount) AS paid_sales
+FROM main.orders
+WHERE status = 'paid'
+  AND store = :store
+GROUP BY store
+https://github.com/redSun64/LakeRelay/blob/main/fixtures/orders.csv
+
+## 3. 检查结果
+将 store 设为 A，运行后应返回一行，paid_sales 为 150。改成 B 后应返回空结果，因为唯一的订单已取消。确认后保存工具。
+
+## 4. 发布到客户端
+在「端点与发布」中新建需要令牌的 sales 端点，授权 store_sales，发布快照并签发令牌。默认工作空间下，同机客户端通过 Streamable HTTP 连接 http://127.0.0.1:8080/mcp/default/sales。在客户端的凭据设置中配置 Bearer 令牌。
+
+## 5. 在对话中验证
+问 Agent「门店 A 的已付款订单总额是多少？」核对它是否调用了 store_sales，并将答案与第 3 步的 150 对照。若工具未出现，检查客户端连接的端点和已发布版本的授权。
+
+# 直连业务库还是同步到 DuckDB？
+
+https://redsun64.github.io/LakeRelay/duckdb/
+
+看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。
+
+## 当前库存用直连
+在「数据源」配置只读连接，选择业务库作为 SQL 工具的查询目标。用商品编号限定查询范围。每次调用都访问源库，适合查询少量最新明细。
+
+## 跨店销售用本地数仓
+把订单同步到本地，再按门店和日期聚合。dlt 可做批量或增量同步，OLake 可做周期性变更捕获。DuckLake 管理表和快照，DuckDB 执行查询。报表中应标出最近一次成功同步的时间。
+
+## 什么时候需要调度？
+手动验证时先导入 CSV。需要每天刷新时，用 dbt-duckdb 定义销售模型，再用 Dagster 安排同步、建模和重试。检查源表与模型的更新时间，避免同步失败后误用旧数据。
+
+## 切换路径时怎么验证？
+选定同一时间范围，分别核对两条路径的已付订单数和销售总额。确认参数名和返回列一致，再发布新版本。
+
+# LakeRelay 常见问题
+
+https://redsun64.github.io/LakeRelay/faq/
+
+部署、数据库连接、Agent 权限和交互图表的使用限制。
+
+## LakeRelay 需要部署大模型吗？
+核心工作台可以在没有大模型的情况下运行。要在对话里调用工具，需要另行连接支持 MCP 的客户端。
+
+## 一台机器可以运行哪些功能？
+单容器可以试用内置数仓、只读直连和 SQL 工具发布。需要 Dagster 调度和 OLake 同步时，使用仓库里的 Docker Compose 配置。默认单容器演示免登录，只应绑定本机回环地址。
+
+## 怎么把 MySQL 接给 Agent？
+使用只读账号配置数据源，写好限定查询范围的参数化 SQL，测试后把工具授权给业务端点。客户端连接该端点，无需持有数据库密码。
+
+## Control MCP 和业务端点有什么区别？
+Control MCP 用于开发和管理工作区。查询销售额的助手只需访问授权了销售查询工具的业务端点，无需管理权限。
+
+## 为什么客户端没有显示图表？
+先检查工具是否绑定 MCP App，再确认客户端支持 MCP Apps。普通 MCP 客户端仍可读取文本或结构化结果。官网对话使用预置数据，不会连接你的数据库。
+
+## 修改 SQL 会立刻影响使用中的 Agent 吗？
+草稿可以单独测试。发布新快照后，客户端才会使用更新后的工具。需要恢复时可以回滚到上一版本。
+
+# LakeRelay — Open-source data platform for AI agents
+
+Query databases directly or use DuckDB and DuckLake on one host. Publish governed SQL tools and interactive MCP Apps for AI agents.
+
+https://redsun64.github.io/LakeRelay/en/
+
+# How to publish a SQL query as an MCP tool
+
+https://redsun64.github.io/LakeRelay/en/sql-to-mcp/
+
+Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.
+
+## 1. Import the orders
+Download orders.csv below. In File Import, load it as main.orders. Store A has two paid orders for 100 and 50. Store B has one canceled order for 90.
+
+## 2. Define the parameter
+In Tools, create store_sales using the built-in warehouse. Add a required string parameter named store and paste the query into the editor.
+SELECT store, SUM(amount) AS paid_sales
+FROM main.orders
+WHERE status = 'paid'
+  AND store = :store
+GROUP BY store
+https://github.com/redSun64/LakeRelay/blob/main/fixtures/orders.csv
+
+## 3. Test both stores
+Run the tool with store set to A. Expect one row with paid_sales equal to 150. Store B should return no rows because its only order was canceled. Save the tool.
+
+## 4. Publish the endpoint
+In Endpoints & Releases, create a token-protected sales endpoint. Grant store_sales, publish a snapshot and issue a token. In the default workspace, a client on the same host can connect to http://127.0.0.1:8080/mcp/default/sales over Streamable HTTP. Set the bearer token in the client’s credential settings.
+
+## 5. Verify the call
+Ask the agent for paid sales at store A. Check that it called store_sales and compare its answer with 150. If the tool is missing, check the endpoint and the permissions on the published version.
+
+# Direct SQL or a DuckDB warehouse?
+
+https://redsun64.github.io/LakeRelay/en/duckdb/
+
+Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.
+
+## Read inventory at the source
+Configure a read-only connection and select it as the SQL tool’s target. Limit the query by product ID. Each call reaches the source, so keep the result small.
+
+## Aggregate orders locally
+Sync orders with dlt for batch or incremental loads, or OLake for periodic change capture. DuckLake manages tables and snapshots. DuckDB aggregates the rows by store and day. Show the last successful sync time on the report.
+
+## When to add scheduling
+Start with a CSV import. For daily reporting, define sales models with dbt-duckdb and schedule dependencies and retries in Dagster. Check both source and model freshness after a failed sync.
+
+## Verify before switching
+Compare paid order counts and totals over the same time range. Confirm that parameter names and result columns match before publishing the new version.
+
+# LakeRelay FAQ
+
+https://redsun64.github.io/LakeRelay/en/faq/
+
+Deployment requirements, database connections, agent permissions and interactive chart support.
+
+## Does LakeRelay require a language model?
+The core workbench runs without a model. To use tools in a conversation, connect an MCP-compatible client separately.
+
+## What runs on a single host?
+Try the built-in warehouse, direct read-only queries and SQL tool publishing in one container. Use the repository’s Docker Compose setup for Dagster scheduling and OLake sync. The single-container demo has no sign-in. Keep it on loopback.
+
+## How do I connect MySQL to an agent?
+Configure a read-only account. Test a parameterized query with a limited scope and grant the tool to a business endpoint. The client connects to that endpoint without the database password.
+
+## How does Control MCP differ from a business endpoint?
+Control MCP is for workspace development and administration. A sales assistant only needs a business endpoint with the relevant sales tools.
+
+## Why is there no chart in my client?
+Check the tool’s MCP App binding and the client’s MCP Apps support. Other clients can still receive text or structured results. The website demo uses sample data and never connects to your database.
+
+## Do draft changes affect active agents?
+Test edits separately. Clients use the new tool after you publish a snapshot. You can roll back to an earlier release.

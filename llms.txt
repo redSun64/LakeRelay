@@ -1,0 +1,19 @@
+# LakeRelay
+
+Self-hosted SQL tools and MCP Apps for AI agents. Direct SQL and local DuckDB / DuckLake workflows.
+
+- [Source and setup](https://github.com/redSun64/LakeRelay)
+
+## 中文
+- [LakeRelay — 面向 AI Agent 的开源数据开发平台](https://redsun64.github.io/LakeRelay/): 在一台机器上直连业务库或使用 DuckDB 和 DuckLake，发布有权限控制的 SQL 工具，让 Agent 在对话里展示 MCP Apps 图表。
+- [如何把 SQL 查询发布成 MCP 工具？](https://redsun64.github.io/LakeRelay/sql-to-mcp/): 用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。
+- [直连业务库还是同步到 DuckDB？](https://redsun64.github.io/LakeRelay/duckdb/): 看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。
+- [LakeRelay 常见问题](https://redsun64.github.io/LakeRelay/faq/): 部署、数据库连接、Agent 权限和交互图表的使用限制。
+
+## English
+- [LakeRelay — Open-source data platform for AI agents](https://redsun64.github.io/LakeRelay/en/): Query databases directly or use DuckDB and DuckLake on one host. Publish governed SQL tools and interactive MCP Apps for AI agents.
+- [How to publish a SQL query as an MCP tool](https://redsun64.github.io/LakeRelay/en/sql-to-mcp/): Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.
+- [Direct SQL or a DuckDB warehouse?](https://redsun64.github.io/LakeRelay/en/duckdb/): Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.
+- [LakeRelay FAQ](https://redsun64.github.io/LakeRelay/en/faq/): Deployment requirements, database connections, agent permissions and interactive chart support.
+
+- [Full guides](https://redsun64.github.io/LakeRelay/llms-full.txt)

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Direct SQL or a DuckDB warehouse? | LakeRelay</title>
+<meta name="description" content="Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/en/duckdb/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/duckdb/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/duckdb/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/duckdb/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Direct SQL or a DuckDB warehouse? | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/en/duckdb/">
+<meta property="og:description" content="Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/en/duckdb/","inLanguage":"en","description":"Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.","name":"Direct SQL or a DuckDB warehouse?","@type":"TechArticle","headline":"Direct SQL or a DuckDB warehouse?","author":{"@type":"Organization","name":"LakeRelay","url":"https://github.com/redSun64/LakeRelay"}}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/en/">← LakeRelay</a><a href="/LakeRelay/duckdb/">中文</a></nav>
+<h1>Direct SQL or a DuckDB warehouse?</h1><p>Use live reads for current stock and local snapshots for reporting across stores. Both tools can share one MCP endpoint.</p>
+<section><h2>Read inventory at the source</h2><p>Configure a read-only connection and select it as the SQL tool’s target. Limit the query by product ID. Each call reaches the source, so keep the result small.</p>
+
+</section><section><h2>Aggregate orders locally</h2><p>Sync orders with dlt for batch or incremental loads, or OLake for periodic change capture. DuckLake manages tables and snapshots. DuckDB aggregates the rows by store and day. Show the last successful sync time on the report.</p>
+
+</section><section><h2>When to add scheduling</h2><p>Start with a CSV import. For daily reporting, define sales models with dbt-duckdb and schedule dependencies and retries in Dagster. Check both source and model freshness after a failed sync.</p>
+
+</section><section><h2>Verify before switching</h2><p>Compare paid order counts and totals over the same time range. Confirm that parameter names and result columns match before publishing the new version.</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/en/#deploy">Deploy</a><a href="/LakeRelay/en/sql-to-mcp/">How to publish a SQL query as an MCP tool</a><a href="/LakeRelay/en/faq/">LakeRelay FAQ</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>

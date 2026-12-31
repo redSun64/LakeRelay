@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>How to publish a SQL query as an MCP tool | LakeRelay</title>
+<meta name="description" content="Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/en/sql-to-mcp/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/sql-to-mcp/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to publish a SQL query as an MCP tool | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/en/sql-to-mcp/">
+<meta property="og:description" content="Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools-en.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/en/sql-to-mcp/","inLanguage":"en","description":"Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.","name":"How to publish a SQL query as an MCP tool","@type":"TechArticle","headline":"How to publish a SQL query as an MCP tool","author":{"@type":"Organization","name":"LakeRelay","url":"https://github.com/redSun64/LakeRelay"}}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/en/">← LakeRelay</a><a href="/LakeRelay/sql-to-mcp/">中文</a></nav>
+<h1>How to publish a SQL query as an MCP tool</h1><p>Build store_sales with three sample orders and query paid sales for a single store using the built-in warehouse.</p>
+<section><h2>1. Import the orders</h2><p>Download orders.csv below. In File Import, load it as main.orders. Store A has two paid orders for 100 and 50. Store B has one canceled order for 90.</p>
+<a href="https://github.com/redSun64/LakeRelay/blob/main/fixtures/orders.csv">orders.csv ↗</a>
+</section><section><h2>2. Define the parameter</h2><p>In Tools, create store_sales using the built-in warehouse. Add a required string parameter named store and paste the query into the editor.</p>
+
+<pre><code>SELECT store, SUM(amount) AS paid_sales
+FROM main.orders
+WHERE status = 'paid'
+  AND store = :store
+GROUP BY store</code></pre><img src="/LakeRelay/images/tools-en.png" alt="SQL tool editor example"></section><section><h2>3. Test both stores</h2><p>Run the tool with store set to A. Expect one row with paid_sales equal to 150. Store B should return no rows because its only order was canceled. Save the tool.</p>
+
+</section><section><h2>4. Publish the endpoint</h2><p>In Endpoints &amp; Releases, create a token-protected sales endpoint. Grant store_sales, publish a snapshot and issue a token. In the default workspace, a client on the same host can connect to http://127.0.0.1:8080/mcp/default/sales over Streamable HTTP. Set the bearer token in the client’s credential settings.</p>
+
+</section><section><h2>5. Verify the call</h2><p>Ask the agent for paid sales at store A. Check that it called store_sales and compare its answer with 150. If the tool is missing, check the endpoint and the permissions on the published version.</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/en/#deploy">Deploy</a><a href="/LakeRelay/en/duckdb/">Direct SQL or a DuckDB warehouse?</a><a href="/LakeRelay/en/faq/">LakeRelay FAQ</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>

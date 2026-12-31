@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LakeRelay 常见问题 | LakeRelay</title>
+<meta name="description" content="部署、数据库连接、Agent 权限和交互图表的使用限制。">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/faq/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/faq/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/faq/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/faq/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="LakeRelay 常见问题 | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/faq/">
+<meta property="og:description" content="部署、数据库连接、Agent 权限和交互图表的使用限制。">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/faq/","inLanguage":"zh-CN","description":"部署、数据库连接、Agent 权限和交互图表的使用限制。","name":"LakeRelay 常见问题","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"LakeRelay 需要部署大模型吗？","acceptedAnswer":{"@type":"Answer","text":"核心工作台可以在没有大模型的情况下运行。要在对话里调用工具，需要另行连接支持 MCP 的客户端。"}},{"@type":"Question","name":"一台机器可以运行哪些功能？","acceptedAnswer":{"@type":"Answer","text":"单容器可以试用内置数仓、只读直连和 SQL 工具发布。需要 Dagster 调度和 OLake 同步时，使用仓库里的 Docker Compose 配置。默认单容器演示免登录，只应绑定本机回环地址。"}},{"@type":"Question","name":"怎么把 MySQL 接给 Agent？","acceptedAnswer":{"@type":"Answer","text":"使用只读账号配置数据源，写好限定查询范围的参数化 SQL，测试后把工具授权给业务端点。客户端连接该端点，无需持有数据库密码。"}},{"@type":"Question","name":"Control MCP 和业务端点有什么区别？","acceptedAnswer":{"@type":"Answer","text":"Control MCP 用于开发和管理工作区。查询销售额的助手只需访问授权了销售查询工具的业务端点，无需管理权限。"}},{"@type":"Question","name":"为什么客户端没有显示图表？","acceptedAnswer":{"@type":"Answer","text":"先检查工具是否绑定 MCP App，再确认客户端支持 MCP Apps。普通 MCP 客户端仍可读取文本或结构化结果。官网对话使用预置数据，不会连接你的数据库。"}},{"@type":"Question","name":"修改 SQL 会立刻影响使用中的 Agent 吗？","acceptedAnswer":{"@type":"Answer","text":"草稿可以单独测试。发布新快照后，客户端才会使用更新后的工具。需要恢复时可以回滚到上一版本。"}}]}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/">← LakeRelay</a><a href="/LakeRelay/en/faq/">English</a></nav>
+<h1>LakeRelay 常见问题</h1><p>部署、数据库连接、Agent 权限和交互图表的使用限制。</p>
+<section><h2>LakeRelay 需要部署大模型吗？</h2><p>核心工作台可以在没有大模型的情况下运行。要在对话里调用工具，需要另行连接支持 MCP 的客户端。</p>
+
+</section><section><h2>一台机器可以运行哪些功能？</h2><p>单容器可以试用内置数仓、只读直连和 SQL 工具发布。需要 Dagster 调度和 OLake 同步时，使用仓库里的 Docker Compose 配置。默认单容器演示免登录，只应绑定本机回环地址。</p>
+
+</section><section><h2>怎么把 MySQL 接给 Agent？</h2><p>使用只读账号配置数据源，写好限定查询范围的参数化 SQL，测试后把工具授权给业务端点。客户端连接该端点，无需持有数据库密码。</p>
+
+</section><section><h2>Control MCP 和业务端点有什么区别？</h2><p>Control MCP 用于开发和管理工作区。查询销售额的助手只需访问授权了销售查询工具的业务端点，无需管理权限。</p>
+
+</section><section><h2>为什么客户端没有显示图表？</h2><p>先检查工具是否绑定 MCP App，再确认客户端支持 MCP Apps。普通 MCP 客户端仍可读取文本或结构化结果。官网对话使用预置数据，不会连接你的数据库。</p>
+
+</section><section><h2>修改 SQL 会立刻影响使用中的 Agent 吗？</h2><p>草稿可以单独测试。发布新快照后，客户端才会使用更新后的工具。需要恢复时可以回滚到上一版本。</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/#deploy">部署</a><a href="/LakeRelay/sql-to-mcp/">如何把 SQL 查询发布成 MCP 工具？</a><a href="/LakeRelay/duckdb/">直连业务库还是同步到 DuckDB？</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>

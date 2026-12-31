@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>直连业务库还是同步到 DuckDB？ | LakeRelay</title>
+<meta name="description" content="看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/duckdb/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/duckdb/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/duckdb/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/duckdb/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="直连业务库还是同步到 DuckDB？ | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/duckdb/">
+<meta property="og:description" content="看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/duckdb/","inLanguage":"zh-CN","description":"看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。","name":"直连业务库还是同步到 DuckDB？","@type":"TechArticle","headline":"直连业务库还是同步到 DuckDB？","author":{"@type":"Organization","name":"LakeRelay","url":"https://github.com/redSun64/LakeRelay"}}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/">← LakeRelay</a><a href="/LakeRelay/en/duckdb/">English</a></nav>
+<h1>直连业务库还是同步到 DuckDB？</h1><p>看库存要考虑数据新鲜度，做跨店报表还要考虑源库负载和历史口径。两种查询可以发布到同一个 MCP 端点。</p>
+<section><h2>当前库存用直连</h2><p>在「数据源」配置只读连接，选择业务库作为 SQL 工具的查询目标。用商品编号限定查询范围。每次调用都访问源库，适合查询少量最新明细。</p>
+
+</section><section><h2>跨店销售用本地数仓</h2><p>把订单同步到本地，再按门店和日期聚合。dlt 可做批量或增量同步，OLake 可做周期性变更捕获。DuckLake 管理表和快照，DuckDB 执行查询。报表中应标出最近一次成功同步的时间。</p>
+
+</section><section><h2>什么时候需要调度？</h2><p>手动验证时先导入 CSV。需要每天刷新时，用 dbt-duckdb 定义销售模型，再用 Dagster 安排同步、建模和重试。检查源表与模型的更新时间，避免同步失败后误用旧数据。</p>
+
+</section><section><h2>切换路径时怎么验证？</h2><p>选定同一时间范围，分别核对两条路径的已付订单数和销售总额。确认参数名和返回列一致，再发布新版本。</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/#deploy">部署</a><a href="/LakeRelay/sql-to-mcp/">如何把 SQL 查询发布成 MCP 工具？</a><a href="/LakeRelay/faq/">LakeRelay 常见问题</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>

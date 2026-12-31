@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>如何把 SQL 查询发布成 MCP 工具？ | LakeRelay</title>
+<meta name="description" content="用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。">
+<link rel="canonical" href="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<link rel="alternate" hreflang="zh-CN" href="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<link rel="alternate" hreflang="en" href="https://redsun64.github.io/LakeRelay/en/sql-to-mcp/">
+<link rel="alternate" hreflang="x-default" href="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="如何把 SQL 查询发布成 MCP 工具？ | LakeRelay">
+<meta property="og:url" content="https://redsun64.github.io/LakeRelay/sql-to-mcp/">
+<meta property="og:description" content="用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。">
+<meta property="og:image" content="https://redsun64.github.io/LakeRelay/images/tools.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","url":"https://redsun64.github.io/LakeRelay/sql-to-mcp/","inLanguage":"zh-CN","description":"用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。","name":"如何把 SQL 查询发布成 MCP 工具？","@type":"TechArticle","headline":"如何把 SQL 查询发布成 MCP 工具？","author":{"@type":"Organization","name":"LakeRelay","url":"https://github.com/redSun64/LakeRelay"}}</script>
+<link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
+    <meta name="theme-color" content="#FBFBF9" />
+    
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+  </head>
+  <body>
+    <div id="root"><main class="guide"><nav><a href="/LakeRelay/">← LakeRelay</a><a href="/LakeRelay/en/sql-to-mcp/">English</a></nav>
+<h1>如何把 SQL 查询发布成 MCP 工具？</h1><p>用三笔订单创建 store_sales 工具，让 Agent 查询指定门店的实收金额。示例使用 LakeRelay 内置数仓。</p>
+<section><h2>1. 导入示例订单</h2><p>下载下方的 orders.csv。打开「文件导入」，将文件导入 main.orders。门店 A 有两笔已付款订单，金额为 100 和 50。门店 B 有一笔已取消的订单，金额为 90。</p>
+<a href="https://github.com/redSun64/LakeRelay/blob/main/fixtures/orders.csv">orders.csv ↗</a>
+</section><section><h2>2. 定义查询参数</h2><p>在「工具开发」中新建 store_sales，选择内置数仓。添加必填字符串参数 store，将下列 SQL 粘贴到编辑器。</p>
+
+<pre><code>SELECT store, SUM(amount) AS paid_sales
+FROM main.orders
+WHERE status = 'paid'
+  AND store = :store
+GROUP BY store</code></pre><img src="/LakeRelay/images/tools.png" alt="SQL 工具编辑器示例"></section><section><h2>3. 检查结果</h2><p>将 store 设为 A，运行后应返回一行，paid_sales 为 150。改成 B 后应返回空结果，因为唯一的订单已取消。确认后保存工具。</p>
+
+</section><section><h2>4. 发布到客户端</h2><p>在「端点与发布」中新建需要令牌的 sales 端点，授权 store_sales，发布快照并签发令牌。默认工作空间下，同机客户端通过 Streamable HTTP 连接 http://127.0.0.1:8080/mcp/default/sales。在客户端的凭据设置中配置 Bearer 令牌。</p>
+
+</section><section><h2>5. 在对话中验证</h2><p>问 Agent「门店 A 的已付款订单总额是多少？」核对它是否调用了 store_sales，并将答案与第 3 步的 150 对照。若工具未出现，检查客户端连接的端点和已发布版本的授权。</p>
+
+</section>
+<footer><nav><a href="/LakeRelay/#deploy">部署</a><a href="/LakeRelay/duckdb/">直连业务库还是同步到 DuckDB？</a><a href="/LakeRelay/faq/">LakeRelay 常见问题</a><a href="https://github.com/redSun64/LakeRelay">GitHub ↗</a></nav></footer></main></div>
+  </body>
+</html>
