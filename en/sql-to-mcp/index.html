@@ -21,7 +21,7 @@
 <link rel="icon" type="image/svg+xml" href="/LakeRelay/lakerelay-icon.svg" />
     <meta name="theme-color" content="#FBFBF9" />
     
-    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-C5XzMzYT.css">
+    <link rel="stylesheet" crossorigin href="/LakeRelay/assets/index-D8zn8U2L.css">
   </head>
   <body>
     <div id="root"><main class="guide"><nav><a href="/LakeRelay/en/">← LakeRelay</a><a href="/LakeRelay/sql-to-mcp/">中文</a></nav>
@@ -34,7 +34,7 @@
 FROM main.orders
 WHERE status = 'paid'
   AND store = :store
-GROUP BY store</code></pre><img src="/LakeRelay/images/tools-en.png" alt="SQL tool editor example"></section><section><h2>3. Test both stores</h2><p>Run the tool with store set to A. Expect one row with paid_sales equal to 150. Store B should return no rows because its only order was canceled. Save the tool.</p>
+GROUP BY store</code></pre><img loading="lazy" width="2720" height="1660" src="/LakeRelay/images/tools-en.webp" alt="SQL tool editor example"></section><section><h2>3. Test both stores</h2><p>Run the tool with store set to A. Expect one row with paid_sales equal to 150. Store B should return no rows because its only order was canceled. Save the tool.</p>
 
 </section><section><h2>4. Publish the endpoint</h2><p>In Endpoints &amp; Releases, create a token-protected sales endpoint. Grant store_sales, publish a snapshot and issue a token. In the default workspace, a client on the same host can connect to http://127.0.0.1:8080/mcp/default/sales over Streamable HTTP. Set the bearer token in the client’s credential settings.</p>
 
